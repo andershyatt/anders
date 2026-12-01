@@ -1461,7 +1461,7 @@ export default function PlannerApp() {
                                 updateField(INTRODUCTION_NO_MUSIC, (fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes' ? '' : 'Yes')
                               }
                             >
-                              {(fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes' ? '✓ No music' : 'No music'}
+                              {(fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes' ? '✓ No intro music' : 'No intro music'}
                             </button>
                           </p>
                         )}

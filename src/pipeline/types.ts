@@ -16,6 +16,8 @@ export interface PipelineCouple {
   guestCount: string
   services: BookedServices
   team: string
+  /** Anders-only note. Absent from couple-facing planner payloads. */
+  privateNotes: string
   bookingStatus: string
   genderNeutral: boolean
   knownVenue: boolean

@@ -276,7 +276,7 @@ export const LIVE_DJ_EXTRA: PlannerField[] = [
   },
   {
     key: 'Introduction no music',
-    label: 'No music',
+    label: 'No intro music',
     kind: 'text',
   },
   {

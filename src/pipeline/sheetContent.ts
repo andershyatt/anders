@@ -141,7 +141,7 @@ function styleFor(detail: PipelineDetail, label: string): string {
   if (label === 'Cocktail hour') return field(detail, 'Cocktail hour music type')
   if (label === 'Dinner') return field(detail, 'Dinner music type')
   if (label === 'Introductions') {
-    if (field(detail, 'Introduction no music').toLowerCase() === 'yes') return 'No music'
+    if (field(detail, 'Introduction no music').toLowerCase() === 'yes') return 'No intro music'
     return songLines(field(detail, 'Introduction songs')).length ? 'With songs' : ''
   }
   if (label === 'First dance') return field(detail, 'First dance format (live/DJ, full/shortened)')
@@ -295,6 +295,12 @@ function addSection(nodes: SheetNode[], title: string, body: SheetNode[]) {
 export function infoSheetNodes(detail: PipelineDetail): SheetNode[] {
   const liveOnly = usesLiveOnlyTemplate(detail.services)
   const nodes: SheetNode[] = [{ kind: 'title', text: `${detail.names.trim() || 'Couple'} info sheet` }]
+  const privateLines = (detail.privateNotes ?? '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  if (privateLines.length) addSection(nodes, 'Private notes', privateLines.map(paragraph))
   const basics = labeledTable(basicsRows(detail))
   if (basics) {
     nodes.push(heading('Couple, venue, and vendors'))

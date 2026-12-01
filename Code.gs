@@ -13,9 +13,10 @@ var CHANGE_HEADERS = ['When', 'Token', 'Couple', 'By', 'Field', 'Before', 'After
 var COUPLES_SHEET = 'Couples';
 var PLANNER_SHEET = 'Planner';
 
+var PRIVATE_NOTES_HEADER = 'Private notes';
 var COUPLES_HEADERS = ['Token', 'Couple Names', 'Event Date', 'Venue', 'Planner Link', 'Created', 'Last Updated', 'Status',
   'Live music', 'DJ', 'Photo booth',
-  'Event Type', 'Venue Address', 'Start Time', 'Length of Service', 'Guest Count', 'Who did you book?', 'Known venue', 'Gender neutral', 'Booking status', 'Updated by', 'Lock override'];
+  'Event Type', 'Venue Address', 'Start Time', 'Length of Service', 'Guest Count', 'Who did you book?', 'Known venue', 'Gender neutral', 'Booking status', 'Updated by', 'Lock override', PRIVATE_NOTES_HEADER];
 var PLANNER_FIELDS = [
   'Couple photo', 'Names', 'Event type', 'Event date', 'Venue', 'Venue address', 'Start time', 'Length of service',
   'Guest count', 'Who did you book?', 'Wedding website', 'Wedding website password', 'Social media permission', 'IG handle',
@@ -497,7 +498,7 @@ function cmpCell_(value) {
 function diffRows_(headers, before, after, only) {
   var changes = [];
   headers.forEach(function (h, i) {
-    if (!h || h === 'Token' || h === 'Last Updated' || h === 'Updated by') return;
+    if (!h || h === 'Token' || h === 'Last Updated' || h === 'Updated by' || h === PRIVATE_NOTES_HEADER) return;
     if (only && !Object.prototype.hasOwnProperty.call(only, h)) return;
     var prev = cmpCell_(before && before.length > i ? before[i] : '');
     var next = cmpCell_(after && after.length > i ? after[i] : '');
@@ -569,6 +570,84 @@ function changeTime_(value) {
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4] || 0), Number(match[5] || 0)).getTime();
 }
 
+var DIGEST_LAST_SENT = 'digestLastSent';
+
+/** Monday in America/New_York, from the calendar date rather than the script locale. */
+function digestIsMonday_(when) {
+  var ymd = Utilities.formatDate(when, 'America/New_York', 'yyyy-MM-dd');
+  var parts = ymd.split('-');
+  var utc = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+  return utc.getUTCDay() === 1;
+}
+
+/**
+ * Tuesday through Sunday: the last 24 hours.
+ * Monday: everything since the last digest email was actually sent.
+ * A missing or unusable stamp falls back to 24 hours, including on Monday.
+ */
+function digestWindow_(now) {
+  var fallback = now.getTime() - 24 * 60 * 60 * 1000;
+  if (!digestIsMonday_(now)) return { cutoff: fallback, sinceLast: false };
+  var sent = Number(PropertiesService.getScriptProperties().getProperty(DIGEST_LAST_SENT));
+  if (!(sent > 0) || sent >= now.getTime()) return { cutoff: fallback, sinceLast: false };
+  return { cutoff: sent, sinceLast: true };
+}
+
+function digestSame_(left, right) {
+  var norm = function (value) { return String(value == null ? '' : value).replace(/\s+/g, ' ').trim(); };
+  return norm(left) === norm(right);
+}
+
+/** One row per field: the first Before and the last After. Unchanged fields drop out. */
+function collapseDigestChanges_(changes) {
+  var byField = {};
+  changes.forEach(function (change) {
+    var item = byField[change.field];
+    if (!item) {
+      byField[change.field] = {
+        time: change.time,
+        firstTime: change.time,
+        stamp: change.stamp,
+        by: change.by,
+        section: change.section,
+        subsection: change.subsection,
+        field: change.field,
+        before: change.before,
+        after: change.after
+      };
+      return;
+    }
+    if (change.time < item.firstTime) {
+      item.firstTime = change.time;
+      item.before = change.before;
+    }
+    if (change.time >= item.time) {
+      item.time = change.time;
+      item.stamp = change.stamp;
+      item.by = change.by;
+      item.after = change.after;
+      item.section = change.section;
+      item.subsection = change.subsection;
+    }
+  });
+  var out = [];
+  Object.keys(byField).forEach(function (key) {
+    var item = byField[key];
+    if (digestSame_(item.before, item.after)) return;
+    out.push({
+      time: item.time,
+      stamp: item.stamp,
+      by: item.by,
+      section: item.section,
+      subsection: item.subsection,
+      field: item.field,
+      before: clipChange_(item.before),
+      after: clipChange_(item.after)
+    });
+  });
+  return out;
+}
+
 function sendDailyDigest() {
   sendDailyDigest_(false);
 }
@@ -625,16 +704,19 @@ function digestStamp_(when) {
 }
 
 function sendDailyDigest_(force) {
+  try { completePastBookings_(); } catch (completeErr) { console.error('complete past bookings failed: ' + completeErr); }
   try {
     var sh = ensureHeaders_(sheet_(CHANGE_LOG_SHEET, CHANGE_HEADERS), CHANGE_HEADERS);
     var values = sh.getLastRow() < 2 ? [] : sh.getDataRange().getValues();
-    var cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    var span = digestWindow_(new Date());
+    var scannedAt = Date.now();
     var groups = {};
     var order = [];
     for (var i = 1; i < values.length; i++) {
       var when = values[i][0];
       var time = changeTime_(when);
-      if (!(time >= cutoff)) continue;
+      if (span.sinceLast) { if (!(time > span.cutoff)) continue; }
+      else if (!(time >= span.cutoff)) continue;
       var token = String(values[i][1] || '').trim();
       if (!token) continue;
       if (!groups[token]) {
@@ -649,10 +731,14 @@ function sendDailyDigest_(force) {
         section: place.section,
         subsection: place.subsection,
         field: String(values[i][4] || '').trim(),
-        before: clipChange_(values[i][5]),
-        after: clipChange_(values[i][6])
+        before: values[i][5],
+        after: values[i][6]
       });
     }
+    order = order.filter(function (token) {
+      groups[token].changes = collapseDigestChanges_(groups[token].changes);
+      return groups[token].changes.length > 0;
+    });
     if (!order.length) {
       if (sh.getLastRow() >= 2) pruneChangeLog_(sh);
       if (!force) return;
@@ -741,18 +827,41 @@ function sendDailyDigest_(force) {
       textBlocks.push(lines.join('\n'));
       htmlBlocks.push(html.join(''));
     });
+    var summaryLines = ['Planners that changed'];
+    var summaryHtml = [
+      '<div style="margin:0 0 16px;padding:14px 16px;background:#fffdf8;border:1px solid #e4d8c8;border-radius:12px;font-family:Helvetica,Arial,sans-serif;">',
+      '<div style="font-size:13px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#4e5c41;">Planners that changed</div>',
+      '<ul style="margin:8px 0 0;padding:0 0 0 18px;color:#1c1916;font-size:15px;line-height:1.45;">'
+    ];
+    order.forEach(function (token) {
+      var info = meta[token.toLowerCase()] || {};
+      var name = info.name || groups[token].name || token;
+      var date = info.date || '';
+      summaryLines.push(name + (date ? ' — ' + date : ''));
+      summaryHtml.push('<li>' + digestEscape_(name) + (date ? ' — ' + digestEscape_(date) : '') + '</li>');
+    });
+    summaryHtml.push('</ul></div>');
+    var quiet = span.sinceLast
+      ? 'No planner changes since the last digest. This is a test of the daily digest.'
+      : 'No planner changes in the last 24 hours. This is a test of the daily digest.';
     var text = order.length
-      ? textBlocks.join('\n\n') + '\n\nOpen the sheet: ' + sheetUrl
-      : 'No planner changes in the last 24 hours. This is a test of the daily digest.\n\nOpen the sheet: ' + sheetUrl;
+      ? summaryLines.join('\n') + '\n\n' + textBlocks.join('\n\n') + '\n\nOpen the sheet: ' + sheetUrl
+      : quiet + '\n\nOpen the sheet: ' + sheetUrl;
     var htmlBody = order.length
-      ? '<div style="margin:0;padding:16px;background:#f4efe7;">' + htmlBlocks.join('') + '</div>'
-      : '<div style="margin:0;padding:16px;background:#f4efe7;font-family:Helvetica,Arial,sans-serif;color:#3c342c;">No planner changes in the last 24 hours. This is a test of the daily digest.<br><br><a href="' + digestEscape_(sheetUrl) + '">Open the sheet</a></div>';
+      ? '<div style="margin:0;padding:16px;background:#f4efe7;">' + summaryHtml.join('') + htmlBlocks.join('') + '</div>'
+      : '<div style="margin:0;padding:16px;background:#f4efe7;font-family:Helvetica,Arial,sans-serif;color:#3c342c;">' + digestEscape_(quiet) + '<br><br><a href="' + digestEscape_(sheetUrl) + '">Open the sheet</a></div>';
+    var subject = force && !order.length
+      ? 'Planner digest test'
+      : span.sinceLast
+        ? 'Planner changes since the last digest'
+        : 'Planner changes in the last 24 hours';
     MailApp.sendEmail({
       to: NOTIFY_EMAIL,
-      subject: force && !order.length ? 'Planner digest test' : 'Planner changes in the last 24 hours',
+      subject: subject,
       body: text,
       htmlBody: htmlBody
     });
+    PropertiesService.getScriptProperties().setProperty(DIGEST_LAST_SENT, String(scannedAt));
     if (sh.getLastRow() >= 2) pruneChangeLog_(sh);
   } catch (err) {
     console.error('daily digest failed: ' + err);
@@ -1602,6 +1711,7 @@ function coupleSummary_(get, txt, date) {
     guestCount: txt('Guest Count'),
     services: { live: booked_(get('Live music')), dj: booked_(get('DJ')), photobooth: booked_(get('Photo booth')) },
     team: teamText_(get),
+    privateNotes: get(PRIVATE_NOTES_HEADER) == null ? '' : String(get(PRIVATE_NOTES_HEADER)),
     bookingStatus: bookingStage_(get('Booking status')),
     slug: String(get(SHORT_LINK_HEADER) || '').trim(),
     lastSections: String(get(LAST_SECTIONS_HEADER) || '').trim(),
@@ -1697,7 +1807,7 @@ function adminSetStatus_(body) {
   var couple = findCouple_(body.token);
   if (!couple) return json_({ ok: false, error: 'missing_couple' });
   var sh = couplesSheet_();
-  ensureHeaders_(sh, ['Team', 'Updated by']);
+  ensureHeaders_(sh, ['Team', 'Updated by', PRIVATE_NOTES_HEADER]);
   var headers = headerRow_(sh);
   var beforeRow = sh.getRange(couple.row, 1, 1, headers.length).getValues()[0];
   var clean = function (v, max) {
@@ -1756,16 +1866,34 @@ function adminSetStatus_(body) {
     var lockCol = headers.indexOf('Lock override');
     if (lockCol >= 0) sh.getRange(couple.row, lockCol + 1).setValue(norm_(body.lockOverride) === 'unlocked' ? 'Unlocked' : '');
   }
-  var updated = headers.indexOf('Last Updated');
-  var by = headers.indexOf('Updated by');
-  if (updated >= 0) {
-    var stamp = sh.getRange(couple.row, updated + 1);
-    stamp.setNumberFormat('yyyy-mm-dd hh:mm');
-    stamp.setValue(new Date());
+  if (body.privateNotes != null) {
+    var noteCol = headers.indexOf(PRIVATE_NOTES_HEADER);
+    if (noteCol >= 0) {
+      var note = String(body.privateNotes).slice(0, 8000);
+      if (/^[=+\-@]/.test(note)) note = "'" + note;
+      sh.getRange(couple.row, noteCol + 1).setValue(note);
+    }
   }
-  if (by >= 0) sh.getRange(couple.row, by + 1).setValue('Anders');
-  var afterRow = sh.getRange(couple.row, 1, 1, headers.length).getValues()[0];
-  logChanges_(couple.token, couple.names, 'Anders', diffRows_(headers, beforeRow, afterRow));
+  var touchedOther = (body.bookingStatus != null && body.bookingStatus !== '')
+    || body.team != null
+    || body.services
+    || (body.date != null && String(body.date).trim() !== '')
+    || body.venue != null
+    || body.venueAddress != null
+    || body.guestCount != null
+    || body.lockOverride != null;
+  if (touchedOther) {
+    var updated = headers.indexOf('Last Updated');
+    var by = headers.indexOf('Updated by');
+    if (updated >= 0) {
+      var stamp = sh.getRange(couple.row, updated + 1);
+      stamp.setNumberFormat('yyyy-mm-dd hh:mm');
+      stamp.setValue(new Date());
+    }
+    if (by >= 0) sh.getRange(couple.row, by + 1).setValue('Anders');
+    var afterRow = sh.getRange(couple.row, 1, 1, headers.length).getValues()[0];
+    logChanges_(couple.token, couple.names, 'Anders', diffRows_(headers, beforeRow, afterRow));
+  }
   return json_({ ok: true });
 }
 
@@ -1825,7 +1953,36 @@ function plannerFieldsByToken_() {
   return map;
 }
 
+/**
+ * The day after the event date, in America/New_York, set Booking status to Completed.
+ * Applies to Booked, Not booked, and any other non-Completed status. Closed rows are left alone.
+ * Does not write the ChangeLog, so the daily digest stays quiet.
+ */
+function completePastBookings_() {
+  var sh = couplesSheet_();
+  var headers = headerRow_(sh);
+  var dateCol = headers.indexOf('Event Date');
+  var statusCol = headers.indexOf('Booking status');
+  var closedCol = headers.indexOf('Status');
+  if (dateCol < 0 || statusCol < 0 || sh.getLastRow() < 2) return;
+  var today = Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd');
+  var count = sh.getLastRow() - 1;
+  var values = sh.getRange(2, 1, count, headers.length).getValues();
+  var display = sh.getRange(2, 1, count, headers.length).getDisplayValues();
+  var wrote = false;
+  for (var i = 0; i < values.length; i++) {
+    if (closedCol >= 0 && norm_(values[i][closedCol]) === 'closed') continue;
+    if (bookingStage_(values[i][statusCol]) === 'Completed') continue;
+    var date = dayOf_(values[i][dateCol], display[i][dateCol]);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= today) continue;
+    sh.getRange(i + 2, statusCol + 1).setValue('Completed');
+    wrote = true;
+  }
+  if (wrote) SpreadsheetApp.flush();
+}
+
 function adminList_() {
+  try { completePastBookings_(); } catch (completeErr) { console.error('complete past bookings failed: ' + completeErr); }
   backfillShortLinks_();
   var sh = couplesSheet_();
   ensureHeaders_(sh, ['Team', SHORT_LINK_HEADER, LAST_SECTIONS_HEADER]);
@@ -1930,11 +2087,13 @@ function childFolder_(parent, name) {
 function sheetDetail_(couple, fields, date) {
   var sh = couple.sheet;
   var headers = headerRow_(sh);
+  var row = sh.getRange(couple.row, 1, 1, headers.length).getValues()[0];
   var display = sh.getRange(couple.row, 1, 1, headers.length).getDisplayValues()[0];
   var txt = function (h) {
     var i = headers.indexOf(h);
     return i === -1 ? '' : String(display[i] == null ? '' : display[i]).trim();
   };
+  var noteCol = headers.indexOf(PRIVATE_NOTES_HEADER);
   return {
     names: String(couple.names || '').trim() || 'Couple',
     date: friendlyDate_(date),
@@ -1946,6 +2105,7 @@ function sheetDetail_(couple, fields, date) {
     guestCount: couple.basics.guestCount || '',
     eventType: couple.basics.eventType || '',
     team: txt('Team') || couple.basics.booked || '',
+    privateNotes: noteCol === -1 || row[noteCol] == null ? '' : String(row[noteCol]),
     services: couple.services || { live: false, dj: false },
     genderNeutral: !!couple.genderNeutral,
     fields: fields
@@ -2076,6 +2236,8 @@ function timelineTimes_(timeline) {
 
 function infoNodes_(detail) {
   var nodes = [{ kind: 'title', text: detail.names + ' info sheet' }];
+  var privateLines = String(detail.privateNotes || '').replace(/\r\n/g, '\n').split('\n').map(function (line) { return line.trim(); }).filter(Boolean);
+  if (privateLines.length) addSection_(nodes, 'Private notes', privateLines.map(function (line) { return { kind: 'text', text: line }; }));
   var services = [detail.services.live ? 'Live music' : '', detail.services.dj ? 'DJ' : '', detail.services.photobooth ? 'Photo booth' : ''].filter(Boolean).join(', ');
   var photo = [sf_(detail, 'Photographer'), sf_(detail, 'How late is the photographer scheduled?') ? 'until ' + sf_(detail, 'How late is the photographer scheduled?') : ''].filter(Boolean).join(' · ');
   var video = [sf_(detail, 'Videographer'), sf_(detail, 'How late is the videographer scheduled?') ? 'until ' + sf_(detail, 'How late is the videographer scheduled?') : ''].filter(Boolean).join(' · ');
@@ -2106,7 +2268,7 @@ function infoNodes_(detail) {
     if (row[0] === 'Ceremony') how = sf_(detail, 'Pre-ceremony performance');
     if (row[0] === 'Cocktail hour') how = sf_(detail, 'Cocktail hour music type');
     if (row[0] === 'Dinner') how = sf_(detail, 'Dinner music type');
-    if (row[0] === 'Introductions') how = sf_(detail, 'Introduction no music').toLowerCase() === 'yes' ? 'No music' : (songLines_(sf_(detail, 'Introduction songs')).length ? 'With songs' : '');
+    if (row[0] === 'Introductions') how = sf_(detail, 'Introduction no music').toLowerCase() === 'yes' ? 'No intro music' : (songLines_(sf_(detail, 'Introduction songs')).length ? 'With songs' : '');
     if (row[0] === 'First dance') how = sf_(detail, 'First dance format (live/DJ, full/shortened)');
     if (row[0] === 'Parent dances') how = sf_(detail, 'Having parent dances');
     if (row[0] === 'Open dancing') how = sf_(detail, 'Clean music edits');
