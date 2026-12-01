@@ -1,7 +1,11 @@
 .pipeline {
   min-height: 100svh;
-  background: #f4efe7;
-  color: #3c342c;
+  background: #f8f7f4;
+  color: #292929;
+}
+
+.pipeline a {
+  color: #4e5d2a;
 }
 
 .pipeline-pin {
@@ -16,7 +20,7 @@
   gap: 0.75rem;
   align-items: center;
   padding: calc(0.75rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right)) 0.75rem calc(1rem + env(safe-area-inset-left));
-  background: #1c1916;
+  background: #292929;
   color: #fffdf8;
 }
 
@@ -49,15 +53,33 @@
 
 .pipeline-top button,
 .pipeline button.gold {
-  border: 1px solid #c4a56a;
+  border: 1px solid #f8f7f4;
   border-radius: 999px;
-  background: #e4c98a;
-  color: #3c342c;
+  background: #f8f7f4;
+  color: #243746;
   font: inherit;
   font-size: 13px;
   font-weight: 700;
   padding: 0.35rem 0.75rem;
   cursor: pointer;
+}
+
+.pipeline-top button:hover {
+  background: #ede8da;
+  border-color: #ede8da;
+  color: #243746;
+}
+
+.pipeline button.gold {
+  border-color: #243746;
+  background: #243746;
+  color: #ffffff;
+}
+
+.pipeline button.gold:hover {
+  background: #1b2c38;
+  border-color: #1b2c38;
+  color: #ffffff;
 }
 
 .pipeline-main {
@@ -69,7 +91,7 @@
 .pipeline-gate,
 .pipeline-panel {
   background: #fffdf8;
-  border: 1px solid #c4b4a4;
+  border: 1px solid #948c84;
   border-radius: 10px;
   padding: 1rem;
   margin: 0 0 1rem;
@@ -87,10 +109,10 @@
 .pipeline textarea {
   width: 100%;
   padding: 0.55rem 0.65rem;
-  border: 1px solid #b7a898;
+  border: 1px solid #948c84;
   border-radius: 4px;
   background: #fffdf8;
-  color: #3c342c;
+  color: #292929;
   font: inherit;
   font-size: 16px;
 }
@@ -121,8 +143,8 @@
 }
 
 .pipeline-filters-bar {
-  background: #f4efe7;
-  border-bottom: 1px solid #e4d8ca;
+  background: #f8f7f4;
+  border-bottom: 1px solid #e4dfd2;
 }
 
 .pipeline-filters {
@@ -135,10 +157,10 @@
 }
 
 .pipeline-filters button {
-  border: 1px solid #c4b4a4;
+  border: 1px solid #948c84;
   border-radius: 999px;
   background: #fffdf8;
-  color: #3c342c;
+  color: #292929;
   font: inherit;
   font-size: 13px;
   font-weight: 700;
@@ -147,18 +169,21 @@
 }
 
 .pipeline-filters button.is-on.booked {
-  background: #e7efe0;
-  border-color: #6d7f5b;
+  background: #d5debe;
+  border-color: #607234;
+  color: #292929;
 }
 
 .pipeline-filters button.is-on.pending {
-  background: #fff3cc;
-  border-color: #c4a56a;
+  background: #f6e3b0;
+  border-color: #8a5a12;
+  color: #292929;
 }
 
 .pipeline-filters button.is-on.done {
-  background: #efe4d8;
-  border-color: #6b4a32;
+  background: #e8d9cc;
+  border-color: #6b5344;
+  color: #292929;
 }
 
 .pipeline-cards {
@@ -171,7 +196,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   background: #fffdf8;
-  border: 1px solid #c4b4a4;
+  border: 1px solid #948c84;
   border-radius: 10px;
   padding: 0.8rem;
 }
@@ -281,7 +306,7 @@
 }
 
 .pipeline-shortlink button {
-  border: 1px solid #c4b4a4;
+  border: 1px solid #948c84;
   border-radius: 999px;
   background: #fffdf8;
   font: inherit;
@@ -291,10 +316,10 @@
 }
 
 .pipeline-fold {
-  border: 1px solid #c4b4a4;
+  border: 1px solid #948c84;
   border-radius: 999px;
   background: #fffdf8;
-  color: #3c342c;
+  color: #292929;
   font: inherit;
   font-size: 11px;
   font-weight: 700;
@@ -304,7 +329,7 @@
 
 .pipeline-updated {
   margin: 0 0 0.45rem;
-  color: #6f655b;
+  color: #5d626b;
   font-size: 12px;
 }
 
@@ -314,7 +339,7 @@
   height: 72px;
   border-radius: 8px;
   object-fit: cover;
-  background: #efe4d6;
+  background: #e8e2d4;
 }
 
 .pipeline-card.has-photo img {
@@ -333,10 +358,10 @@
 }
 
 .pipeline-pill {
-  border: 1px solid #c4b4a4;
+  border: 1px solid #948c84;
   border-radius: 999px;
   background: #fffdf8;
-  color: #3c342c;
+  color: #292929;
   font: inherit;
   font-size: 12px;
   font-weight: 700;
@@ -347,18 +372,21 @@
 
 .pipeline-pill.booked,
 .pipeline-pill-menu button.booked {
-  background: #e7efe0;
-  border-color: #6d7f5b;
+  background: #d5debe;
+  border-color: #607234;
+  color: #292929;
 }
 
 .pipeline-pill.pending {
-  background: #fff3cc;
-  border-color: #c4a56a;
+  background: #f6e3b0;
+  border-color: #8a5a12;
+  color: #292929;
 }
 
 .pipeline-pill.done {
-  background: #efe4d8;
-  border-color: #6b4a32;
+  background: #e8d9cc;
+  border-color: #6b5344;
+  color: #292929;
 }
 
 .pipeline-status {
@@ -380,7 +408,7 @@
   margin-top: 0.25rem;
   padding: 0.35rem;
   background: #fffdf8;
-  border: 1px solid #c4b4a4;
+  border: 1px solid #948c84;
   border-radius: 8px;
 }
 
@@ -397,46 +425,46 @@
 }
 
 .pipeline-pill-menu button:hover {
-  background: #efe6da;
+  background: #f7f5ee;
 }
 
 .pipeline-progress {
   position: relative;
   height: 1.35rem;
   margin: 0.4rem 0;
-  background: #efe4d6;
-  border: 1px solid #c4b4a4;
+  background: #e8e2d4;
+  border: 1px solid #948c84;
   border-radius: 999px;
   overflow: hidden;
 }
 
 .pipeline-progress__fill {
   height: 100%;
-  background: #6d7f5b;
+  background: #a3b478;
 }
 
 .pipeline-progress.is-empty .pipeline-progress__fill {
-  background: #a33b32;
+  background: #e4b2a8;
 }
 
 .pipeline-progress.is-partial .pipeline-progress__fill {
-  background: #c4922a;
+  background: #d7c48a;
 }
 
 .pipeline-progress.is-complete .pipeline-progress__fill {
-  background: #6d7f5b;
+  background: #a3b478;
 }
 
 .pipeline-progress-num.is-empty {
-  color: #a33b32;
+  color: #8a3b32;
 }
 
 .pipeline-progress-num.is-partial {
-  color: #8a6410;
+  color: #8a5a12;
 }
 
 .pipeline-progress-num.is-complete {
-  color: #4e5c41;
+  color: #4e5d2a;
 }
 
 .pipeline-lock {
@@ -445,11 +473,11 @@
 }
 
 .pipeline-lock.is-locked {
-  color: #a33b32;
+  color: #8a3b32;
 }
 
 .pipeline-lock.is-open {
-  color: #4e5c41;
+  color: #4e5d2a;
 }
 
 .pipeline-progress span {
@@ -457,7 +485,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  color: #3c342c;
+  color: #292929;
   font-size: 12px;
   font-weight: 700;
 }
@@ -470,10 +498,10 @@
 }
 
 .pipeline-service-toggles button {
-  border: 1px solid #c4b4a4;
+  border: 1px solid #948c84;
   border-radius: 999px;
   background: #fffdf8;
-  color: #6f655b;
+  color: #5d626b;
   font: inherit;
   font-size: 12px;
   font-weight: 700;
@@ -482,9 +510,9 @@
 }
 
 .pipeline-service-toggles button.is-on {
-  background: #e7efe0;
-  border-color: #6d7f5b;
-  color: #3c342c;
+  background: #d5debe;
+  border-color: #607234;
+  color: #292929;
 }
 
 .pipeline textarea {
@@ -496,14 +524,14 @@
 .pipeline-photo {
   display: grid;
   place-items: center;
-  color: #6d7f5b;
+  color: #607234;
   font-weight: 700;
 }
 
 .pipeline-card h2,
 .pipeline-name h2 {
   margin: 0 0 0.15rem;
-  color: #000;
+  color: #292929;
   font-size: 26px;
   font-weight: 800;
   line-height: 1.15;
@@ -524,10 +552,10 @@
   gap: 0.45rem;
   transform: translateX(-50%);
   padding: 0.5rem 0.9rem;
-  border: 2px solid #1c1916;
+  border: 2px solid #292929;
   border-radius: 999px;
   background: #fffdf8;
-  color: #1c1916;
+  color: #292929;
   font-size: 15px;
   font-weight: 800;
   box-shadow: 0 10px 24px rgba(28, 25, 22, 0.22);
@@ -537,7 +565,7 @@
   width: 0.95rem;
   height: 0.95rem;
   border: 2px solid rgba(28, 25, 22, 0.25);
-  border-top-color: #1c1916;
+  border-top-color: #292929;
   border-radius: 50%;
   animation: pipeline-spin 0.7s linear infinite;
 }
@@ -554,7 +582,7 @@
 }
 
 .pipeline-progress-num {
-  color: #6f655b;
+  color: #5d626b;
   font-size: 13px;
   font-weight: 700;
 }
@@ -565,7 +593,7 @@
 }
 
 .pipeline-meta {
-  color: #6f655b;
+  color: #5d626b;
 }
 
 .pipeline-actions {
@@ -577,10 +605,10 @@
 .pipeline-actions button,
 .pipeline-actions a,
 a.pipeline-open {
-  border: 1px solid #c4b4a4;
+  border: 1px solid #948c84;
   border-radius: 999px;
   background: #fffdf8;
-  color: #3c342c;
+  color: #292929;
   font: inherit;
   font-size: 12px;
   font-weight: 700;
@@ -591,15 +619,22 @@ a.pipeline-open {
 
 a.pipeline-open {
   display: inline-block;
-  border-color: #c4a56a;
-  background: #e4c98a;
+  border-color: #243746;
+  background: #243746;
+  color: #ffffff;
+}
+
+a.pipeline-open:hover {
+  background: #1b2c38;
+  border-color: #1b2c38;
+  color: #ffffff;
 }
 
 .pipeline-actions .pipeline-delete,
 .pipeline-danger {
-  border-color: #c4a56a;
+  border-color: #8a3b32;
   background: #fffdf8;
-  color: #8a3b2a;
+  color: #8a3b32;
 }
 
 .pipeline-dialog-backdrop {
@@ -621,7 +656,7 @@ a.pipeline-open {
 
 .pipeline-dialog h2 {
   margin: 0 0 0.4rem;
-  color: #000;
+  color: #292929;
   font-size: 22px;
 }
 
@@ -634,7 +669,7 @@ a.pipeline-open {
   align-items: flex-start;
   gap: 0.5rem;
   margin: 0 0 0.9rem;
-  color: #3c342c;
+  color: #292929;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.4;
@@ -667,10 +702,10 @@ a.pipeline-open {
 }
 
 .pipeline-dialog button {
-  border: 1px solid #c4b4a4;
+  border: 1px solid #948c84;
   border-radius: 999px;
   background: #fffdf8;
-  color: #3c342c;
+  color: #292929;
   font: inherit;
   font-size: 13px;
   font-weight: 700;
@@ -684,8 +719,8 @@ a.pipeline-open {
 }
 
 .pipeline-dialog button.pipeline-danger {
-  border-color: #c4a56a;
-  color: #8a3b2a;
+  border-color: #8a3b32;
+  color: #8a3b32;
 }
 
 .pipeline-note,
@@ -694,15 +729,15 @@ a.pipeline-open {
 }
 
 .pipeline-error {
-  color: #8a3b2a;
+  color: #8a3b32;
 }
 
 .pipeline-menu {
   margin-top: 0.45rem;
   padding: 0.55rem;
-  border: 1px solid #e4d8ca;
+  border: 1px solid #e4dfd2;
   border-radius: 8px;
-  background: #faf7f2;
+  background: #f3f1e6;
 }
 
 .pipeline-suggest {
@@ -718,7 +753,7 @@ a.pipeline-open {
   padding: 0.25rem 0;
   list-style: none;
   background: #fffdf8;
-  border: 1px solid #b7a898;
+  border: 1px solid #948c84;
   border-radius: 6px;
   max-height: 14rem;
   overflow: auto;
@@ -736,7 +771,7 @@ a.pipeline-open {
 }
 
 .pipeline-suggest button:hover {
-  background: #efe6da;
+  background: #f7f5ee;
 }
 
 @media (max-width: 640px) {
