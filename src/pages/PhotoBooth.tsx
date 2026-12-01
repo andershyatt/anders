@@ -106,8 +106,6 @@ export default function PhotoBooth() {
           ))}
         </section>
 
-        <GetAQuote />
-
         <section id="backdrops" className="booth-backdrop-section" aria-labelledby="backdrops-heading">
           <h2 id="backdrops-heading">Backdrop Options</h2>
           <ul className="booth-backdrop-grid">
@@ -121,6 +119,8 @@ export default function PhotoBooth() {
             ))}
           </ul>
         </section>
+
+        <GetAQuote />
       </div>
     </div>
   )
