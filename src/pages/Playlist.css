@@ -75,10 +75,35 @@
   border-radius: 2px;
 }
 
-.playlist-lineup:hover,
-.playlist-lineup--on {
+/* Selected color follows the pressed state only. :hover, :focus, and :active
+   must not keep the green fill after a tap turns the filter off. */
+.playlist-lineup--on,
+.playlist-lineup--on:hover,
+.playlist-lineup--on:focus,
+.playlist-lineup--on:active {
   background: var(--color-accent);
   color: #fff;
+}
+
+@media (hover: hover) {
+  .playlist-lineup:hover {
+    background: var(--color-accent);
+    color: #fff;
+  }
+}
+
+.playlist-lineup:focus-visible,
+.playlist-clear-filters:focus-visible {
+  outline: 2px solid #000;
+  outline-offset: 3px;
+}
+
+@media (hover: none) {
+  .playlist-clear-filters:hover,
+  .playlist-clear-filters:active {
+    background: transparent;
+    color: var(--color-accent);
+  }
 }
 
 .playlist-count {

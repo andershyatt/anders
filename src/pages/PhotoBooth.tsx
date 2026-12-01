@@ -81,17 +81,15 @@ export default function PhotoBooth() {
           ))}
         </ul>
 
-        <div className="cta-row">
-          <Link to="/connect/" className="cta-btn">
-            Get a Quote
-          </Link>
-        </div>
+        <GetAQuote />
 
         <div className="booth-photos">
           {boothPhotos.map((photo) => (
             <img key={photo.src} src={photo.src} alt={photo.alt} loading="lazy" />
           ))}
         </div>
+
+        <GetAQuote />
 
         <section className="booth-videos" aria-label="Photo booth videos">
           {boothVideos.map((video) => (
@@ -108,6 +106,8 @@ export default function PhotoBooth() {
           ))}
         </section>
 
+        <GetAQuote />
+
         <section id="backdrops" className="booth-backdrop-section" aria-labelledby="backdrops-heading">
           <h2 id="backdrops-heading">Backdrop Options</h2>
           <ul className="booth-backdrop-grid">
@@ -122,6 +122,16 @@ export default function PhotoBooth() {
           </ul>
         </section>
       </div>
+    </div>
+  )
+}
+
+function GetAQuote() {
+  return (
+    <div className="cta-row">
+      <Link to="/connect/" className="cta-btn">
+        Get a Quote
+      </Link>
     </div>
   )
 }

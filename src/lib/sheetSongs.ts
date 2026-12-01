@@ -1,4 +1,5 @@
 import type { Pace, Song } from '../types/song'
+import { parseAddedDate } from './recentSongs'
 
 const SHEET_ID = '1vCEMBf_JghO5LQ4zZr5Z1yUsxJGwxqMq-KeEDOPdyT8'
 
@@ -124,12 +125,14 @@ export function songsFromSheetCsv(text: string): Song[] {
     const pace = paceFrom(get)
     const decade = decadeLabel(get('decade'), year)
     const sheetId = get('id')
+    const added = parseAddedDate(get('dateadded'))
 
     const song: Song = {
       id: sheetId || `sheet-row-${i}`,
       title,
       artist,
     }
+    if (added) song.added = added
     if (genres.length) {
       song.genres = genres
       song.genre = genres[0]

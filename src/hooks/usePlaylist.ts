@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { comparePlaylistSongs } from '../lib/playlistOrder'
 import type { Song } from '../types/song'
 
 const STORAGE_KEY = 'anders-playlist-ids'
@@ -25,6 +26,7 @@ export function usePlaylist(allSongs: Song[]) {
   const selectedSongs = selectedIds
     .map((id) => songMap.get(id))
     .filter((s): s is Song => Boolean(s))
+    .sort(comparePlaylistSongs)
 
   const isSelected = useCallback(
     (id: string) => selectedIds.includes(id),
@@ -41,18 +43,6 @@ export function usePlaylist(allSongs: Song[]) {
     setSelectedIds((prev) => prev.filter((x) => x !== id))
   }, [])
 
-  const move = useCallback((id: string, direction: -1 | 1) => {
-    setSelectedIds((prev) => {
-      const i = prev.indexOf(id)
-      if (i < 0) return prev
-      const j = i + direction
-      if (j < 0 || j >= prev.length) return prev
-      const next = [...prev]
-      ;[next[i], next[j]] = [next[j], next[i]]
-      return next
-    })
-  }, [])
-
   const clear = useCallback(() => setSelectedIds([]), [])
 
   return {
@@ -61,7 +51,6 @@ export function usePlaylist(allSongs: Song[]) {
     isSelected,
     toggle,
     remove,
-    move,
     clear,
     count: selectedIds.length,
   }
