@@ -187,7 +187,7 @@ button {
 }
 
 /* Content-page calls to action. Same treatment as the home page block
-   buttons (gray fill, Open Sans, uppercase) without changing that page. */
+   buttons (navy fill, Open Sans, uppercase). */
 .cta-row {
   display: flex;
   flex-wrap: wrap;
@@ -215,7 +215,7 @@ button {
   box-sizing: border-box;
   min-height: 3.25rem;
   padding: 1.05rem 1.15rem;
-  background: #747a86;
+  background: var(--color-navy, #243746);
   color: #ffffff;
   font-family: var(--font-nav);
   font-size: 16px;
@@ -231,7 +231,7 @@ button {
 
 .cta-btn:hover,
 .cta-btn:focus-visible {
-  background: #9a9ea7;
+  background: var(--color-navy-dark, #1b2c38);
   color: #ffffff;
   text-decoration: none;
 }

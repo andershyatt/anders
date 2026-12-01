@@ -85,7 +85,7 @@
 }
 
 .site-nav__link--active {
-  background: rgba(72, 136, 12, 0.35);
+  background: color-mix(in srgb, var(--color-accent) 82%, transparent);
 }
 
 .site-nav__dropdown {
@@ -94,7 +94,7 @@
   left: 0;
   min-width: 200px;
   background: var(--color-nav-bg-solid);
-  border-top: 2px solid var(--color-accent);
+  border-top: 2px solid var(--color-accent-on-dark, var(--color-accent));
   list-style: none;
   margin: 0;
   padding: 0.35rem 0;
@@ -130,7 +130,7 @@
 }
 
 .site-nav__dropdown-link--active {
-  color: var(--color-accent);
+  color: var(--color-accent-on-dark, var(--color-accent));
 }
 
 .site-nav__toggle {
