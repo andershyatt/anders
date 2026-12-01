@@ -35,7 +35,7 @@
   font-family: var(--font-nav);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #3a6e0a;
+  color: var(--color-accent);
 }
 
 .playlist-filters select {
@@ -109,7 +109,7 @@
 .playlist-count {
   margin: 0.75rem 0 0;
   font-size: 13px;
-  color: #3a6e0a;
+  color: var(--color-accent);
 }
 
 .playlist-layout {
@@ -165,11 +165,11 @@
 }
 
 .playlist-song:hover {
-  background: #f5faf0;
+  background: var(--color-sage-soft, #f1f4ee);
 }
 
 .playlist-song--selected {
-  background: #e8f3d8;
+  background: var(--color-sage-selected, #dde6d6);
 }
 
 .playlist-song__check {
@@ -204,7 +204,7 @@
 .playlist-empty {
   padding: 1.5rem;
   text-align: center;
-  color: #3a6e0a;
+  color: var(--color-accent);
 }
 
 .playlist-tray {
@@ -225,7 +225,7 @@
   gap: 0.45rem;
   padding: 0.65rem 0.85rem;
   background: var(--color-accent);
-  color: #000;
+  color: #fff;
 }
 
 .playlist-tray__header-side {
@@ -277,6 +277,7 @@
   font-size: 14px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  color: #fff;
 }
 
 .playlist-tray__header span {
@@ -287,7 +288,7 @@
   padding: 1rem;
   margin: 0;
   font-size: 13px;
-  color: #3a6e0a;
+  color: var(--color-accent);
 }
 
 .playlist-tray__body {
@@ -336,7 +337,7 @@
 
 .playlist-tray__actions button {
   border: 1px solid var(--color-border);
-  background: #fafafa;
+  background: var(--color-bg, #f8f7f4);
   width: 1.6rem;
   height: 1.6rem;
   padding: 0;
@@ -405,7 +406,7 @@
 
 .playlist-required {
   font-weight: 600;
-  color: #3a6e0a;
+  color: var(--color-accent);
 }
 
 .playlist-field-error {
@@ -446,7 +447,7 @@
 .playlist-status {
   margin-top: 1rem;
   padding: 0.75rem 1rem;
-  background: #e8f3d8;
+  background: var(--color-sage-selected, #dde6d6);
   border: 1px solid var(--color-accent);
 }
 

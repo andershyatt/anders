@@ -34,7 +34,7 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--color-muted);
+  color: var(--color-muted-strong, var(--color-muted));
   margin: 0;
 }
 
@@ -54,15 +54,15 @@
   padding: 1.35rem 1.4rem 1.15rem;
   border: 1px solid rgba(0, 0, 0, 0.05);
   border-radius: 6px;
-  background: #f4f6f3;
+  background: var(--color-sage, #edf0ea);
 }
 
 .testimonial--tone-1 {
-  background: #eef3e6;
+  background: var(--color-sage-mint, #e4ebda);
 }
 
 .testimonial--tone-2 {
-  background: #eef0f3;
+  background: var(--color-sage-stone, #e6e7e2);
 }
 
 .testimonial-list {

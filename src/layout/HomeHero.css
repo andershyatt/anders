@@ -1,5 +1,5 @@
 .site-layout--home {
-  background-color: #fafafa;
+  background-color: var(--color-bg);
   background-image: url('../assets/images/content-texture.png');
   background-repeat: repeat;
 }

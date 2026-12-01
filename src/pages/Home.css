@@ -126,7 +126,7 @@
 
 .home-btn {
   display: inline-block;
-  background: #747a86;
+  background: var(--color-navy, #243746);
   color: #ffffff;
   font-family: 'Open Sans', sans-serif;
   font-size: 14px;
@@ -141,7 +141,7 @@
 
 .home-btn:hover,
 .home-btn:focus-visible {
-  background: #9a9ea7;
+  background: var(--color-navy-dark, #1b2c38);
   color: #ffffff;
   text-decoration: none;
 }
