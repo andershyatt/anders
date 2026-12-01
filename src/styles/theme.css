@@ -24,18 +24,18 @@
 /* Public marketing site only. Planner and pipeline do not render .site-layout,
    so they keep the :root colors above. */
 body:has(.site-layout) {
-  --color-accent: #365744;
-  --color-accent-dark: #2c4738;
+  --color-accent: #607234;
+  --color-accent-dark: #4e5d2a;
   --color-bg: #f8f7f4;
   --color-navy: #243746;
   --color-navy-dark: #1b2c38;
-  --color-sage: #edf0ea;
-  --color-sage-mint: #e4ebda;
-  --color-sage-stone: #e6e7e2;
-  --color-sage-soft: #f1f4ee;
-  --color-sage-selected: #dde6d6;
-  /* Forest is too dark to read on the nav. This lighter forest still clears AA. */
-  --color-accent-on-dark: #8fb59a;
+  --color-sage: #f3f1e6;
+  --color-sage-mint: #f2eee2;
+  --color-sage-stone: #f2efe8;
+  --color-sage-soft: #f7f5ee;
+  --color-sage-selected: #ede8da;
+  /* Moss is too dark to read on the nav. This lighter moss still clears AA. */
+  --color-accent-on-dark: #a3b478;
   /* 13px author names on pale sage. The shared muted gray falls under AA there. */
   --color-muted-strong: #5d626b;
   background-color: var(--color-bg);

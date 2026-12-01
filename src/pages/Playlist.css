@@ -165,11 +165,11 @@
 }
 
 .playlist-song:hover {
-  background: var(--color-sage-soft, #f1f4ee);
+  background: var(--color-sage-soft, #f7f5ee);
 }
 
 .playlist-song--selected {
-  background: var(--color-sage-selected, #dde6d6);
+  background: var(--color-sage-selected, #ede8da);
 }
 
 .playlist-song__check {
@@ -447,7 +447,7 @@
 .playlist-status {
   margin-top: 1rem;
   padding: 0.75rem 1rem;
-  background: var(--color-sage-selected, #dde6d6);
+  background: var(--color-sage-selected, #ede8da);
   border: 1px solid var(--color-accent);
 }
 

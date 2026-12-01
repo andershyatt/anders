@@ -54,15 +54,15 @@
   padding: 1.35rem 1.4rem 1.15rem;
   border: 1px solid rgba(0, 0, 0, 0.05);
   border-radius: 6px;
-  background: var(--color-sage, #edf0ea);
+  background: var(--color-sage, #f3f1e6);
 }
 
 .testimonial--tone-1 {
-  background: var(--color-sage-mint, #e4ebda);
+  background: var(--color-sage-mint, #f2eee2);
 }
 
 .testimonial--tone-2 {
-  background: var(--color-sage-stone, #e6e7e2);
+  background: var(--color-sage-stone, #f2efe8);
 }
 
 .testimonial-list {
