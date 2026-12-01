@@ -89,7 +89,7 @@ export default function PhotoBooth() {
           ))}
         </div>
 
-        <GetAQuote />
+        <GetAQuote label="Connect with us" />
 
         <section className="booth-videos" aria-label="Photo booth videos">
           {boothVideos.map((video) => (
@@ -126,11 +126,11 @@ export default function PhotoBooth() {
   )
 }
 
-function GetAQuote() {
+function GetAQuote({ label = 'Get a Quote' }: { label?: string }) {
   return (
     <div className="cta-row">
       <Link to="/connect/" className="cta-btn">
-        Get a Quote
+        {label}
       </Link>
     </div>
   )
