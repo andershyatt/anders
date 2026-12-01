@@ -20,6 +20,7 @@ const detail: PipelineDetail = {
   guestCount: '140',
   services: { live: true, dj: true, photobooth: false },
   team: 'Anders Hyatt\nSam on violin',
+  privateNotes: '',
   bookingStatus: 'Booked',
   genderNeutral: false,
   knownVenue: true,

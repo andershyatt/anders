@@ -1090,7 +1090,7 @@ function introProgressSongs(raw: string): Array<{ who: string }> | null {
 }
 
 /**
- * No music finishes the song part. Each chosen song counts, and so does
+ * No intro music finishes the song part. Each chosen song counts, and so does
  * "Who will be walking out to this song?" on that song.
  */
 function scoreIntroSongs(keys: ReadonlySet<string>, answers: Record<string, string>): { answered: number; total: number } | null {

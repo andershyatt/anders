@@ -110,6 +110,7 @@ function coupleOf(value: unknown): PipelineCouple | null {
     guestCount: text(record.guestCount),
     services: servicesOf(record.services),
     team: text(record.team),
+    privateNotes: text(record.privateNotes),
     bookingStatus: text(record.bookingStatus),
     genderNeutral: record.genderNeutral === true,
     knownVenue: record.knownVenue !== false,
@@ -191,6 +192,7 @@ export async function adminSetStatus(
   patch: {
     bookingStatus?: BookingStage
     team?: string
+    privateNotes?: string
     services?: { live?: boolean; dj?: boolean; photobooth?: boolean }
     date?: string
     venue?: string

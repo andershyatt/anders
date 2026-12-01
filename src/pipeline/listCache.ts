@@ -35,6 +35,7 @@ export function clearPipelineCache() {
 export function coupleLocallyEdited(local: PipelineCouple, baseline: PipelineCouple): boolean {
   return (
     local.team !== baseline.team ||
+    (local.privateNotes ?? '') !== (baseline.privateNotes ?? '') ||
     local.bookingStatus !== baseline.bookingStatus ||
     local.services.live !== baseline.services.live ||
     local.services.dj !== baseline.services.dj ||

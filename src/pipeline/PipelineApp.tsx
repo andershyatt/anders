@@ -220,7 +220,14 @@ export default function PipelineApp() {
         const local = current.find((couple) => couple.token === item.token)
         const baseline = serverList.current.find((couple) => couple.token === item.token)
         if (!local || !baseline || !coupleLocallyEdited(local, baseline)) return item
-        return { ...item, team: local.team, bookingStatus: local.bookingStatus, services: local.services, lockOverride: local.lockOverride }
+        return {
+          ...item,
+          team: local.team,
+          privateNotes: local.privateNotes,
+          bookingStatus: local.bookingStatus,
+          services: local.services,
+          lockOverride: local.lockOverride,
+        }
       }),
     )
     serverList.current = list
@@ -766,6 +773,7 @@ function CoupleCard({
   async function save(patch: {
     bookingStatus?: BookingStage
     team?: string
+    privateNotes?: string
     date?: string
     venue?: string
     venueAddress?: string
@@ -774,7 +782,8 @@ function CoupleCard({
     lockOverride?: '' | 'Unlocked'
   }) {
     await adminSetStatus(adminKey, couple.token, patch)
-    onChange({ ...couple, ...patch, updatedBy: 'Anders' })
+    const notesOnly = Object.keys(patch).every((key) => key === 'privateNotes')
+    onChange(notesOnly ? { ...couple, ...patch } : { ...couple, ...patch, updatedBy: 'Anders' })
   }
 
   async function storeDoc(kind: 'info sheet' | 'cheat sheet') {
@@ -1052,6 +1061,17 @@ function CoupleCard({
           onBlur={(event) => {
             const team = event.target.value
             void save({ team }).catch((reason: unknown) => onError(messageFor(reason)))
+          }}
+        />
+        <label htmlFor={`notes-${couple.token}`}>Notes</label>
+        <textarea
+          id={`notes-${couple.token}`}
+          rows={5}
+          value={couple.privateNotes ?? ''}
+          onChange={(event) => onChange({ ...couple, privateNotes: event.target.value })}
+          onBlur={(event) => {
+            const privateNotes = event.target.value
+            void save({ privateNotes }).catch((reason: unknown) => onError(messageFor(reason)))
           }}
         />
         <div className="pipeline-actions">

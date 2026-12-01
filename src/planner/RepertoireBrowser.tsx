@@ -1,6 +1,20 @@
 import { useMemo, useState } from 'react'
 import { useSongCatalog } from '../lib/songCatalog'
-import { EMPTY_SONG_FILTERS, filterSongs, songFilterChoices, type SongFilters } from './filterSongs'
+import { EMPTY_SONG_FILTERS, LINEUP_FILTERS, filterSongs, songFilterChoices, type SongFilters } from './filterSongs'
+
+const LINEUP_BUTTON_LABELS: Record<string, string> = {
+  'Duo - Ben': 'Ben',
+  'Duo - Angella': 'Angella',
+  Trio: 'Trio',
+}
+
+/** Lineup tags first, in button order, then every other tag the dropdown used to list. */
+function tagButtonOrder(tags: readonly string[]): string[] {
+  const lineupTags = new Set<string>(LINEUP_FILTERS)
+  const lineup = LINEUP_FILTERS.filter((tag) => tags.includes(tag))
+  const rest = tags.filter((tag) => !lineupTags.has(tag))
+  return [...lineup, ...rest]
+}
 
 interface RepertoireBrowserProps {
   onAdd: (song: { title: string; artist: string }) => void
@@ -58,17 +72,30 @@ export default function RepertoireBrowser({ onAdd, isAdded }: RepertoireBrowserP
             ))}
           </select>
         </label>
-        <label>
-          Tag
-          <select value={filters.tag} onChange={(event) => set({ tag: event.target.value })}>
-            <option value="">All</option>
-            {choices.tags.map((tag) => (
-              <option key={tag} value={tag}>
-                {tag}
-              </option>
+        <div className="planner-lineup">
+          <span id="planner-lineup-label">Tag</span>
+          <div role="group" aria-labelledby="planner-lineup-label">
+            <button
+              type="button"
+              aria-pressed={filters.tag === ''}
+              className={filters.tag === '' ? 'is-selected' : undefined}
+              onClick={() => set({ tag: '' })}
+            >
+              All
+            </button>
+            {tagButtonOrder(choices.tags).map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                aria-pressed={filters.tag === tag}
+                className={filters.tag === tag ? 'is-selected' : undefined}
+                onClick={() => set({ tag })}
+              >
+                {LINEUP_BUTTON_LABELS[tag] ?? tag}
+              </button>
             ))}
-          </select>
-        </label>
+          </div>
+        </div>
         <label>
           Sort
           <select
