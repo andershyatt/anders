@@ -234,6 +234,6 @@ export function sortCouples(couples: PipelineCouple[]): PipelineCouple[] {
   })
 }
 
-export function matchesStages(couple: PipelineCouple, stages: ReadonlySet<BookingStage>): boolean {
-  return stages.has(stageOf(couple.bookingStatus))
+export function matchesStages(couple: PipelineCouple, stage: BookingStage): boolean {
+  return stageOf(couple.bookingStatus) === stage
 }

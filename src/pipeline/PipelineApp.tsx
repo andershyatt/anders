@@ -30,21 +30,28 @@ import { usePullToRefresh, useStandalone } from '../standalone'
 const STAGES: BookingStage[] = ['Booked', 'Not booked', 'Completed']
 const STAGE_FILTER_KEY = 'anders-pipeline-booking-stages'
 
-function readStoredStages(): Set<BookingStage> {
-  const fallback = new Set<BookingStage>(['Booked', 'Not booked'])
+function asStage(value: unknown): BookingStage | null {
+  if (value === 'Booked' || value === 'Completed' || value === 'Not booked') return value
+  if (value === 'Not yet booked') return 'Not booked'
+  return null
+}
+
+/** One stage at a time. A stored array of several stages (the previous filter) becomes Booked. */
+function readStoredStage(): BookingStage {
   try {
     const raw = localStorage.getItem(STAGE_FILTER_KEY)
-    if (!raw) return fallback
-    const parsed = JSON.parse(raw) as unknown
-    if (!Array.isArray(parsed)) return fallback
-    const next = new Set<BookingStage>()
-    for (const item of parsed) {
-      if (item === 'Booked' || item === 'Completed' || item === 'Not booked') next.add(item)
-      else if (item === 'Not yet booked') next.add('Not booked')
+    if (!raw) return 'Booked'
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return asStage(raw) ?? 'Booked'
     }
-    return next
+    if (typeof parsed === 'string') return asStage(parsed) ?? 'Booked'
+    if (Array.isArray(parsed) && parsed.length === 1) return asStage(parsed[0]) ?? 'Booked'
+    return 'Booked'
   } catch {
-    return fallback
+    return 'Booked'
   }
 }
 const UPDATED_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -188,7 +195,7 @@ export default function PipelineApp() {
   const cachedCouples = useMemo(() => readPipelineCache(), [])
   const serverList = useRef<PipelineCouple[]>(cachedCouples ?? [])
   const [couples, setCouples] = useState<PipelineCouple[]>(cachedCouples ?? [])
-  const [stages, setStages] = useState<Set<BookingStage>>(readStoredStages)
+  const [activeStage, setActiveStage] = useState<BookingStage>(readStoredStage)
   const [status, setStatus] = useState<'gate' | 'loading' | 'ready' | 'error'>(() => {
     if (!storedAdminKey()) return 'gate'
     return cachedCouples ? 'ready' : 'loading'
@@ -212,7 +219,10 @@ export default function PipelineApp() {
   const [createdPlaylist, setCreatedPlaylist] = useState<SpotifyPlaylistResult | null>(null)
   const [expandedCards, setExpandedCards] = useState<Set<string>>(() => new Set())
 
-  const visible = useMemo(() => sortCouples(couples).filter((couple) => matchesStages(couple, stages)), [couples, stages])
+  const visible = useMemo(
+    () => sortCouples(couples).filter((couple) => matchesStages(couple, activeStage)),
+    [couples, activeStage],
+  )
 
   function applyFresh(list: PipelineCouple[]) {
     setCouples((current) =>
@@ -370,20 +380,11 @@ export default function PipelineApp() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STAGE_FILTER_KEY, JSON.stringify([...stages]))
+      localStorage.setItem(STAGE_FILTER_KEY, JSON.stringify(activeStage))
     } catch {
       // Private browsing can reject storage. The in-memory filter still works.
     }
-  }, [stages])
-
-  function toggleStage(stage: BookingStage) {
-    setStages((current) => {
-      const next = new Set(current)
-      if (next.has(stage)) next.delete(stage)
-      else next.add(stage)
-      return next
-    })
-  }
+  }, [activeStage])
 
   async function withDetail(couple: PipelineCouple, task: (detail: PipelineDetail) => Promise<void>) {
     showNotice('')
@@ -439,9 +440,9 @@ export default function PipelineApp() {
               <button
                 key={stage}
                 type="button"
-                className={`${stages.has(stage) ? 'is-on' : ''} ${stage === 'Booked' ? 'booked' : stage === 'Completed' ? 'done' : 'pending'}`}
-                aria-pressed={stages.has(stage)}
-                onClick={() => toggleStage(stage)}
+                className={`${activeStage === stage ? 'is-on' : ''} ${stage === 'Booked' ? 'booked' : stage === 'Completed' ? 'done' : 'pending'}`}
+                aria-pressed={activeStage === stage}
+                onClick={() => setActiveStage(stage)}
               >
                 {stage}
               </button>
