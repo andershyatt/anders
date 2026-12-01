@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { usePlaylist } from '../hooks/usePlaylist'
+import { isAddedWindow, matchesAddedWindow, type AddedWindow } from '../lib/recentSongs'
 import { useSongCatalog } from '../lib/songCatalog'
 import {
   playlistSendErrorMessage,
@@ -34,6 +35,7 @@ export default function Playlist() {
   const [pace, setPace] = useState('')
   const [tag, setTag] = useState('')
   const [lineups, setLineups] = useState<string[]>(['Favorites'])
+  const [addedWindow, setAddedWindow] = useState<AddedWindow>('')
   const [sortBy, setSortBy] = useState<'artist' | 'title'>('artist')
   const [step, setStep] = useState<'browse' | 'submit'>('browse')
   const [trayCollapsed, setTrayCollapsed] = useState(trayStartsCollapsed)
@@ -59,10 +61,11 @@ export default function Playlist() {
     return tags.filter((item) => !lineupTags.has(item))
   }, [tags])
 
-  const filtered = useMemo(
-    () => filterSongs(songs, { query: deferredQuery, genre, decade, pace, tag, lineups, sortBy }),
-    [songs, deferredQuery, genre, decade, pace, tag, lineups, sortBy],
-  )
+  const filtered = useMemo(() => {
+    const list = filterSongs(songs, { query: deferredQuery, genre, decade, pace, tag, lineups, sortBy })
+    if (!addedWindow) return list
+    return list.filter((song) => matchesAddedWindow(song.added, addedWindow))
+  }, [songs, deferredQuery, genre, decade, pace, tag, lineups, sortBy, addedWindow])
 
   const clearFilters = () => {
     setQuery('')
@@ -71,6 +74,7 @@ export default function Playlist() {
     setPace('')
     setTag('')
     setLineups([])
+    setAddedWindow('')
   }
 
   const toggleLineup = (label: string) => {
@@ -205,6 +209,21 @@ export default function Playlist() {
             </div>
 
             <div className="playlist-filters">
+              <label>
+                Recently added
+                <select
+                  value={addedWindow}
+                  onChange={(e) => {
+                    const value = e.target.value
+                    if (isAddedWindow(value)) setAddedWindow(value)
+                  }}
+                >
+                  <option value="">All</option>
+                  <option value="month">Last month</option>
+                  <option value="6months">Last 6 months</option>
+                  <option value="year">Last year</option>
+                </select>
+              </label>
               {genres.length > 0 && (
                 <label>
                   Genre
@@ -332,28 +351,12 @@ export default function Playlist() {
                   <p className="playlist-tray__empty">Click songs to add them here.</p>
                 ) : (
                   <ul className="playlist-tray__list">
-                    {playlist.selectedSongs.map((song, index) => (
+                    {playlist.selectedSongs.map((song) => (
                       <li key={song.id}>
                         <span className="playlist-tray__line" title={`${song.artist} - ${song.title}`}>
                           {song.artist} - {song.title}
                         </span>
                         <div className="playlist-tray__actions">
-                          <button
-                            type="button"
-                            aria-label="Move up"
-                            disabled={index === 0}
-                            onClick={() => playlist.move(song.id, -1)}
-                          >
-                            ↑
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="Move down"
-                            disabled={index === playlist.count - 1}
-                            onClick={() => playlist.move(song.id, 1)}
-                          >
-                            ↓
-                          </button>
                           <button
                             type="button"
                             aria-label={`Remove ${song.title}`}
