@@ -2065,6 +2065,43 @@
   font-weight: 600;
 }
 
+.planner-lineup {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.planner-lineup > span {
+  display: block;
+  margin: 0 0 0.3rem;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.planner-lineup [role='group'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.planner-lineup button {
+  border: 1px solid #c4b4a4;
+  border-radius: 999px;
+  background: #fffdf8;
+  color: #3c342c;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 0.4rem 0.75rem;
+  cursor: pointer;
+}
+
+.planner-lineup button.is-selected {
+  background: #6d7f5b;
+  color: #fffdf8;
+  border-color: #4e5c41;
+}
+
 .planner-repertoire__list {
   max-height: 28rem;
   overflow: auto;
