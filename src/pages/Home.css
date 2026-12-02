@@ -1,7 +1,7 @@
 .home-wrap {
   max-width: 1000px;
   margin: 0 auto;
-  padding: 4.6rem 25px 1.5rem;
+  padding: 2.75rem 25px 1.5rem;
 }
 
 .home-intro {
@@ -36,92 +36,160 @@
   margin: 0;
 }
 
-.home-split {
-  display: grid;
-  grid-template-columns: repeat(12, 1fr);
-  margin: 0 0 2.4rem;
+.home-band {
+  position: relative;
+  isolation: isolate;
+  color: #ffffff;
+  background: #14181c;
 }
 
-.home-split__media {
-  grid-row: 1;
-  grid-column: 1 / 9;
-}
-
-.home-split__media img {
-  width: 100%;
-  height: auto;
+.home-band__picture {
   display: block;
 }
 
-.home-split--image-right .home-split__media img {
-  aspect-ratio: 1 / 1;
-  object-fit: cover;
-  object-position: center center;
+.home-band--live {
+  height: clamp(32rem, 86vh, 56rem);
+  overflow: hidden;
 }
 
-.home-split__copy {
-  grid-row: 1;
-  grid-column: 7 / 13;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  position: relative;
-}
-
-.home-split--image-right .home-split__media {
-  grid-column: 5 / 13;
-}
-
-.home-split--image-right .home-split__copy {
-  grid-column: 1 / 7;
-  z-index: 2;
-}
-
-.home-split__card {
+.home-band--live .home-band__picture,
+.home-band--live .home-band__img {
+  position: absolute;
+  inset: 0;
   width: 100%;
+  height: 100%;
+}
+
+.home-band--live .home-band__img {
+  object-fit: cover;
+  /* Anders stands on the right. 32% keeps headroom above his face and the guitar in frame. */
+  object-position: 70% 32%;
+  max-width: none;
+}
+
+.home-band--live::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(12, 16, 20, 0.88) 0%,
+    rgba(12, 16, 20, 0.82) 24%,
+    rgba(12, 16, 20, 0.66) 40%,
+    rgba(12, 16, 20, 0.22) 54%,
+    rgba(12, 16, 20, 0) 66%
+  );
+}
+
+.home-band--dj .home-band__img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3200 / 4266;
+  object-fit: cover;
+  max-width: none;
+}
+
+.home-band--dj::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  top: 43%;
+  height: 22%;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    rgba(12, 16, 20, 0) 0%,
+    rgba(12, 16, 20, 0.72) 22%,
+    rgba(12, 16, 20, 0.84) 46%,
+    rgba(12, 16, 20, 0.84) 68%,
+    rgba(12, 16, 20, 0.4) 86%,
+    rgba(12, 16, 20, 0) 100%
+  );
+}
+
+.home-band__copy {
+  position: relative;
+  z-index: 2;
   box-sizing: border-box;
-  background: #ffffff;
-  color: #000000;
-  padding: 40px;
-  text-align: left;
-  font-size: 15px;
-  line-height: 1.5;
-}
-
-.home-split__card p {
-  margin: 0 0 0.85em;
-}
-
-.home-split__card p:last-of-type,
-.home-split__card p:has(+ .home-btn),
-.home-split__card p:has(+ .home-split__actions) {
-  margin-bottom: 1.1em;
-}
-
-.home-split__card p.home-split__credit {
-  margin: 1.15em 0 0;
-  font-family: var(--font-body);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.4;
-  color: #6b6b6b;
+  color: #ffffff;
   text-align: left;
 }
 
-.home-split__card p.home-split__credit a {
-  color: #6b6b6b;
-  text-decoration: underline;
+.home-band--live .home-band__copy {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(34rem, 46%);
+  padding: 1.25rem clamp(1.5rem, 4vw, 3.5rem);
 }
 
-.home-split__card strong {
+.home-band--dj .home-band__copy {
+  position: absolute;
+  left: 50%;
+  top: 54%;
+  transform: translate(-50%, -50%);
+  width: min(32rem, calc(100% - 3rem));
+  padding: 0.4rem 0.25rem 0.2rem;
+}
+
+.home-band__copy p {
+  margin: 0 0 0.7em;
+  font-size: 17px;
+  line-height: 1.45;
+  color: #ffffff;
+}
+
+.home-band__copy p:last-of-type,
+.home-band__copy p:has(+ .home-btn),
+.home-band__copy p:has(+ .home-band__actions) {
+  margin-bottom: 1rem;
+}
+
+.home-band__copy strong {
+  font-family: var(--font-nav);
   font-weight: 700;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.12em;
 }
 
-.home-split__actions {
+.home-band__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
+}
+
+.home-band__credit {
+  margin: 0.85rem 0 0;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 400;
+  font-style: normal;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.home-band--live > .home-band__credit {
+  position: absolute;
+  z-index: 2;
+  left: clamp(1.5rem, 4vw, 3.5rem);
+  bottom: 1.05rem;
+  margin: 0;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+.home-band__credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.home-band__credit a:hover,
+.home-band__credit a:focus-visible {
+  color: #ffffff;
 }
 
 .home-btn {
@@ -144,6 +212,11 @@
   background: var(--color-navy-dark, #1b2c38);
   color: #ffffff;
   text-decoration: none;
+}
+
+.home-band .home-btn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
 }
 
 .home-ctas {
@@ -338,7 +411,50 @@
 
 @media (max-width: 800px) {
   .home-wrap {
-    padding-top: 2.4rem;
+    padding-top: 2.2rem;
+  }
+
+  .home-band--live {
+    height: auto;
+    aspect-ratio: 2 / 3;
+  }
+
+  .home-band--live .home-band__img {
+    object-position: 64% center;
+  }
+
+  .home-band--live::before {
+    background: linear-gradient(
+      to top,
+      rgba(12, 16, 20, 0.92) 0%,
+      rgba(12, 16, 20, 0.86) 24%,
+      rgba(12, 16, 20, 0.55) 40%,
+      rgba(12, 16, 20, 0.08) 54%,
+      rgba(12, 16, 20, 0) 66%
+    );
+  }
+
+  .home-band--live .home-band__copy {
+    top: auto;
+    bottom: 0;
+    transform: none;
+    width: 100%;
+    padding: 1.15rem 1.15rem 2.35rem;
+  }
+
+  .home-band--live > .home-band__credit {
+    top: auto;
+    right: auto;
+    bottom: 0.7rem;
+    left: 1.15rem;
+  }
+
+  .home-band--dj .home-band__copy {
+    width: min(28rem, calc(100% - 1.75rem));
+  }
+
+  .home-band__copy p {
+    font-size: 15.5px;
   }
 
   .home-intro h2 {
@@ -378,36 +494,6 @@
 @media (max-width: 600px) {
   .home-wrap {
     padding: 1.75rem 1rem 1rem;
-  }
-
-  .home-split {
-    margin-bottom: 1.75rem;
-  }
-
-  .home-split__media {
-    grid-column: 1 / 11;
-  }
-
-  .home-split__copy {
-    grid-column: 4 / 13;
-    align-items: flex-start;
-    padding-top: 80%;
-  }
-
-  .home-split--image-right .home-split__media {
-    grid-column: 3 / 13;
-    grid-row: 1;
-  }
-
-  .home-split--image-right .home-split__copy {
-    grid-column: 1 / 10;
-    grid-row: 1;
-    align-items: flex-start;
-    padding-top: 80%;
-  }
-
-  .home-split__card {
-    padding: 16px;
   }
 
   .home-ctas {

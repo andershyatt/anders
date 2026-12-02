@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import Slideshow from '../components/Slideshow'
 import YouTubeEmbed from '../components/YouTubeEmbed'
 import DisplayTitle from '../components/DisplayTitle'
-import { homeGallery, images } from '../data/media'
+import { homeDjBand, homeGallery, homeLiveBand, images, srcSet, type ResponsiveSource } from '../data/media'
 import { reviewListings } from '../data/reviews'
 import './Home.css'
 
@@ -16,6 +16,32 @@ const catherineLead =
 const catherineRest =
   "We had a semi-complicated song sequence for our ceremony and Anders executed it perfectly. And the fact that Anders switches over to DJ-ing for the reception within the same price point is big. He incorporated our requests and read the room to adjust the songs to play to the crowd. Anders was also incredibly helpful in organizing the flow of our reception, speeches, etc. If you want a professional, talented musician who can do it all, Anders is your guy! We can't thank him enough for being such an integral part to our special day!"
 
+function BandPhoto({
+  webp,
+  jpg,
+  alt,
+  loading,
+}: {
+  webp: readonly ResponsiveSource[]
+  jpg: readonly ResponsiveSource[]
+  alt: string
+  loading?: 'eager' | 'lazy'
+}) {
+  return (
+    <picture className="home-band__picture">
+      <source type="image/webp" srcSet={srcSet(webp)} sizes="100vw" />
+      <source type="image/jpeg" srcSet={srcSet(jpg)} sizes="100vw" />
+      <img
+        className="home-band__img"
+        src={jpg[jpg.length - 1]?.src ?? jpg[0].src}
+        alt={alt}
+        loading={loading}
+        decoding="async"
+      />
+    </picture>
+  )
+}
+
 export default function Home() {
   const [quoteOpen, setQuoteOpen] = useState(false)
   const catherineQuote = quoteOpen ? `${catherineLead} ${catherineRest}` : catherineLead
@@ -23,6 +49,70 @@ export default function Home() {
   return (
     <div className="home">
       <h1 className="sr-only">Anders Hyatt Music</h1>
+
+      <section className="home-band home-band--live" aria-labelledby="live-music-heading">
+        <BandPhoto
+          webp={homeLiveBand.webp}
+          jpg={homeLiveBand.jpg}
+          alt="Anders Hyatt singing and playing acoustic guitar"
+        />
+        <div className="home-band__copy">
+          <p id="live-music-heading">
+            <strong>LIVE MUSIC</strong>
+          </p>
+          <p>
+            <em>Weddings: Ceremony, Cocktail Hour, Dinner, First Dance, Parent Dances</em>
+          </p>
+          <p>
+            <em>Private parties, corporate events, wineries, breweries, restaurants and bars</em>
+          </p>
+          <p>
+            <em>Solo, duo and trio options</em>
+          </p>
+          <div className="home-band__actions">
+            <Link to="/live-music/" className="home-btn">
+              Learn more
+            </Link>
+            <Link to="/song-list/" className="home-btn">
+              Live song list
+            </Link>
+          </div>
+        </div>
+        <p className="home-band__credit">Photo: Amy Cerrato Photography</p>
+      </section>
+
+      <section className="home-band home-band--dj" aria-labelledby="dj-heading">
+        <BandPhoto
+          webp={homeDjBand.webp}
+          jpg={homeDjBand.jpg}
+          alt="Anders Hyatt on the microphone, and guests dancing seen from the DJ booth"
+          loading="lazy"
+        />
+        <div className="home-band__copy">
+          <p id="dj-heading">
+            <strong>DJ SERVICES</strong>
+          </p>
+          <p>
+            <em>Weddings: Dinner, Reception, Dancing</em>
+          </p>
+          <p>
+            <em>Private Parties, Corporate events</em>
+          </p>
+          <p>
+            <em>Emcee services included</em>
+          </p>
+          <Link to="/dj/" className="home-btn">
+            Learn more
+          </Link>
+          <p className="home-band__credit">
+            Photo:{' '}
+            <a href="https://dearlybeloved-weddings.com" target="_blank" rel="noopener">
+              Rachel Baldwin, Dearly Beloved
+            </a>
+          </p>
+        </div>
+      </section>
+
       <div className="home-wrap">
         <header className="home-intro">
           <DisplayTitle as="h2" page single>
@@ -30,72 +120,6 @@ export default function Home() {
           </DisplayTitle>
           <p className="home-intro__about copy-lg">{homeAbout}</p>
         </header>
-
-        <section className="home-split" aria-labelledby="live-music-heading">
-          <div className="home-split__media">
-            <img
-              src={images.homeLiveMusic}
-              alt="Anders Hyatt singing and playing acoustic guitar"
-            />
-          </div>
-          <div className="home-split__copy">
-            <div className="home-split__card">
-              <p id="live-music-heading">
-                <strong>LIVE MUSIC</strong>
-              </p>
-              <p>
-                <em>Weddings: Ceremony, Cocktail Hour, Dinner, First Dance, Parent Dances</em>
-              </p>
-              <p>
-                <em>
-                  Private parties, corporate events, wineries, breweries, restaurants and bars
-                </em>
-              </p>
-              <p>
-                <em>Solo, duo and trio options</em>
-              </p>
-              <div className="home-split__actions">
-                <Link to="/live-music/" className="home-btn">
-                  Learn more
-                </Link>
-                <Link to="/song-list/" className="home-btn">
-                  Live song list
-                </Link>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="home-split home-split--image-right" aria-labelledby="dj-heading">
-          <div className="home-split__media">
-            <img src={images.homeDj} alt="Anders DJing on a Rane FOUR controller" />
-          </div>
-          <div className="home-split__copy">
-            <div className="home-split__card">
-              <p id="dj-heading">
-                <strong>DJ SERVICES</strong>
-              </p>
-              <p>
-                <em>Weddings: Dinner, Reception, Dancing</em>
-              </p>
-              <p>
-                <em>Private Parties, Corporate events</em>
-              </p>
-              <p>
-                <em>Emcee services included</em>
-              </p>
-              <Link to="/dj/" className="home-btn">
-                Learn more
-              </Link>
-              <p className="home-split__credit">
-                Photo:{' '}
-                <a href="https://dearlybeloved-weddings.com" target="_blank" rel="noopener">
-                  Rachel Baldwin, Dearly Beloved
-                </a>
-              </p>
-            </div>
-          </div>
-        </section>
 
         <div className="home-ctas">
           <Link to="/connect/" className="home-btn home-btn--block">
@@ -155,19 +179,19 @@ export default function Home() {
             <li>
               <img
                 src={images.plannerOverview}
-                alt="The wedding planner home, ready for the day’s music and details"
+                alt="The wedding planner section list, with each part collapsed into a progress box"
               />
             </li>
             <li>
               <img
                 src={images.plannerCeremony}
-                alt="Ceremony song choices in the wedding planner, with processional styles selected"
+                alt="Ceremony questions in the wedding planner, with microphone and music choices"
               />
             </li>
             <li>
               <img
                 src={images.plannerSongs}
-                alt="A numbered cocktail-hour song list in the wedding planner, with must-plays marked"
+                alt="Cocktail hour songs in the wedding planner, with must-play songs marked in gold"
               />
             </li>
           </ul>
