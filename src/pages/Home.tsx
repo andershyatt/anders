@@ -104,12 +104,6 @@ export default function Home() {
           <Link to="/dj/" className="home-btn">
             Learn more
           </Link>
-          <p className="home-band__credit">
-            Photo:{' '}
-            <a href="https://dearlybeloved-weddings.com" target="_blank" rel="noopener">
-              Rachel Baldwin, Dearly Beloved
-            </a>
-          </p>
         </div>
       </section>
 
