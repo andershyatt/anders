@@ -58,12 +58,12 @@
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background: radial-gradient(
-    ellipse 72% 26% at 0% 0%,
-    rgba(8, 10, 12, 0.88) 0%,
-    rgba(8, 10, 12, 0.76) 34%,
-    rgba(8, 10, 12, 0.4) 58%,
-    rgba(8, 10, 12, 0) 76%
+  background: linear-gradient(
+    102deg,
+    rgba(6, 8, 10, 0.9) 0%,
+    rgba(6, 8, 10, 0.8) 24%,
+    rgba(6, 8, 10, 0.46) 46%,
+    rgba(6, 8, 10, 0) 68%
   );
 }
 
@@ -73,8 +73,8 @@
   top: 0;
   left: 0;
   box-sizing: border-box;
-  width: min(34rem, 46%);
-  padding: clamp(1.35rem, 3.2vw, 2.6rem) clamp(1.4rem, 3.6vw, 3.2rem) 1.4rem;
+  width: min(58rem, calc(100% - 2rem));
+  padding: clamp(1.1rem, 2.6vw, 2.4rem) clamp(1.15rem, 3vw, 2.8rem) 1.2rem;
   color: #ffffff;
   text-align: left;
 }
@@ -93,9 +93,29 @@
 }
 
 .home-band__copy strong {
-  font-family: var(--font-nav);
+  display: block;
+  font-family: 'Josefin Sans', 'Open Sans', sans-serif;
   font-weight: 700;
-  letter-spacing: 0.12em;
+  font-size: clamp(56px, 8vw, 140px);
+  line-height: 0.86;
+  letter-spacing: -0.045em;
+  color: #ffffff;
+}
+
+.home-band__lines {
+  margin-top: 0.35em;
+}
+
+.home-band__lines p {
+  margin: 0 0 0.28em;
+  font-size: clamp(22px, 2vw, 28px);
+  line-height: 1.22;
+}
+
+.home-band .home-btn {
+  margin-top: 0.35rem;
+  font-size: clamp(15px, 1.15vw, 18px);
+  padding: 0.72rem 1.3rem;
 }
 
 .home-band__actions {
@@ -351,21 +371,31 @@
   .home-band--live::before,
   .home-band--dj::before {
     background: radial-gradient(
-      ellipse 70% 82% at 0% 0%,
-      rgba(8, 10, 12, 0.92) 0%,
-      rgba(8, 10, 12, 0.84) 38%,
-      rgba(8, 10, 12, 0.5) 58%,
-      rgba(8, 10, 12, 0) 76%
+      ellipse 92% 42% at 0% 0%,
+      rgba(6, 8, 10, 0.9) 0%,
+      rgba(6, 8, 10, 0.72) 34%,
+      rgba(6, 8, 10, 0.22) 58%,
+      rgba(6, 8, 10, 0) 74%
     );
   }
 
   .home-band__copy {
-    width: min(14.5rem, 46%);
-    padding: 0.95rem 0.85rem 1.05rem;
+    width: calc(100% - 1.4rem);
+    padding: 0.8rem 0.8rem 0.65rem;
   }
 
-  .home-band__copy p {
-    font-size: 15.5px;
+  .home-band__copy strong {
+    font-size: clamp(28px, 7.4vw, 36px);
+  }
+
+  .home-band__lines p {
+    font-size: 15px;
+    line-height: 1.28;
+  }
+
+  .home-band .home-btn {
+    font-size: 13px;
+    padding: 0.48rem 0.8rem;
   }
 
   .home-band--live > .home-band__credit {
@@ -441,180 +471,3 @@
   }
 }
 
-/* Temporary poster previews: /?poster=a|b|c. Remove before merge. */
-
-.home--poster-a .home-band::before,
-.home--poster-b .home-band::before {
-  background: linear-gradient(
-    102deg,
-    rgba(6, 8, 10, 0.9) 0%,
-    rgba(6, 8, 10, 0.8) 24%,
-    rgba(6, 8, 10, 0.46) 46%,
-    rgba(6, 8, 10, 0) 68%
-  );
-}
-
-.home--poster-a .home-band__copy,
-.home--poster-b .home-band__copy {
-  width: min(58rem, calc(100% - 2rem));
-  padding: clamp(1.1rem, 2.6vw, 2.4rem) clamp(1.15rem, 3vw, 2.8rem) 1.2rem;
-}
-
-.home--poster-a .home-band__copy strong,
-.home--poster-b .home-band__copy strong,
-.home--poster-c .home-band__copy strong {
-  display: block;
-  font-family: 'Josefin Sans', 'Open Sans', sans-serif;
-  font-weight: 700;
-  color: #ffffff;
-}
-
-.home--poster-a .home-band__copy strong {
-  font-size: clamp(56px, 8vw, 140px);
-  line-height: 0.86;
-  letter-spacing: -0.045em;
-}
-
-.home--poster-a .home-band__lines p {
-  margin: 0 0 0.28em;
-  font-size: clamp(22px, 2vw, 28px);
-  line-height: 1.22;
-}
-
-.home--poster-a .home-band__lines {
-  margin-top: 0.35em;
-}
-
-.home--poster-a .home-btn,
-.home--poster-b .home-btn {
-  margin-top: 0.35rem;
-  font-size: clamp(15px, 1.15vw, 18px);
-  padding: 0.72rem 1.3rem;
-}
-
-.home--poster-b .home-band::before {
-  background: linear-gradient(
-    to bottom,
-    rgba(6, 8, 10, 0.86) 0%,
-    rgba(6, 8, 10, 0.62) 24%,
-    rgba(6, 8, 10, 0) 46%
-  );
-}
-
-.home--poster-b .home-band__copy strong {
-  font-size: clamp(64px, 11vw, 168px);
-  line-height: 0.8;
-  letter-spacing: -0.05em;
-}
-
-.home--poster-b .home-band__lines {
-  margin-top: 0.7rem;
-  border-top: 5px solid #607234;
-  padding-top: 0.15rem;
-}
-
-.home--poster-b .home-band__lines > p {
-  margin: 0;
-  padding: 0.38em 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.72);
-  font-size: clamp(18px, 1.8vw, 26px);
-  line-height: 1.25;
-}
-
-.home--poster-b .home-band__lines > p em {
-  font-style: italic;
-}
-
-.home--poster-b .home-btn {
-  margin-top: 0.85rem;
-}
-
-.home--poster-c .home-band::before {
-  background:
-    linear-gradient(to bottom, rgba(6, 8, 10, 0.78) 0%, rgba(6, 8, 10, 0) 30%),
-    linear-gradient(to top, rgba(6, 8, 10, 0.82) 0%, rgba(6, 8, 10, 0) 36%);
-}
-
-.home--poster-c .home-band::after {
-  content: '';
-  position: absolute;
-  z-index: 3;
-  pointer-events: none;
-  inset: clamp(10px, 1.5vw, 20px);
-  border: 2px solid #ffffff;
-}
-
-.home--poster-c .home-band__copy {
-  top: clamp(18px, 2.4vw, 34px);
-  right: clamp(18px, 2.4vw, 34px);
-  bottom: clamp(18px, 2.4vw, 34px);
-  left: clamp(18px, 2.4vw, 34px);
-  width: auto;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 0.2rem 0.45rem;
-}
-
-.home--poster-c .home-band__copy strong {
-  font-size: clamp(40px, 5.4vw, 92px);
-  line-height: 0.92;
-  letter-spacing: 0.04em;
-}
-
-.home--poster-c .home-band__lines {
-  max-width: 34rem;
-}
-
-.home--poster-c .home-band__lines p {
-  margin: 0 0 0.2em;
-  font-size: clamp(13px, 1.15vw, 16px);
-  line-height: 1.35;
-  letter-spacing: 0.02em;
-}
-
-.home--poster-c .home-btn {
-  margin-top: 0.45rem;
-  font-size: 13px;
-  padding: 0.45rem 0.9rem;
-}
-
-.home--poster-c .home-band--live > .home-band__credit {
-  right: clamp(20px, 2.6vw, 38px);
-  left: auto;
-  bottom: clamp(20px, 2.6vw, 38px);
-  background: transparent;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  font-size: 11px;
-}
-
-@media (max-width: 800px) {
-  .home--poster-a .home-band__copy strong {
-    font-size: clamp(48px, 13vw, 72px);
-  }
-
-  .home--poster-b .home-band__copy strong {
-    font-size: clamp(52px, 15vw, 84px);
-  }
-
-  .home--poster-c .home-band__copy strong {
-    font-size: clamp(34px, 10vw, 52px);
-  }
-
-  .home--poster-a .home-band__lines p,
-  .home--poster-b .home-band__lines > p {
-    font-size: 18px;
-  }
-
-  .home--poster-c .home-band--live .home-band__lines {
-    padding-bottom: 1.7rem;
-  }
-
-  .home--poster-c .home-band--live > .home-band__credit {
-    left: 16px;
-    right: auto;
-    bottom: 14px;
-    max-width: calc(100% - 32px);
-  }
-}

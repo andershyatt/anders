@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import Slideshow from '../components/Slideshow'
 import YouTubeEmbed from '../components/YouTubeEmbed'
 import DisplayTitle from '../components/DisplayTitle'
@@ -15,25 +15,6 @@ const catherineLead =
 
 const catherineRest =
   "We had a semi-complicated song sequence for our ceremony and Anders executed it perfectly. And the fact that Anders switches over to DJ-ing for the reception within the same price point is big. He incorporated our requests and read the room to adjust the songs to play to the crowd. Anders was also incredibly helpful in organizing the flow of our reception, speeches, etc. If you want a professional, talented musician who can do it all, Anders is your guy! We can't thank him enough for being such an integral part to our special day!"
-
-type Poster = 'a' | 'b' | 'c'
-
-/** Temporary preview only. Remove ?poster= before this PR is merged. */
-function posterFromSearch(value: string | null): Poster | null {
-  return value === 'a' || value === 'b' || value === 'c' ? value : null
-}
-
-function BandHeading({ text, stacked }: { text: string; stacked: boolean }) {
-  if (!stacked) return <strong>{text}</strong>
-  const [first, ...rest] = text.split(' ')
-  return (
-    <strong>
-      {first}
-      <br />
-      {rest.join(' ')}
-    </strong>
-  )
-}
 
 function BandPhoto({
   webp,
@@ -63,12 +44,10 @@ function BandPhoto({
 
 export default function Home() {
   const [quoteOpen, setQuoteOpen] = useState(false)
-  const [searchParams] = useSearchParams()
-  const poster = posterFromSearch(searchParams.get('poster'))
   const catherineQuote = quoteOpen ? `${catherineLead} ${catherineRest}` : catherineLead
 
   return (
-    <div className={poster ? `home home--poster-${poster}` : 'home'}>
+    <div className="home">
       <h1 className="sr-only">Anders Hyatt Music</h1>
 
       <section className="home-band home-band--live" aria-labelledby="live-music-heading">
@@ -79,14 +58,14 @@ export default function Home() {
         />
         <div className="home-band__copy">
           <p id="live-music-heading">
-            <BandHeading text="LIVE MUSIC" stacked={poster === 'b'} />
+            <strong>LIVE MUSIC</strong>
           </p>
           <div className="home-band__lines">
             <p>
-              <em>Weddings: Ceremony, Cocktail Hour, Dinner, First Dance, Parent Dances</em>
+              <em>Weddings: Ceremony, Cocktail Hour, Dinner, Special Dances</em>
             </p>
             <p>
-              <em>Private parties, corporate events, wineries, breweries, restaurants and bars</em>
+              <em>Corporate events, parties, restaurants, and bars</em>
             </p>
             <p>
               <em>Solo, duo and trio options</em>
@@ -113,7 +92,7 @@ export default function Home() {
         />
         <div className="home-band__copy">
           <p id="dj-heading">
-            <BandHeading text="DJ SERVICES" stacked={poster === 'b'} />
+            <strong>DJ SERVICES</strong>
           </p>
           <div className="home-band__lines">
             <p>
