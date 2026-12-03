@@ -389,13 +389,18 @@
   }
 
   .home-band__lines p {
-    font-size: 15px;
+    font-size: calc(15px * 0.7);
     line-height: 1.28;
   }
 
   .home-band .home-btn {
-    font-size: 13px;
-    padding: 0.48rem 0.8rem;
+    font-size: calc(13px * 0.7);
+    padding: calc(0.48rem * 0.7) calc(0.8rem * 0.7);
+  }
+
+  .home-band--live .home-band__actions {
+    flex-direction: column;
+    align-items: flex-start;
   }
 
   .home-band--live > .home-band__credit {
