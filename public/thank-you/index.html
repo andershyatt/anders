@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Anders Hyatt Music</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      HoneyBook contact form 66edb49d0167ca002bb0149d redirects the top window
+      here after the inquiry request returns (public.honeybook.com form app,
+      handlePostSubmit, redirect_url https://andershyattmusic.com/thank-you).
+      The in-iframe "THANK YOU" message is skipped when that redirect is set.
+      This page is not a marketing page: no page_view, then back to the homepage,
+      which is where a missing /thank-you already sent people via 404.html.
+      generate_lead carries only form_location (the page path). No name, email,
+      phone, or date.
+    -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-XDC135Q7EY"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'G-XDC135Q7EY', { send_page_view: false });
+
+      (function () {
+        var STORAGE_KEY = 'ahm-inquiry-form'
+        var MAX_AGE_MS = 24 * 60 * 60 * 1000
+        var done = false
+
+        function leave() {
+          if (done) return
+          done = true
+          location.replace('/')
+        }
+
+        function honeyBookReferrer() {
+          try {
+            return /(^|\.)honeybook\.com$/i.test(new URL(document.referrer).hostname)
+          } catch (e) {
+            return false
+          }
+        }
+
+        function takeStoredFormLocation() {
+          try {
+            var raw = sessionStorage.getItem(STORAGE_KEY)
+            sessionStorage.removeItem(STORAGE_KEY)
+            if (!raw) return ''
+            var saved = JSON.parse(raw)
+            if (!saved || typeof saved.path !== 'string' || typeof saved.at !== 'number') return ''
+            var age = Date.now() - saved.at
+            if (age > MAX_AGE_MS || age < -5 * 60 * 1000) return ''
+            if (!/^\/[A-Za-z0-9/-]*$/.test(saved.path)) return ''
+            return saved.path
+          } catch (e) {
+            return ''
+          }
+        }
+
+        var formLocation = takeStoredFormLocation()
+        if (!formLocation && honeyBookReferrer()) formLocation = '/connect/'
+
+        if (formLocation && typeof gtag === 'function') {
+          gtag('event', 'generate_lead', {
+            form_location: formLocation,
+            event_callback: leave,
+            event_timeout: 2000,
+          })
+          setTimeout(leave, 2500)
+        } else {
+          leave()
+        }
+      })()
+    </script>
+  </head>
+  <body>
+    <p><a href="/">Anders Hyatt Music</a></p>
+  </body>
+</html>
