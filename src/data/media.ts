@@ -1,55 +1,6 @@
-import djBooth1200Jpg from '../assets/images/home-dj-booth-1200.jpg'
-import djBooth1200Webp from '../assets/images/home-dj-booth-1200.webp'
-import djBooth1920Jpg from '../assets/images/home-dj-booth-1920.jpg'
-import djBooth1920Webp from '../assets/images/home-dj-booth-1920.webp'
-import djBooth2600Jpg from '../assets/images/home-dj-booth-2600.jpg'
-import djBooth2600Webp from '../assets/images/home-dj-booth-2600.webp'
-import liveAnders1200Jpg from '../assets/images/home-live-anders-1200.jpg'
-import liveAnders1200Webp from '../assets/images/home-live-anders-1200.webp'
-import liveAnders1920Jpg from '../assets/images/home-live-anders-1920.jpg'
-import liveAnders1920Webp from '../assets/images/home-live-anders-1920.webp'
-import liveAnders2136Jpg from '../assets/images/home-live-anders-2136.jpg'
-import liveAnders2136Webp from '../assets/images/home-live-anders-2136.webp'
-
 /** Resolve image paths under src/assets/images/ (populated by fetch-assets script). */
 export const asset = (name: string): string =>
   new URL(`../assets/images/${name}`, import.meta.url).href
-
-export interface ResponsiveSource {
-  src: string
-  width: number
-}
-
-export function srcSet(sources: readonly ResponsiveSource[]): string {
-  return sources.map((source) => `${source.src} ${source.width}w`).join(', ')
-}
-
-/** Full-bleed homepage bands. Widths stay at or under the camera file so nothing is upscaled. */
-export const homeLiveBand = {
-  webp: [
-    { src: liveAnders1200Webp, width: 1200 },
-    { src: liveAnders1920Webp, width: 1920 },
-    { src: liveAnders2136Webp, width: 2136 },
-  ],
-  jpg: [
-    { src: liveAnders1200Jpg, width: 1200 },
-    { src: liveAnders1920Jpg, width: 1920 },
-    { src: liveAnders2136Jpg, width: 2136 },
-  ],
-} as const
-
-export const homeDjBand = {
-  webp: [
-    { src: djBooth1200Webp, width: 1200 },
-    { src: djBooth1920Webp, width: 1920 },
-    { src: djBooth2600Webp, width: 2600 },
-  ],
-  jpg: [
-    { src: djBooth1200Jpg, width: 1200 },
-    { src: djBooth1920Jpg, width: 1920 },
-    { src: djBooth2600Jpg, width: 2600 },
-  ],
-} as const
 
 export const images = {
   logo: asset('logo.png'),
@@ -60,8 +11,8 @@ export const images = {
   photoBoothBanner: asset('photo-booth-banner.jpg'),
   duoAngella: asset('duo-angella-01.jpg'),
   duoBen: asset('duo-ben-01.jpg'),
-  homeLiveMusic: asset('home-live-music.jpg'),
-  homeDj: asset('dj-rane-four.jpg'),
+  homeLiveMusic: asset('home-live-anders.jpg'),
+  homeDj: asset('home-dj-booth.jpg'),
   homeBanner: asset('home-banner.jpg'),
   plannerOverview: asset('planner-overview.jpg'),
   plannerCeremony: asset('planner-ceremony.jpg'),
