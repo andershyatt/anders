@@ -23,7 +23,7 @@ export function srcSet(sources: readonly ResponsiveSource[]): string {
 /** Homepage cards sit in a 1000px column, about two-thirds of that width. */
 export const homeCardSizes = '(max-width: 600px) 86vw, 640px'
 
-/** Black-and-white live photo, bottom already cropped. Card CSS frames the square. */
+/** Live photo at the DJ stitch ratio: full width of the 2:3 original, bottom trimmed. */
 export const homeLivePhoto = {
   webp: [
     { src: liveAnders1200Webp, width: 1200 },
@@ -35,7 +35,7 @@ export const homeLivePhoto = {
   ],
 } as const
 
-/** Black-and-white DJ stitch: Anders with the mic above the dance floor. */
+/** Black-and-white DJ stitch at its own ratio: mic photo, thin bar, dance floor. */
 export const homeDjPhoto = {
   webp: [
     { src: djBooth1200Webp, width: 1200 },

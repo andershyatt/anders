@@ -62,27 +62,19 @@
   overflow: hidden;
 }
 
+/* Both cards share the DJ stitch: two 3:2 photos plus the thin bar (1920×2568). */
 .home-split__media picture {
   display: block;
   width: 100%;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 1920 / 2568;
 }
 
 .home-split__media img {
   width: 100%;
   height: 100%;
   display: block;
-  object-fit: cover;
-}
-
-/* Square frame. Shift up just enough to keep his head, face, and guitar. */
-.home-split--live .home-split__media img {
-  object-position: center 28%;
-}
-
-/* Stitch is taller than the square. Pin the top so the mic shot and the bar both show. */
-.home-split--image-right .home-split__media img {
-  object-position: center top;
+  object-fit: contain;
+  object-position: center center;
 }
 
 .home-split__copy {
@@ -396,7 +388,8 @@
   .home-split__copy {
     grid-column: 4 / 13;
     align-items: flex-start;
-    padding-top: 80%;
+    /* Start the card about 72% down the portrait so the photo stays readable. */
+    padding-top: 107%;
   }
 
   .home-split--image-right .home-split__media {
@@ -408,7 +401,7 @@
     grid-column: 1 / 10;
     grid-row: 1;
     align-items: flex-start;
-    padding-top: 80%;
+    padding-top: 107%;
   }
 
   .home-split__card {
