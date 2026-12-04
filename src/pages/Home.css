@@ -311,12 +311,18 @@
 
 .home-badges {
   list-style: none;
-  margin: 0.5rem 0 1.25rem;
+  margin: 0.5rem auto 1.25rem;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 1.75rem;
+  /* Half the old full-width row so each badge, and the gap between them, is 50%. */
+  width: 50%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.875rem;
   align-items: center;
+}
+
+.home-badges li {
+  min-width: 0;
 }
 
 .home-badges a {
@@ -331,7 +337,7 @@
 
 .home-badges img {
   width: 100%;
-  max-width: 280px;
+  max-width: 140px;
   height: auto;
   margin: 0 auto;
 }
@@ -414,11 +420,13 @@
 
   .home-badges {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.35rem;
+    gap: 0.175rem;
     max-width: none;
-    margin-left: -1rem;
-    margin-right: -1rem;
-    padding-inline: 0.3rem;
+    /* Half of the old full-bleed row (content width plus 1rem padding on each side). */
+    width: calc(50% + 1rem);
+    margin-left: auto;
+    margin-right: auto;
+    padding-inline: 0.15rem;
   }
 
   .home-badges li {
@@ -428,7 +436,7 @@
   .home-badges img {
     width: 100%;
     max-width: none;
-    margin: 0;
+    margin: 0 auto;
   }
 
   .home-btn--block {

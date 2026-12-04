@@ -98,7 +98,12 @@ export default function Home() {
                   Live song list
                 </Link>
               </div>
-              <p className="home-split__credit">Photo: Amy Cerrato Photography</p>
+              <p className="home-split__credit">
+                Photo:{' '}
+                <a href="https://www.amycerrato.com/" target="_blank" rel="noopener">
+                  Amy Cerrato Photography
+                </a>
+              </p>
             </div>
           </div>
         </section>
