@@ -12,6 +12,26 @@ const FORM_CLASS = 'hb-p-5d76931a48662902d02a56c0-3'
 const SCRIPT_ID = 'honeybook-placement'
 const SCRIPT_SRC =
   'https://widget.honeybook.com/assets_users_production/websiteplacements/placement-controller.min.js'
+/**
+ * HoneyBook's inquiry POST does not tell the parent page it succeeded. On a
+ * parsed response it sets window.top.location to /thank-you (see
+ * public/thank-you/index.html), which reads this to set form_location.
+ * Value is only the page path and a timestamp. Never name, email, phone, or date.
+ */
+const INQUIRY_FORM_STORAGE_KEY = 'ahm-inquiry-form'
+
+function rememberInquiryFormPage() {
+  try {
+    const path = window.location.pathname
+    const formLocation = path.length > 1 && !path.endsWith('/') ? `${path}/` : path
+    sessionStorage.setItem(
+      INQUIRY_FORM_STORAGE_KEY,
+      JSON.stringify({ path: formLocation, at: Date.now() }),
+    )
+  } catch {
+    /* Storage can be blocked. The thank-you page then uses the HoneyBook referrer. */
+  }
+}
 
 type HoneyBookApi = {
   pid?: string
@@ -45,6 +65,7 @@ function mountHoneyBook() {
 
 export default function Connect() {
   useEffect(() => {
+    rememberInquiryFormPage()
     mountHoneyBook()
     return () => {
       const frames = window._HB_?.iframeElements
