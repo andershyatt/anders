@@ -3,7 +3,16 @@ import { Link } from 'react-router-dom'
 import Slideshow from '../components/Slideshow'
 import YouTubeEmbed from '../components/YouTubeEmbed'
 import DisplayTitle from '../components/DisplayTitle'
-import { homeGallery, images } from '../data/media'
+import PlannerPreview from '../components/PlannerPreview'
+import {
+  homeCardSizes,
+  homeDjPhoto,
+  homeGallery,
+  homeLivePhoto,
+  images,
+  srcSet,
+  type ResponsiveSource,
+} from '../data/media'
 import { reviewListings } from '../data/reviews'
 import './Home.css'
 
@@ -16,6 +25,41 @@ const catherineLead =
 const catherineRest =
   "We had a semi-complicated song sequence for our ceremony and Anders executed it perfectly. And the fact that Anders switches over to DJ-ing for the reception within the same price point is big. He incorporated our requests and read the room to adjust the songs to play to the crowd. Anders was also incredibly helpful in organizing the flow of our reception, speeches, etc. If you want a professional, talented musician who can do it all, Anders is your guy! We can't thank him enough for being such an integral part to our special day!"
 
+const plannerShots = [
+  {
+    src: images.plannerOverview,
+    alt: 'The wedding planner section list, with each part collapsed into a progress box',
+  },
+  {
+    src: images.plannerCeremony,
+    alt: 'Ceremony questions in the wedding planner, with microphone and music choices',
+  },
+  {
+    src: images.plannerSongs,
+    alt: 'Cocktail hour songs in the wedding planner, with must-play songs marked in gold',
+  },
+]
+
+function CardPhoto({
+  webp,
+  jpg,
+  alt,
+  loading,
+}: {
+  webp: readonly ResponsiveSource[]
+  jpg: readonly ResponsiveSource[]
+  alt: string
+  loading?: 'eager' | 'lazy'
+}) {
+  return (
+    <picture>
+      <source type="image/webp" srcSet={srcSet(webp)} sizes={homeCardSizes} />
+      <source type="image/jpeg" srcSet={srcSet(jpg)} sizes={homeCardSizes} />
+      <img src={jpg[jpg.length - 1]?.src ?? jpg[0].src} alt={alt} loading={loading} decoding="async" />
+    </picture>
+  )
+}
+
 export default function Home() {
   const [quoteOpen, setQuoteOpen] = useState(false)
   const catherineQuote = quoteOpen ? `${catherineLead} ${catherineRest}` : catherineLead
@@ -24,17 +68,11 @@ export default function Home() {
     <div className="home">
       <h1 className="sr-only">Anders Hyatt Music</h1>
       <div className="home-wrap">
-        <header className="home-intro">
-          <DisplayTitle as="h2" page single>
-            Live Music & DJ
-          </DisplayTitle>
-          <p className="home-intro__about copy-lg">{homeAbout}</p>
-        </header>
-
-        <section className="home-split" aria-labelledby="live-music-heading">
+        <section className="home-split home-split--live" aria-labelledby="live-music-heading">
           <div className="home-split__media">
-            <img
-              src={images.homeLiveMusic}
+            <CardPhoto
+              webp={homeLivePhoto.webp}
+              jpg={homeLivePhoto.jpg}
               alt="Anders Hyatt singing and playing acoustic guitar"
             />
           </div>
@@ -44,12 +82,10 @@ export default function Home() {
                 <strong>LIVE MUSIC</strong>
               </p>
               <p>
-                <em>Weddings: Ceremony, Cocktail Hour, Dinner, First Dance, Parent Dances</em>
+                <em>Weddings: Ceremony, Cocktail Hour, Dinner, Special Dances</em>
               </p>
               <p>
-                <em>
-                  Private parties, corporate events, wineries, breweries, restaurants and bars
-                </em>
+                <em>Corporate events, parties, restaurants, and bars</em>
               </p>
               <p>
                 <em>Solo, duo and trio options</em>
@@ -62,13 +98,19 @@ export default function Home() {
                   Live song list
                 </Link>
               </div>
+              <p className="home-split__credit">Photo: Amy Cerrato Photography</p>
             </div>
           </div>
         </section>
 
         <section className="home-split home-split--image-right" aria-labelledby="dj-heading">
           <div className="home-split__media">
-            <img src={images.homeDj} alt="Anders DJing on a Rane FOUR controller" />
+            <CardPhoto
+              webp={homeDjPhoto.webp}
+              jpg={homeDjPhoto.jpg}
+              alt="Anders Hyatt on the microphone, and guests dancing seen from the DJ booth"
+              loading="lazy"
+            />
           </div>
           <div className="home-split__copy">
             <div className="home-split__card">
@@ -87,15 +129,17 @@ export default function Home() {
               <Link to="/dj/" className="home-btn">
                 Learn more
               </Link>
-              <p className="home-split__credit">
-                Photo:{' '}
-                <a href="https://dearlybeloved-weddings.com" target="_blank" rel="noopener">
-                  Rachel Baldwin, Dearly Beloved
-                </a>
-              </p>
             </div>
           </div>
         </section>
+
+        <header className="home-intro">
+          <DisplayTitle as="h2" page single>
+            Live Music & DJ
+          </DisplayTitle>
+          <p className="home-intro__subtitle">The best of both worlds</p>
+          <p className="home-intro__about copy-lg">{homeAbout}</p>
+        </header>
 
         <div className="home-ctas">
           <Link to="/connect/" className="home-btn home-btn--block">
@@ -151,26 +195,7 @@ export default function Home() {
             and keep all the music details in one spot. Thinking of booking us for your wedding?
             Request a free trial of the planner first.
           </p>
-          <ul className="home-planner__shots">
-            <li>
-              <img
-                src={images.plannerOverview}
-                alt="The wedding planner home, ready for the day’s music and details"
-              />
-            </li>
-            <li>
-              <img
-                src={images.plannerCeremony}
-                alt="Ceremony song choices in the wedding planner, with processional styles selected"
-              />
-            </li>
-            <li>
-              <img
-                src={images.plannerSongs}
-                alt="A numbered cocktail-hour song list in the wedding planner, with must-plays marked"
-              />
-            </li>
-          </ul>
+          <PlannerPreview shots={plannerShots} />
         </section>
 
         <div className="home-reviews-title">

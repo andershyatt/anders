@@ -1,0 +1,217 @@
+.home-planner__actions {
+  display: flex;
+  justify-content: center;
+  margin: 1.15rem 0 0;
+}
+
+button.home-planner__open {
+  border: 0;
+  cursor: pointer;
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-size: 15px;
+  background: #243746;
+}
+
+button.home-planner__open:hover,
+button.home-planner__open:focus-visible {
+  background: #1b2c38;
+  color: #ffffff;
+}
+
+.planner-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(41, 41, 41, 0.72);
+}
+
+.planner-preview__dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(520px, calc(100vw - 2rem));
+  height: min(920px, calc(100dvh - 2rem));
+  box-sizing: border-box;
+  background: #f8f7f4;
+  color: #292929;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 18px 50px rgba(41, 41, 41, 0.35);
+  outline: none;
+}
+
+.planner-preview__dialog:focus-visible {
+  outline: 2px solid #607234;
+  outline-offset: 3px;
+}
+
+.planner-preview__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 0 0 auto;
+  padding: 0.4rem 0.4rem 0.2rem 0.25rem;
+}
+
+.planner-preview__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  text-align: center;
+  font-family: 'Josefin Sans', 'Avenir Next', 'Century Gothic', sans-serif;
+  font-weight: 500;
+  font-size: 18px;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #243746;
+}
+
+.planner-preview__back,
+.planner-preview__close,
+.planner-preview__nav {
+  border: 0;
+  cursor: pointer;
+  color: #ffffff;
+  background: #243746;
+}
+
+.planner-preview__back:hover,
+.planner-preview__close:hover,
+.planner-preview__nav:hover:not(:disabled),
+.planner-preview__back:focus-visible,
+.planner-preview__close:focus-visible,
+.planner-preview__nav:focus-visible {
+  background: #1b2c38;
+  color: #ffffff;
+}
+
+.planner-preview__back:focus-visible,
+.planner-preview__close:focus-visible,
+.planner-preview__nav:focus-visible {
+  outline: 2px solid #607234;
+  outline-offset: 2px;
+}
+
+.planner-preview__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0.4rem 0.85rem 0.4rem 0.55rem;
+  border-radius: 4px;
+  font-family: 'Open Sans', sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.planner-preview__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 4px;
+}
+
+.planner-preview__stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.25rem 3.4rem 0.35rem;
+}
+
+.planner-preview__stage img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 8px 22px rgba(41, 41, 41, 0.16);
+  background: #f8f7f4;
+}
+
+.planner-preview__nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.planner-preview__nav:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.planner-preview__nav--prev {
+  left: 0.65rem;
+}
+
+.planner-preview__nav--next {
+  right: 0.65rem;
+}
+
+.planner-preview__caption {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0.15rem 1.1rem 0.95rem;
+  text-align: center;
+  font-family: 'Lucida Grande', Tahoma, Verdana, sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: #292929;
+}
+
+@media (max-width: 700px) {
+  .planner-preview {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .planner-preview__dialog {
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .planner-preview__bar {
+    padding-top: max(0.4rem, env(safe-area-inset-top));
+  }
+
+  .planner-preview__stage {
+    padding: 0.15rem 0.35rem 0.25rem;
+  }
+
+  .planner-preview__nav--prev {
+    left: 0.4rem;
+  }
+
+  .planner-preview__nav--next {
+    right: 0.4rem;
+  }
+
+  .planner-preview__caption {
+    padding-bottom: max(0.95rem, env(safe-area-inset-bottom));
+  }
+}

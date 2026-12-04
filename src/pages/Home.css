@@ -9,6 +9,10 @@
   margin-bottom: 1.35rem;
 }
 
+.home-intro .display-title {
+  margin-bottom: 0.35rem;
+}
+
 .home-intro h2 {
   font-family: 'Lucida Grande', Tahoma, Verdana, sans-serif;
   font-size: 26px;
@@ -21,6 +25,16 @@
 
 .home-intro p {
   margin: 0;
+}
+
+.home-intro .home-intro__subtitle {
+  margin: 0 0 0.9rem;
+  font-family: var(--font-body);
+  font-size: 20px;
+  font-style: italic;
+  font-weight: 400;
+  line-height: 1.35;
+  color: #292929;
 }
 
 .home-intro .home-intro__about {
@@ -45,17 +59,21 @@
 .home-split__media {
   grid-row: 1;
   grid-column: 1 / 9;
+  overflow: hidden;
+}
+
+/* Both cards share the DJ stitch: two 3:2 photos plus the thin bar (1920×2568). */
+.home-split__media picture {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1920 / 2568;
 }
 
 .home-split__media img {
   width: 100%;
-  height: auto;
+  height: 100%;
   display: block;
-}
-
-.home-split--image-right .home-split__media img {
-  aspect-ratio: 1 / 1;
-  object-fit: cover;
+  object-fit: contain;
   object-position: center center;
 }
 
@@ -236,24 +254,6 @@
   color: #222222;
 }
 
-.home-planner__shots {
-  list-style: none;
-  margin: 1.25rem 0 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.9rem;
-  align-items: start;
-}
-
-.home-planner__shots img {
-  width: 100%;
-  height: auto;
-  display: block;
-  border-radius: 10px;
-  box-shadow: 0 8px 22px rgba(28, 25, 22, 0.12);
-}
-
 .home-reviews-title {
   margin-top: 1.75rem;
 }
@@ -345,15 +345,12 @@
     font-size: 22px;
   }
 
-  .home-quote p {
-    font-size: 18px;
+  .home-intro .home-intro__subtitle {
+    font-size: 17px;
   }
 
-  .home-planner__shots {
-    grid-template-columns: 1fr;
-    max-width: 26rem;
-    margin-right: auto;
-    margin-left: auto;
+  .home-quote p {
+    font-size: 18px;
   }
 
   .home-reviews-title {
@@ -391,7 +388,8 @@
   .home-split__copy {
     grid-column: 4 / 13;
     align-items: flex-start;
-    padding-top: 80%;
+    /* Start the card about 72% down the portrait so the photo stays readable. */
+    padding-top: 107%;
   }
 
   .home-split--image-right .home-split__media {
@@ -403,7 +401,7 @@
     grid-column: 1 / 10;
     grid-row: 1;
     align-items: flex-start;
-    padding-top: 80%;
+    padding-top: 107%;
   }
 
   .home-split__card {
