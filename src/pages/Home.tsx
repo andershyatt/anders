@@ -120,13 +120,10 @@ export default function Home() {
           <div className="home-split__copy">
             <div className="home-split__card">
               <p id="dj-heading">
-                <strong>DJ SERVICES</strong>
+                <strong>WEDDING DJ</strong>
               </p>
               <p>
-                <em>Weddings: Dinner, Reception, Dancing</em>
-              </p>
-              <p>
-                <em>Private Parties, Corporate events</em>
+                <em>Dinner, reception, dancing</em>
               </p>
               <p>
                 <em>Emcee services included</em>
