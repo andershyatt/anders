@@ -123,7 +123,7 @@ export default function Home() {
                 <strong>WEDDING DJ</strong>
               </p>
               <p>
-                <em>Dinner, reception, dancing</em>
+                <em>Reception, dinner, dancing</em>
               </p>
               <p>
                 <em>Emcee services included</em>
