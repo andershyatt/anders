@@ -2,13 +2,15 @@ import { parseExtraParentDances } from '../planner/parentDances'
 import {
   PROCESSIONALS,
   REMOVED_SECTIONS_FIELD,
+  displayedWebsitePassword,
+  displayedWebsitePasswordProtected,
   parseRemovedSections,
   processionalId,
   processionalTitle,
   usesDjOnlyTemplate,
   usesLiveOnlyTemplate,
 } from '../planner/fields'
-import { formatCoupleDate } from '../planner/format'
+import { formatCoupleDate, normalizePlannerTime } from '../planner/format'
 import type { PipelineDetail } from './types'
 import { field, parseSongList, songLine } from './songs'
 
@@ -116,7 +118,7 @@ function basicsRows(detail: PipelineDetail): Array<[string, string]> {
     ['Date', formatCoupleDate(detail.date) || detail.date],
     ['Venue', detail.venue],
     ['Address', detail.venueAddress],
-    ['Start', detail.startTime],
+    ['Start', normalizePlannerTime(detail.startTime)],
     ['Length', detail.length],
     ['Guests', detail.guestCount],
     ['Event', detail.eventType],
@@ -128,7 +130,8 @@ function basicsRows(detail: PipelineDetail): Array<[string, string]> {
     ['Videographer', videographer],
     ['Caterer', field(detail, 'Caterer info')],
     ['Website', field(detail, 'Wedding website')],
-    ['Website password', field(detail, 'Wedding website password')],
+    ['Password protected', displayedWebsitePasswordProtected(detail.fields)],
+    ['Website password', displayedWebsitePassword(detail.fields)],
     ['Instagram', field(detail, 'IG handle')],
     ['Dress code', field(detail, 'Dress code')],
     ['Colors', field(detail, 'Wedding colors')],

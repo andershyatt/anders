@@ -1,4 +1,5 @@
 import { PLANNER_API_URL, plannerLink } from '../planner/config'
+import { normalizePlannerTime, normalizePlannerTimes } from '../planner/format'
 import { thumbnailDataUrl } from './thumbs'
 import { stageOf, type BookingStage, type PipelineCouple, type PipelineDetail } from './types'
 
@@ -105,7 +106,7 @@ function coupleOf(value: unknown): PipelineCouple | null {
     venue: text(record.venue),
     venueAddress: text(record.venueAddress),
     eventType: text(record.eventType),
-    startTime: text(record.startTime),
+    startTime: normalizePlannerTime(text(record.startTime)),
     length: text(record.length),
     guestCount: text(record.guestCount),
     services: servicesOf(record.services),
@@ -132,7 +133,7 @@ function fieldsOf(value: unknown): Record<string, string> | undefined {
   for (const [name, item] of Object.entries(record)) {
     if (typeof item === 'string') fields[name] = item
   }
-  return fields
+  return normalizePlannerTimes(fields)
 }
 
 export async function adminList(key: string): Promise<PipelineCouple[]> {
@@ -156,7 +157,7 @@ export async function adminCouple(key: string, token: string): Promise<PipelineD
   for (const [name, value] of Object.entries(raw)) {
     if (typeof value === 'string') fields[name] = value
   }
-  return { ...couple, fields }
+  return { ...couple, fields: normalizePlannerTimes(fields) }
 }
 
 export interface NewCoupleInput {

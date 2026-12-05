@@ -8,7 +8,13 @@ import {
   TextRun,
   WidthType,
 } from 'docx'
-import { usesDjOnlyTemplate, usesLiveOnlyTemplate } from '../planner/fields'
+import {
+  displayedWebsitePassword,
+  displayedWebsitePasswordProtected,
+  usesDjOnlyTemplate,
+  usesLiveOnlyTemplate,
+} from '../planner/fields'
+import { isPlannerTimeField, normalizePlannerTime } from '../planner/format'
 import { sheetTitle } from './files'
 import type { PipelineDetail } from './types'
 import { field, parseSongList, songLine } from './songs'
@@ -115,6 +121,7 @@ const GROUPS: Array<{ title: string; keys: string[] }> = [
       'Who did you book?',
       'Have a wedding website',
       'Wedding website',
+      'Wedding website password protected',
       'Wedding website password',
       'Social media permission',
       'IG handle',
@@ -280,7 +287,14 @@ export async function buildInfoSheet(detail: PipelineDetail): Promise<Blob> {
         used.add(key)
         return []
       }
-      const value = key === 'Who did you book?' ? detail.team || field(detail, key) : field(detail, key)
+      const value =
+        key === 'Who did you book?'
+          ? detail.team || field(detail, key)
+          : key === 'Wedding website password protected'
+            ? displayedWebsitePasswordProtected(detail.fields)
+            : key === 'Wedding website password'
+              ? displayedWebsitePassword(detail.fields)
+              : field(detail, key)
       if (!value) return []
       used.add(key)
       const shown = readable(key, value)
@@ -316,11 +330,14 @@ export async function buildInfoSheet(detail: PipelineDetail): Promise<Blob> {
       key === 'Removed sections' ||
       key === 'Collapsed sections' ||
       key === 'How late is the videographer scheduled?' ||
+      key === 'Wedding website password' ||
+      key === 'Wedding website password protected' ||
       key.endsWith('section')
     ) {
       return []
     }
-    return [[sheetLabel(detail, key), readable(key, value)] as [string, string]]
+    const shown = isPlannerTimeField(key) ? normalizePlannerTime(value) : readable(key, value)
+    return [[sheetLabel(detail, key), shown] as [string, string]]
   })
   if (leftovers.length) {
     children.push(heading('Everything else'))

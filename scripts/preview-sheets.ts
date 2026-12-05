@@ -29,10 +29,14 @@ const detail: PipelineDetail = {
     'Planner (name/contact)': 'Jordan Lee, 202-555-0148',
     'Venue manager': 'Alex Kim',
     Photographer: 'Northlight Photo',
-    'How late is the photographer scheduled?': '10:00 PM',
+    'How late is the photographer scheduled?': '1899-12-30 21:30',
     Videographer: 'Reel & Co',
+    'How late is the videographer scheduled?': '1899-12-30T22:00:00',
     'Caterer info': 'Sage Catering',
+    'Have a wedding website': 'Yes',
     'Wedding website': 'https://lauraandcarmen.example',
+    'Wedding website password protected': 'Yes',
+    'Wedding website password': 'olive-cream',
     'IG handle': '@lauraandcarmen',
     'Dress code': 'Cocktail',
     'Wedding colors': 'Olive and cream',
@@ -101,6 +105,12 @@ const detail: PipelineDetail = {
   },
 }
 
-writeFileSync('/tmp/info-sheet.html', sheetDocumentHtml(infoSheetNodes(detail), false))
-writeFileSync('/tmp/cheat-sheet.html', sheetDocumentHtml(cheatSheetNodes(detail), true))
+const infoHtml = sheetDocumentHtml(infoSheetNodes(detail), false)
+const cheatHtml = sheetDocumentHtml(cheatSheetNodes(detail), true)
+writeFileSync('/tmp/info-sheet.html', infoHtml)
+writeFileSync('/tmp/cheat-sheet.html', cheatHtml)
+for (const expected of ['9:30 PM', '10:00 PM', 'Password protected', 'olive-cream', 'https://lauraandcarmen.example']) {
+  if (!infoHtml.includes(expected)) throw new Error(`Info sheet is missing ${expected}`)
+}
+if (infoHtml.includes('1899')) throw new Error('Info sheet still shows a Sheets time date')
 console.log('wrote previews')

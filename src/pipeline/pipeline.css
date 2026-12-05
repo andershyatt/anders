@@ -1,7 +1,13 @@
+html,
+body {
+  overscroll-behavior-y: contain;
+}
+
 .pipeline {
   min-height: 100svh;
   background: #f8f7f4;
   color: #292929;
+  overscroll-behavior-y: contain;
 }
 
 .pipeline a {
@@ -95,6 +101,7 @@
   border-radius: 10px;
   padding: 1rem;
   margin: 0 0 1rem;
+  scroll-margin-top: calc(8rem + env(safe-area-inset-top));
 }
 
 .pipeline label {
@@ -250,7 +257,7 @@
 
 .pipeline-card__actions .pipeline-status,
 .pipeline-card__actions .pipeline-open,
-.pipeline-card__actions .pipeline-progress-num {
+.pipeline-card__actions .pipeline-complete-pill {
   margin: 0;
 }
 
@@ -455,16 +462,42 @@
   background: #a3b478;
 }
 
-.pipeline-progress-num.is-empty {
-  color: #8a3b32;
+.pipeline-complete-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-width: 2.7rem;
+  padding: 0.12rem 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
 }
 
-.pipeline-progress-num.is-partial {
-  color: #8a5a12;
+.pipeline-complete-pill.is-zero {
+  background: #a33b32;
+  border-color: #7d2b24;
+  color: #fffdf8;
 }
 
-.pipeline-progress-num.is-complete {
-  color: #4e5d2a;
+.pipeline-complete-pill.is-low {
+  background: #f2c94c;
+  border-color: #b8921a;
+  color: #292929;
+}
+
+.pipeline-complete-pill.is-mid {
+  background: #e08a2c;
+  border-color: #a86214;
+  color: #292929;
+}
+
+.pipeline-complete-pill.is-done {
+  background: #3d6b34;
+  border-color: #2c4e26;
+  color: #fffdf8;
 }
 
 .pipeline-lock {
@@ -581,10 +614,57 @@
   margin: 0;
 }
 
-.pipeline-progress-num {
-  color: #5d626b;
+.pipeline-toast {
+  position: fixed;
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  left: 50%;
+  z-index: 60;
+  display: grid;
+  gap: 0.45rem;
+  width: min(28rem, calc(100% - 1.5rem));
+  transform: translateX(-50%);
+  padding: 0.75rem 0.9rem;
+  border: 2px solid #292929;
+  border-radius: 12px;
+  background: #fffdf8;
+  color: #292929;
+  box-shadow: 0 10px 24px rgba(28, 25, 22, 0.22);
+}
+
+.pipeline-toast.is-done {
+  border-color: #3d6b34;
+}
+
+.pipeline-toast.is-error {
+  border-color: #8a3b32;
+}
+
+.pipeline-toast p {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.pipeline-toast__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.pipeline-toast button {
+  border: 1px solid #948c84;
+  border-radius: 999px;
+  background: #fffdf8;
+  color: #292929;
+  font: inherit;
   font-size: 13px;
   font-weight: 700;
+  padding: 0.28rem 0.7rem;
+  cursor: pointer;
 }
 
 .pipeline-card p {

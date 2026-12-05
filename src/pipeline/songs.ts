@@ -1,4 +1,5 @@
 import { usesLiveOnlyTemplate } from '../planner/fields'
+import { isPlannerTimeField, normalizePlannerTime } from '../planner/format'
 import { isLiveOrMixture, isLivePerformance } from '../planner/repertoire'
 import type { PipelineDetail } from './types'
 
@@ -65,7 +66,8 @@ function linesToSongs(raw: string): ListedSong[] {
 }
 
 export function field(detail: PipelineDetail, key: string): string {
-  return (detail.fields[key] ?? '').trim()
+  const value = (detail.fields[key] ?? '').trim()
+  return isPlannerTimeField(key) ? normalizePlannerTime(value) : value
 }
 
 function group(title: string, songs: ListedSong[]): SongGroup | null {

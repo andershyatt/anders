@@ -3,6 +3,7 @@ import {
   TIMELINE_PREFILL,
   answeredProgress,
   applyDjCeremonyStyleLabels,
+  applyLegacyPlannerAnswers,
   cocktailMusicChoices,
   plannerFieldKeys,
   stripOldTimelineHeader,
@@ -42,6 +43,18 @@ export function coupleProgress(couple: PipelineCouple): number | null {
   fields.Timeline = timeline.trim() === '' ? TIMELINE_PREFILL : stripOldTimelineHeader(timeline)
   const choices = cocktailMusicChoices(services)
   if (choices.length === 1) fields['Cocktail hour music type'] = choices[0]
-  fields = applyPreCeremonyMusicTypeLabel(applyDjCeremonyStyleLabels(fields, services), services)
+  fields = applyLegacyPlannerAnswers(
+    applyPreCeremonyMusicTypeLabel(applyDjCeremonyStyleLabels(fields, services), services),
+  )
   return answeredProgress(applyRemovedSections(visibleSections(services, fields), fields), fields, services.knownVenue)
+}
+
+/** Collapsed-card bubble. 0 red, 1–50 yellow, 51–99 orange, 100 green. */
+export type CompletionTone = 'zero' | 'low' | 'mid' | 'done'
+
+export function completionTone(percent: number): CompletionTone {
+  if (percent <= 0) return 'zero'
+  if (percent <= 50) return 'low'
+  if (percent < 100) return 'mid'
+  return 'done'
 }
