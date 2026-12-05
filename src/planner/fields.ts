@@ -152,8 +152,13 @@ export const plannerSections: PlannerSection[] = [
       },
       { key: 'Wedding website', label: 'Wedding website', kind: 'text', placeholder: 'https://' },
       {
+        key: 'Wedding website password protected',
+        label: 'Is the website password protected?',
+        kind: 'yesno',
+      },
+      {
         key: 'Wedding website password',
-        label: 'Wedding website password (if needed)',
+        label: 'Please provide the password',
         kind: 'text',
       },
       {
@@ -686,6 +691,7 @@ export function fieldVisible(key: string, services: BookedServices): boolean {
 
 export const WIFI_DETAILS_FIELD = 'WiFi network and password'
 export const WEBSITE_PASSWORD_FIELD = 'Wedding website password'
+export const WEBSITE_PASSWORD_PROTECTED = 'Wedding website password protected'
 
 export function wifiDetailsVisible(fields: Record<string, string>): boolean {
   return (fields['Internet access'] ?? '').trim().toLowerCase() === 'yes'
@@ -694,12 +700,38 @@ export function wifiDetailsVisible(fields: Record<string, string>): boolean {
 export const HAVE_WEDDING_WEBSITE = 'Have a wedding website'
 export const WEDDING_WEBSITE_FIELD = 'Wedding website'
 
-export function websitePasswordVisible(fields: Record<string, string>): boolean {
+export function weddingWebsiteVisible(fields: Record<string, string>): boolean {
   return (fields[HAVE_WEDDING_WEBSITE] ?? '').trim().toLowerCase() === 'yes'
 }
 
-export function weddingWebsiteVisible(fields: Record<string, string>): boolean {
-  return websitePasswordVisible(fields)
+export function websitePasswordVisible(fields: Record<string, string>): boolean {
+  return (
+    weddingWebsiteVisible(fields) &&
+    (fields[WEBSITE_PASSWORD_PROTECTED] ?? '').trim().toLowerCase() === 'yes'
+  )
+}
+
+/** Yes, or an older plan that already saved a website URL and never answered the question. */
+export function coupleHasWeddingWebsite(fields: Record<string, string>): boolean {
+  const answer = (fields[HAVE_WEDDING_WEBSITE] ?? '').trim().toLowerCase()
+  if (answer === 'yes') return true
+  if (answer === 'no') return false
+  return (fields[WEDDING_WEBSITE_FIELD] ?? '').trim() !== ''
+}
+
+/** Shown beside the website. A saved password from before this question means Yes. */
+export function displayedWebsitePasswordProtected(fields: Record<string, string>): string {
+  if (!coupleHasWeddingWebsite(fields)) return ''
+  const explicit = (fields[WEBSITE_PASSWORD_PROTECTED] ?? '').trim()
+  if (explicit) return explicit
+  if ((fields[WEBSITE_PASSWORD_FIELD] ?? '').trim()) return 'Yes'
+  return ''
+}
+
+/** The password itself, only when they said the site is protected. */
+export function displayedWebsitePassword(fields: Record<string, string>): string {
+  if (displayedWebsitePasswordProtected(fields).toLowerCase() !== 'yes') return ''
+  return (fields[WEBSITE_PASSWORD_FIELD] ?? '').trim()
 }
 
 /** DJ booked, live music not booked. Uses the cloned live+DJ template. */
@@ -926,7 +958,7 @@ export function fieldAnswerVisible(
       : services
   if (!fieldVisible(key, asked)) return false
   if (key === WIFI_DETAILS_FIELD) return wifiDetailsVisible(fields)
-  if (key === WEDDING_WEBSITE_FIELD) return weddingWebsiteVisible(fields)
+  if (key === WEDDING_WEBSITE_FIELD || key === WEBSITE_PASSWORD_PROTECTED) return weddingWebsiteVisible(fields)
   if (key === WEBSITE_PASSWORD_FIELD) return websitePasswordVisible(fields)
   if (processionalHidden(key, fields)) return false
   if (parentDanceHidden(key, fields, genderNeutral)) return false
@@ -995,7 +1027,6 @@ const OPEN_DANCE_NOTES = 'DJ music requests'
 const OPEN_DANCE_SONGS = 'Open dancing songs'
 
 const NON_PROGRESS_KEYS = new Set([
-  WEBSITE_PASSWORD_FIELD,
   'Officiant microphone notes',
   'Other ceremony speakers notes',
   'Last song of the night notes',
@@ -1229,6 +1260,14 @@ export function applyLegacyPlannerAnswers(fields: Record<string, string>): Recor
   let next = fields
   if (!(next[HAVE_WEDDING_WEBSITE] ?? '').trim() && (next[WEDDING_WEBSITE_FIELD] ?? '').trim()) {
     next = { ...next, [HAVE_WEDDING_WEBSITE]: 'Yes' }
+  }
+  const haveWebsite = (next[HAVE_WEDDING_WEBSITE] ?? '').trim().toLowerCase()
+  if (
+    haveWebsite !== 'no' &&
+    !(next[WEBSITE_PASSWORD_PROTECTED] ?? '').trim() &&
+    (next[WEBSITE_PASSWORD_FIELD] ?? '').trim()
+  ) {
+    next = { ...next, [WEBSITE_PASSWORD_PROTECTED]: 'Yes' }
   }
   if (!(next[HAVING_PARENT_DANCES] ?? '').trim()) {
     const father = parentSideActive(next, 'Having a father-daughter dance', FATHER_DANCE_KEYS)

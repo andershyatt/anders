@@ -162,26 +162,61 @@ export function choiceGroupIsLong(options: readonly string[]): boolean {
   return options.some((option) => option.trim().length > SHORT_CHOICE_LABEL)
 }
 
-/** A Sheets time-only cell, or a 24-hour clock, as the planner's 12-hour option, e.g. "12:30 AM". */
+const CLOCK_FIELD_KEYS = new Set([
+  'How late is the photographer scheduled?',
+  'How late is the videographer scheduled?',
+])
+
+function clockFromNumbers(hour: number, minutes: string): string | null {
+  if (!Number.isInteger(hour) || hour > 23 || hour < 0) return null
+  if (!/^\d{2}$/.test(minutes)) return null
+  return clockLabel(hour, minutes)
+}
+
+function clockFromTwelve(hourText: string, minutes: string, suffixText: string): string | null {
+  let hour = Number(hourText)
+  const suffix = suffixText.toUpperCase()
+  if (suffix === 'AM') hour = hour === 12 ? 0 : hour
+  else hour = hour === 12 ? 12 : hour + 12
+  return clockFromNumbers(hour, minutes)
+}
+
+/** Sheets time-only values are dates on the 1899/1900 epoch, often with a timezone suffix. */
+function clockFromSheetsDate(value: string): string | null {
+  if (!/1899|1900/.test(value) || !/\d{1,2}:\d{2}/.test(value)) return null
+  if (/Z$/i.test(value)) {
+    const parsed = new Date(value)
+    if (Number.isNaN(parsed.getTime())) return null
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(parsed)
+    let hour = Number(parts.find((part) => part.type === 'hour')?.value ?? '')
+    if (hour === 24) hour = 0
+    const minute = parts.find((part) => part.type === 'minute')?.value ?? ''
+    return clockFromNumbers(hour, minute)
+  }
+  const twelve = /(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])/.exec(value)
+  if (twelve) return clockFromTwelve(twelve[1], twelve[2], twelve[3])
+  const clock = /(?:^|[\sT])(\d{1,2}):(\d{2})(?::\d{2})?/.exec(value)
+  if (!clock) return null
+  return clockFromNumbers(Number(clock[1]), clock[2])
+}
+
+/**
+ * A clock answer as the planner's 12-hour option, e.g. "9:30 PM".
+ * Sheets stores a time-only cell as a date on 1899-12-30. Plain sentences stay as written.
+ */
 export function normalizePlannerTime(value: string): string {
   const trimmed = value.trim()
   if (!trimmed) return ''
   const twelve = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])$/.exec(trimmed)
-  if (twelve) {
-    let hour = Number(twelve[1])
-    const suffix = twelve[3].toUpperCase()
-    if (suffix === 'AM') hour = hour === 12 ? 0 : hour
-    else hour = hour === 12 ? 12 : hour + 12
-    if (hour > 23) return trimmed
-    return clockLabel(hour, twelve[2])
-  }
-  const sheets = /^1899-\d{2}-\d{2}[ T](\d{1,2}):(\d{2})(?::\d{2})?/.exec(trimmed)
+  if (twelve) return clockFromTwelve(twelve[1], twelve[2], twelve[3]) ?? trimmed
   const clock = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(trimmed)
-  const match = sheets ?? clock
-  if (!match) return trimmed
-  const hour = Number(match[1])
-  if (hour > 23) return trimmed
-  return clockLabel(hour, match[2])
+  if (clock) return clockFromNumbers(Number(clock[1]), clock[2]) ?? trimmed
+  return clockFromSheetsDate(trimmed) ?? trimmed
 }
 
 function clockLabel(hour: number, minutes: string): string {
@@ -190,10 +225,12 @@ function clockLabel(hour: number, minutes: string): string {
   return `${hour12}:${minutes} ${suffix}`
 }
 
-/** Start time, load-in time, and any other clock field. Timeline text is not a time. */
+/** Start time, load-in time, photographer end time, and any other clock field. Timeline text is not a time. */
 export function isPlannerTimeField(key: string): boolean {
-  if (/timeline/i.test(key)) return false
-  return /time$/i.test(key.trim())
+  const name = key.trim()
+  if (/timeline/i.test(name)) return false
+  if (CLOCK_FIELD_KEYS.has(name)) return true
+  return /time$/i.test(name)
 }
 
 export function normalizePlannerTimes(fields: Record<string, string>): Record<string, string> {

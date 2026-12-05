@@ -19,13 +19,12 @@ import {
   storedAdminKey,
   type NewCoupleInput,
 } from './api'
-import { coupleProgress } from './progress'
+import { completionTone, coupleProgress } from './progress'
 import { clearPipelineCache, coupleLocallyEdited, readPipelineCache, writePipelineCache } from './listCache'
 import { couplePlaylistName, playlistChoices } from './songs'
 import type { PendingPlaylist, SpotifyPlaylistResult } from './spotify'
 import { stageOf, type BookingStage, type PipelineCouple, type PipelineDetail } from './types'
-import PullToRefresh from '../PullToRefresh'
-import { usePullToRefresh, useStandalone } from '../standalone'
+import { useStandalone } from '../standalone'
 
 const STAGES: BookingStage[] = ['Booked', 'Not booked', 'Completed']
 const STAGE_FILTER_KEY = 'anders-pipeline-booking-stages'
@@ -150,6 +149,8 @@ function spotifySessionReady(): boolean {
   }
 }
 
+type CreateToast = { kind: 'working' | 'done' | 'error'; message: string; link?: string }
+
 const EMPTY_COUPLE: NewCoupleInput = {
   names: '',
   date: '',
@@ -187,9 +188,6 @@ export default function PipelineApp() {
       setRefreshing(false)
     }
   }
-  const pull = usePullToRefresh(standalone, () => {
-    void refreshPipeline()
-  })
   const [key, setKey] = useState(storedAdminKey)
   const [draftKey, setDraftKey] = useState('')
   const cachedCouples = useMemo(() => readPipelineCache(), [])
@@ -214,7 +212,9 @@ export default function PipelineApp() {
   const [form, setForm] = useState<NewCoupleInput>(EMPTY_COUPLE)
   const [venueQuery, setVenueQuery] = useState('')
   const [venues, setVenues] = useState<VenueMatch[]>([])
-  const [created, setCreated] = useState('')
+  const [createToast, setCreateToast] = useState<CreateToast | null>(null)
+  const createTimer = useRef(0)
+  const addFormRef = useRef<HTMLFormElement>(null)
   const [spotifyReady, setSpotifyReady] = useState(spotifySessionReady)
   const [createdPlaylist, setCreatedPlaylist] = useState<SpotifyPlaylistResult | null>(null)
   const [expandedCards, setExpandedCards] = useState<Set<string>>(() => new Set())
@@ -223,6 +223,11 @@ export default function PipelineApp() {
     () => sortCouples(couples).filter((couple) => matchesStages(couple, activeStage)),
     [couples, activeStage],
   )
+  const stageCounts = useMemo(() => {
+    const counts: Record<BookingStage, number> = { Booked: 0, 'Not booked': 0, Completed: 0 }
+    for (const couple of couples) counts[stageOf(couple.bookingStatus)] += 1
+    return counts
+  }, [couples])
 
   function applyFresh(list: PipelineCouple[]) {
     setCouples((current) =>
@@ -333,6 +338,17 @@ export default function PipelineApp() {
     }
   }, [])
 
+  useEffect(() => {
+    if (!adding) return
+    addFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const timer = window.setTimeout(() => {
+      document.getElementById('names')?.focus({ preventScroll: true })
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [adding])
+
+  useEffect(() => () => window.clearTimeout(createTimer.current), [])
+
   const loadRef = useRef(load)
   loadRef.current = load
   useEffect(() => {
@@ -399,7 +415,29 @@ export default function PipelineApp() {
 
   return (
     <div className="pipeline">
-      <PullToRefresh pull={pull} />
+      {createToast && (
+        <div className={`pipeline-toast is-${createToast.kind}`} role={createToast.kind === 'error' ? 'alert' : 'status'}>
+          <p>
+            {createToast.kind === 'working' && <span className="pipeline-spinner" aria-hidden="true" />}
+            {createToast.message}
+          </p>
+          {(createToast.link || createToast.kind !== 'working') && (
+            <div className="pipeline-toast__actions">
+              {createToast.link && (
+                <a href={createToast.link} target="_blank" rel="noopener noreferrer">
+                  Open planner
+                </a>
+              )}
+              <button type="button" onClick={() => {
+                window.clearTimeout(createTimer.current)
+                setCreateToast(null)
+              }}>
+                Dismiss
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {refreshing && (
         <div className="pipeline-refreshing" role="status">
           <span className="pipeline-spinner" aria-hidden="true" />
@@ -444,7 +482,7 @@ export default function PipelineApp() {
                 aria-pressed={activeStage === stage}
                 onClick={() => setActiveStage(stage)}
               >
-                {stage}
+                {stage} ({stageCounts[stage]})
               </button>
             ))}
             <button type="button" className="gold" onClick={() => setAdding((current) => !current)}>
@@ -502,18 +540,33 @@ export default function PipelineApp() {
             {error && <p className="pipeline-error">{error}</p>}
             {adding && (
               <form
+                ref={addFormRef}
                 className="pipeline-panel"
                 onSubmit={(event) => {
                   event.preventDefault()
+                  const draft = form
+                  setAdding(false)
                   setError('')
-                  void adminAddCouple(key, form)
+                  window.clearTimeout(createTimer.current)
+                  setCreateToast({ kind: 'working', message: 'Creating the planner…' })
+                  void adminAddCouple(key, draft)
                     .then((result) => {
-                      setCreated(result.link)
                       setForm(EMPTY_COUPLE)
                       setVenueQuery('')
+                      setVenues([])
+                      setCreateToast({
+                        kind: 'done',
+                        message: `Planner created for ${draft.names}.`,
+                        link: result.link,
+                      })
+                      createTimer.current = window.setTimeout(() => {
+                        setCreateToast((current) => (current?.kind === 'done' ? null : current))
+                      }, 6000)
                       return load(key)
                     })
-                    .catch((reason: unknown) => setError(messageFor(reason)))
+                    .catch((reason: unknown) => {
+                      setCreateToast({ kind: 'error', message: messageFor(reason) })
+                    })
                 }}
               >
                 <h2>Add couple</h2>
@@ -626,21 +679,6 @@ export default function PipelineApp() {
                 <button className="gold" type="submit">
                   Create planner
                 </button>
-                {created && (
-                  <p>
-                    Planner link{' '}
-                    <a href={created}>{created}</a>{' '}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard.writeText(created)
-                        showNotice('Planner link copied.')
-                      }}
-                    >
-                      Copy
-                    </button>
-                  </p>
-                )}
               </form>
             )}
             <div className="pipeline-cards">
@@ -951,7 +989,14 @@ function CoupleCard({
               >
                 Open
               </a>
-              {progress !== null && <span className={`pipeline-progress-num is-${progressLook}`}>{progress}%</span>}
+              {progress !== null && (
+                <span
+                  className={`pipeline-complete-pill is-${completionTone(progress)}`}
+                  aria-label={`Planner ${progress} percent complete`}
+                >
+                  {progress}%
+                </span>
+              )}
             </div>
           </>
         ) : (

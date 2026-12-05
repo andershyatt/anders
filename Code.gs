@@ -53,6 +53,7 @@ var PLANNER_FIELDS = [
   'Reception music songs',
   'Collapsed sections',
   'Have a wedding website',
+  'Wedding website password protected',
   'Officiant microphone notes',
   'Other ceremony speakers notes',
   'Having parent dances',
@@ -141,6 +142,7 @@ function cellOut_(v) {
 function isTimeField_(header) {
   var name = String(header || '').trim();
   if (/timeline/i.test(name)) return false;
+  if (name === 'How late is the photographer scheduled?' || name === 'How late is the videographer scheduled?') return true;
   return /time$/i.test(name);
 }
 
@@ -150,7 +152,22 @@ function timeLabel_(hour, minute) {
   return hour12 + ':' + ('0' + minute).slice(-2) + ' ' + suffix;
 }
 
-/** Sheets stores a time-only cell as a Date on 1899-12-30. The planner options are 12:30 AM. */
+function clockText_(text) {
+  var twelve = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])$/.exec(text);
+  if (twelve) {
+    var hour = Number(twelve[1]);
+    var suffix = twelve[3].toUpperCase();
+    if (suffix === 'AM') hour = hour === 12 ? 0 : hour;
+    else hour = hour === 12 ? 12 : hour + 12;
+    if (hour > 23) return '';
+    return timeLabel_(hour, Number(twelve[2]));
+  }
+  var plain = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(text);
+  if (!plain || Number(plain[1]) > 23) return '';
+  return timeLabel_(Number(plain[1]), Number(plain[2]));
+}
+
+/** Sheets stores a time-only cell as a Date on 1899-12-30. The planner options are 9:30 PM. */
 function plannerTime_(value) {
   if (value instanceof Date && !isNaN(value.getTime())) {
     var clock = Utilities.formatDate(value, sheetTz_(), 'HH:mm');
@@ -159,25 +176,37 @@ function plannerTime_(value) {
   }
   var text = String(value == null ? '' : value).trim();
   if (!text) return '';
-  var twelve = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])$/.exec(text);
-  if (twelve) {
-    var hour = Number(twelve[1]);
-    var suffix = twelve[3].toUpperCase();
-    if (suffix === 'AM') hour = hour === 12 ? 0 : hour;
-    else hour = hour === 12 ? 12 : hour + 12;
-    if (hour > 23) return text;
-    return timeLabel_(hour, Number(twelve[2]));
+  var plain = clockText_(text);
+  if (plain) return plain;
+  if (!/1899|1900/.test(text) || !/\d{1,2}:\d{2}/.test(text)) return text;
+  if (/Z$/i.test(text)) {
+    var parsed = new Date(text);
+    if (!isNaN(parsed.getTime())) {
+      var zoned = Utilities.formatDate(parsed, sheetTz_(), 'HH:mm').split(':');
+      return timeLabel_(Number(zoned[0]), Number(zoned[1]));
+    }
   }
-  var sheets = /^1899-\d{2}-\d{2}[ T](\d{1,2}):(\d{2})/.exec(text);
-  var plain = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(text);
-  var match = sheets || plain;
-  if (!match) return text;
-  if (Number(match[1]) > 23) return text;
-  return timeLabel_(Number(match[1]), Number(match[2]));
+  var withSuffix = /(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])/.exec(text);
+  if (withSuffix) {
+    var hour12 = Number(withSuffix[1]);
+    var suffix12 = withSuffix[3].toUpperCase();
+    if (suffix12 === 'AM') hour12 = hour12 === 12 ? 0 : hour12;
+    else hour12 = hour12 === 12 ? 12 : hour12 + 12;
+    if (hour12 <= 23) return timeLabel_(hour12, Number(withSuffix[2]));
+  }
+  var embedded = /(?:^|[\sT])(\d{1,2}):(\d{2})/.exec(text);
+  if (embedded && Number(embedded[1]) <= 23) return timeLabel_(Number(embedded[1]), Number(embedded[2]));
+  return text;
 }
 
 function fieldOut_(header, value) {
-  return isTimeField_(header) ? plannerTime_(value) : cellOut_(value);
+  if (isTimeField_(header)) return plannerTime_(value);
+  // A time-only cell on any column is still a Date in 1899 or 1900, not a wedding date.
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    var year = Number(Utilities.formatDate(value, sheetTz_(), 'yyyy'));
+    if (year <= 1900) return plannerTime_(value);
+  }
+  return cellOut_(value);
 }
 
 function headerRow_(sh) {
@@ -214,7 +243,7 @@ function findCouple_(token) {
   return {
     basics: {
       names: String(get('Couple Names') || '').trim(), eventType: txt('Event Type'), date: date,
-      venue: String(get('Venue') || '').trim(), venueAddress: txt('Venue Address'), startTime: txt('Start Time'),
+      venue: String(get('Venue') || '').trim(), venueAddress: txt('Venue Address'), startTime: plannerTime_(txt('Start Time')),
       length: txt('Length of Service'), guestCount: txt('Guest Count'), booked: txt('Who did you book?')
     },
     sheet: sh, row: hit.row, token: String(get('Token')).trim(),
@@ -350,6 +379,7 @@ function doPost(e) {
         // Never wipe the stored photo link from a save
         if ((h === PHOTO_FIELD || h === FLOORPLAN_FIELD || h === TIMELINE_FIELD) && !v.trim()) return;
         // Prevent formula injection
+        if (isTimeField_(h)) v = plannerTime_(v);
         if (/^[=+\-@]/.test(v)) v = "'" + v;
         row[i] = v;
       }
@@ -357,8 +387,14 @@ function doPost(e) {
     row[0] = couple.token;
     row[1] = now;
 
-    if (hit) psh.getRange(hit.row, 1, 1, headers.length).setValues([row]);
-    else psh.appendRow(row);
+    // Plain text so Sheets does not turn "9:30 PM" back into an 1899 date.
+    var targetRow = hit ? hit.row : psh.getLastRow() + 1;
+    headers.forEach(function (h, i) {
+      if (!isTimeField_(h)) return;
+      psh.getRange(targetRow, i + 1).setNumberFormat('@');
+      row[i] = plannerTime_(row[i]);
+    });
+    psh.getRange(targetRow, 1, 1, headers.length).setValues([row]);
 
     var editor = editorFrom_(body);
     logChanges_(couple.token, couple.names, editor, diffRows_(headers, hit ? hit.values : [], row, incoming));
@@ -491,8 +527,9 @@ function clipChange_(value) {
   return text.length > 180 ? text.slice(0, 177) + '...' : text;
 }
 
-function cmpCell_(value) {
-  return cellOut_(value).trim().replace(/ 00:00(?::00)?$/, '');
+function cmpCell_(header, value) {
+  var text = isTimeField_(header) ? plannerTime_(value) : cellOut_(value);
+  return String(text == null ? '' : text).trim().replace(/ 00:00(?::00)?$/, '');
 }
 
 function diffRows_(headers, before, after, only) {
@@ -500,8 +537,8 @@ function diffRows_(headers, before, after, only) {
   headers.forEach(function (h, i) {
     if (!h || h === 'Token' || h === 'Last Updated' || h === 'Updated by' || h === PRIVATE_NOTES_HEADER) return;
     if (only && !Object.prototype.hasOwnProperty.call(only, h)) return;
-    var prev = cmpCell_(before && before.length > i ? before[i] : '');
-    var next = cmpCell_(after && after.length > i ? after[i] : '');
+    var prev = cmpCell_(h, before && before.length > i ? before[i] : '');
+    var next = cmpCell_(h, after && after.length > i ? after[i] : '');
     if (prev === next) return;
     changes.push({ field: h, before: prev.slice(0, 500), after: next.slice(0, 500) });
   });
@@ -1000,7 +1037,7 @@ function addCoupleSubmit(obj) {
       'Created': new Date(), 'Last Updated': '', 'Status': 'active',
       'Live music': yn(obj.live), 'DJ': yn(obj.dj), 'Photo booth': yn(obj.photobooth),
       'Event Type': clean(obj.eventType, 100) || 'Wedding', 'Venue Address': clean(obj.venueAddress, 500),
-      'Start Time': clean(obj.startTime, 100), 'Length of Service': clean(obj.length, 100),
+      'Start Time': plannerTime_(clean(obj.startTime, 100)), 'Length of Service': clean(obj.length, 100),
       'Guest Count': clean(obj.guestCount, 50), 'Who did you book?': clean(obj.booked, 5000),
       'Known venue': yn(obj.knownVenue), 'Gender neutral': yn(obj.genderNeutral),
       'Booking status': bookingStage_(obj.bookingStatus) || 'Not booked',
@@ -1010,9 +1047,11 @@ function addCoupleSubmit(obj) {
     var rowNum = sh.getLastRow() + 1;
     var dCol = headers.indexOf('Event Date') + 1;
     var gCol = headers.indexOf('Guest Count') + 1;
+    var startCol = headers.indexOf('Start Time') + 1;
     // Plain text so the date never shifts with time zones
     if (dCol > 0) sh.getRange(rowNum, dCol).setNumberFormat('@');
     if (gCol > 0) sh.getRange(rowNum, gCol).setNumberFormat('@');
+    if (startCol > 0) sh.getRange(rowNum, startCol).setNumberFormat('@');
     sh.getRange(rowNum, 1, 1, headers.length).setValues([headers.map(function (h) { return vals.hasOwnProperty(h) ? vals[h] : ''; })]);
     SpreadsheetApp.flush();
     return { ok: true, token: token, link: link, slug: slug };
@@ -1259,6 +1298,7 @@ var FIELD_PLACE = {
   'Do not play songs': ['Reception', 'Do Not Play'],
   'Have a wedding website': ['Details', 'Wedding website'],
   'Wedding website': ['Details', 'Wedding website'],
+  'Wedding website password protected': ['Details', 'Wedding website'],
   'Wedding website password': ['Details', 'Wedding website'],
   'Officiant microphone': ['Ceremony', 'Ceremony details'],
   'Officiant microphone notes': ['Ceremony', 'Ceremony details'],
@@ -1706,7 +1746,7 @@ function coupleSummary_(get, txt, date) {
     venue: String(get('Venue') || '').trim(),
     venueAddress: txt('Venue Address'),
     eventType: txt('Event Type'),
-    startTime: txt('Start Time'),
+    startTime: plannerTime_(txt('Start Time')),
     length: txt('Length of Service'),
     guestCount: txt('Guest Count'),
     services: { live: booked_(get('Live music')), dj: booked_(get('DJ')), photobooth: booked_(get('Photo booth')) },
@@ -1783,7 +1823,7 @@ function adminAddCouple_(obj) {
       'Created': new Date(), 'Last Updated': '', 'Status': 'active',
       'Live music': yn(obj.live), 'DJ': yn(obj.dj), 'Photo booth': yn(obj.photobooth),
       'Event Type': clean(obj.eventType, 100) || 'Wedding', 'Venue Address': clean(obj.venueAddress, 500),
-      'Start Time': clean(obj.startTime, 100), 'Length of Service': clean(obj.length, 100),
+      'Start Time': plannerTime_(clean(obj.startTime, 100)), 'Length of Service': clean(obj.length, 100),
       'Guest Count': clean(obj.guestCount, 50), 'Who did you book?': team, 'Team': team,
       'Known venue': yn(obj.knownVenue), 'Gender neutral': yn(obj.genderNeutral),
       'Booking status': bookingStage_(obj.bookingStatus) || 'Not booked',
@@ -1793,8 +1833,10 @@ function adminAddCouple_(obj) {
     var rowNum = sh.getLastRow() + 1;
     var dCol = headers.indexOf('Event Date') + 1;
     var gCol = headers.indexOf('Guest Count') + 1;
+    var startCol = headers.indexOf('Start Time') + 1;
     if (dCol > 0) sh.getRange(rowNum, dCol).setNumberFormat('@');
     if (gCol > 0) sh.getRange(rowNum, gCol).setNumberFormat('@');
+    if (startCol > 0) sh.getRange(rowNum, startCol).setNumberFormat('@');
     sh.getRange(rowNum, 1, 1, headers.length).setValues([headers.map(function (h) { return vals.hasOwnProperty(h) ? vals[h] : ''; })]);
     SpreadsheetApp.flush();
     return json_({ ok: true, token: token, link: link, slug: slug });
@@ -2127,7 +2169,22 @@ function friendlyDate_(iso) {
 }
 
 function sf_(detail, key) {
-  return String((detail.fields && detail.fields[key]) || '').trim();
+  var text = String((detail.fields && detail.fields[key]) || '').trim();
+  return isTimeField_(key) ? plannerTime_(text) : text;
+}
+
+function websiteProtected_(detail) {
+  var have = sf_(detail, 'Have a wedding website').toLowerCase();
+  if (have === 'no') return '';
+  if (have !== 'yes' && !sf_(detail, 'Wedding website')) return '';
+  var answer = sf_(detail, 'Wedding website password protected');
+  if (!answer && sf_(detail, 'Wedding website password')) return 'Yes';
+  return answer;
+}
+
+function websitePassword_(detail) {
+  if (websiteProtected_(detail).toLowerCase() !== 'yes') return '';
+  return sf_(detail, 'Wedding website password');
 }
 
 function songLines_(raw) {
@@ -2247,7 +2304,8 @@ function infoNodes_(detail) {
     ['Services', services], ['Team', detail.team], ['Planner', sf_(detail, 'Planner (name/contact)')],
     ['Venue manager', sf_(detail, 'Venue manager')], ['Photographer', photo], ['Videographer', video],
     ['Caterer', sf_(detail, 'Caterer info')], ['Website', sf_(detail, 'Wedding website')],
-    ['Website password', sf_(detail, 'Wedding website password')], ['Instagram', sf_(detail, 'IG handle')],
+    ['Password protected', websiteProtected_(detail)],
+    ['Website password', websitePassword_(detail)], ['Instagram', sf_(detail, 'IG handle')],
     ['Dress code', sf_(detail, 'Dress code')], ['Colors', sf_(detail, 'Wedding colors')],
     ['Day-of contact', sf_(detail, 'Day-of contact') || sf_(detail, 'Photo Booth: Day-of contact')]
   ]);

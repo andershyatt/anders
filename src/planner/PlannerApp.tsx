@@ -52,6 +52,8 @@ import {
   serializeRemovedSections,
   subsectionId,
   INTRODUCTION_NO_MUSIC,
+  PHOTOGRAPHER_LATE_FIELD,
+  VIDEOGRAPHER_LATE_FIELD,
   PROCESSIONALS,
   SECTION_RENAMES,
   applyLegacyPlannerAnswers,
@@ -81,6 +83,7 @@ import {
   toIsoDate,
 } from './format'
 import CheckAll from './CheckAll'
+import HalfHourTime from './HalfHourTime'
 import IntroSongs from './IntroSongs'
 import { PERFORMANCE_OPTIONS, applyPreCeremonyMusicTypeLabel } from './liveDj'
 import { SONG_FIELD_SUGGESTIONS, suggestionBrowseTitle, suggestionIds, suggestionPlaylists, suggestedSongs, useSuggestionLists } from './suggestions'
@@ -653,6 +656,15 @@ function FieldControl({
           placeholder={field.placeholder}
           onChange={(event) => onChange(event.target.value)}
         />
+      </label>
+    )
+  }
+
+  if (field.key === PHOTOGRAPHER_LATE_FIELD || field.key === VIDEOGRAPHER_LATE_FIELD) {
+    return (
+      <label className="planner-field" htmlFor={id}>
+        <span>{field.label}</span>
+        <HalfHourTime id={id} value={value} onChange={onChange} />
       </label>
     )
   }
