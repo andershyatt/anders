@@ -126,7 +126,7 @@ export default function Home() {
                 <em>Reception, dinner, dancing</em>
               </p>
               <p>
-                <em>Emcee services included</em>
+                <em>Emcee services and dance floor lighting included</em>
               </p>
               <Link to="/dj/" className="home-btn">
                 Learn more
