@@ -1657,10 +1657,6 @@ export default function PlannerApp() {
               </nav>
               </div>
 
-              <figure className="planner-quote">
-                <blockquote>You must always believe that life is as extraordinary as music says it is.</blockquote>
-                <figcaption>— Rebecca West, The Fountain Overflows</figcaption>
-              </figure>
               <div className="planner-savebar">
                 <div className={`planner-progress is-${progressLook}`} aria-label={`Planner progress ${progress} percent`}>
                   <div className="planner-progress__fill" style={{ width: `${progress}%` }} />
