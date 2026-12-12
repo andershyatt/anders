@@ -1,5 +1,5 @@
 import { defaultLockDays, gigTypeLabel, gigTypeOf, resolvedLockDays, type GigType } from '../planner/gigType'
-import { ceremonyMomentLines, performanceWords, songMomentLine, songTitleArtist, specialDanceLines } from '../planner/songLine'
+import { ceremonyMomentRows, songTitleArtist, specialDanceRows, type SongMomentRow } from '../planner/songLine'
 import { EMPTY_ATTENDANT, type PipelineCouple } from './types'
 
 export const PSK_LEAD_SOURCE = 'PSK (Pat & Sean Kelly)'
@@ -7,17 +7,32 @@ export const PSK_LEAD_SOURCE = 'PSK (Pat & Sean Kelly)'
 export const BOOKING_TASKS = [
   'Contract signed',
   'Retainer received',
-  'Date added to the calendar',
+  'Added to calendar',
+  'Added to gig log',
+  'Lead tracking sheet updated',
   'Team confirmed',
   'Planner sent',
-  'Song list started',
-  'Info sheet made',
-  'Cheat sheet made',
-  'Final payment received',
   'Booking processed',
 ] as const
 
 export type BookingTask = (typeof BOOKING_TASKS)[number]
+
+/** Older cards used a longer name for the calendar task. Dropped tasks are ignored. */
+const TASK_ALIASES: Record<string, BookingTask> = {
+  'Date added to the calendar': 'Added to calendar',
+}
+
+const BOOKING_TASK_SET = new Set<string>(BOOKING_TASKS)
+
+export function normalizeBookingTasks(raw: Record<string, boolean> | undefined): Record<string, boolean> {
+  const next: Record<string, boolean> = {}
+  for (const [name, on] of Object.entries(raw ?? {})) {
+    const mapped = TASK_ALIASES[name] ?? name
+    if (!BOOKING_TASK_SET.has(mapped)) continue
+    next[mapped] = next[mapped] === true || on === true
+  }
+  return next
+}
 
 export function moneyNumber(value: string): number {
   const parsed = Number(String(value).replace(/[$,]/g, '').trim())
@@ -50,7 +65,8 @@ export function performerNames(team: string): string[] {
 }
 
 export function taskCounts(tasks: Record<string, boolean>): { done: number; total: number } {
-  const done = BOOKING_TASKS.filter((task) => tasks[task]).length
+  const normalized = normalizeBookingTasks(tasks)
+  const done = BOOKING_TASKS.filter((task) => normalized[task]).length
   return { done, total: BOOKING_TASKS.length }
 }
 
@@ -163,12 +179,12 @@ export function otherDetailRows(fields: Record<string, string>, gigType: GigType
   return rows
 }
 
-export function ceremonyRows(couple: PipelineCouple): string[] {
-  return ceremonyMomentLines(couple.fields ?? {}, couple.services, couple.genderNeutral)
+export function ceremonyRows(couple: PipelineCouple): SongMomentRow[] {
+  return ceremonyMomentRows(couple.fields ?? {}, couple.services, couple.genderNeutral)
 }
 
-export function danceRows(couple: PipelineCouple): string[] {
-  return specialDanceLines(couple.fields ?? {}, couple.services)
+export function danceRows(couple: PipelineCouple): SongMomentRow[] {
+  return specialDanceRows(couple.fields ?? {}, couple.services)
 }
 
 function displayValue(raw: string): string {
@@ -218,8 +234,8 @@ export function ensureCouple(couple: PipelineCouple): PipelineCouple {
     boothEnd: couple.boothEnd ?? '',
     attendant: couple.attendant ?? { ...EMPTY_ATTENDANT },
     pskPaid: couple.pskPaid === true,
-    bookingTasks: couple.bookingTasks ?? {},
+    bookingTasks: normalizeBookingTasks(couple.bookingTasks),
   }
 }
 
-export { defaultLockDays, gigTypeLabel, performanceWords, songMomentLine, songTitleArtist }
+export { defaultLockDays, gigTypeLabel, songTitleArtist }

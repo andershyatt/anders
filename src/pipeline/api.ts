@@ -2,6 +2,7 @@ import { PLANNER_API_URL, plannerLink } from '../planner/config'
 import { gigTypeOf, type GigType } from '../planner/gigType'
 import { normalizePlannerTime, normalizePlannerTimes } from '../planner/format'
 import { thumbnailDataUrl } from './thumbs'
+import { normalizeBookingTasks } from './gig'
 import { EMPTY_ATTENDANT, stageOf, type BookingStage, type BoothAttendant, type PerformerPay, type PipelineCouple, type PipelineDetail } from './types'
 
 export { plannerLink }
@@ -135,7 +136,7 @@ function tasksOf(value: unknown): Record<string, boolean> {
   for (const [name, item] of Object.entries(objectOf(value))) {
     if (name.trim()) tasks[name] = flag(item)
   }
-  return tasks
+  return normalizeBookingTasks(tasks)
 }
 
 function servicesOf(value: unknown): PipelineCouple['services'] {

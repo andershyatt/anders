@@ -50,7 +50,7 @@ export default function LearnLiveOffer({
         disabled={full}
         onClick={() => onToggle(songKey, trimmed, !current)}
       >
-        {current ? 'Requested · the band will learn this live' : 'Request that the band learn this live'}
+        {current ? 'Requested' : 'Request that the band learn this live'}
       </button>
       {full && <p>You’ve used all 3 live song requests for this planner.</p>}
       {current && (

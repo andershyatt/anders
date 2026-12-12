@@ -55,7 +55,6 @@ import {
   serializeRemovedSections,
   subsectionId,
   INTRODUCTION_NO_MUSIC,
-  VIDEOGRAPHER_LATE_FIELD,
   PROCESSIONALS,
   SECTION_RENAMES,
   applyLegacyPlannerAnswers,
@@ -85,7 +84,6 @@ import {
   toIsoDate,
 } from './format'
 import CheckAll from './CheckAll'
-import HalfHourTime from './HalfHourTime'
 import IntroSongs from './IntroSongs'
 import { PERFORMANCE_OPTIONS, applyPreCeremonyMusicTypeLabel } from './liveDj'
 import { SONG_FIELD_SUGGESTIONS, suggestionBrowseTitle, suggestionIds, suggestionPlaylists, suggestedSongs, useSuggestionLists } from './suggestions'
@@ -681,15 +679,6 @@ function FieldControl({
           placeholder={field.placeholder}
           onChange={(event) => onChange(event.target.value)}
         />
-      </label>
-    )
-  }
-
-  if (field.key === VIDEOGRAPHER_LATE_FIELD) {
-    return (
-      <label className="planner-field" htmlFor={id}>
-        <span>{field.label}</span>
-        <HalfHourTime id={id} value={value} onChange={onChange} />
       </label>
     )
   }
@@ -1331,7 +1320,7 @@ export default function PlannerApp() {
                       <span>{section.blurb}</span>
                     </p>
                   )}
-                  {section.id === 'helpful-info' && <p>{EVENT_MUSIC_POLICY}</p>}
+                  {section.id === 'musical-preferences' && <p className="planner-event-policy">{EVENT_MUSIC_POLICY}</p>}
                   {section.id === 'musical-preferences' && (
                     <p>
                       <a href={LIVE_SONG_LIST_URL} target="_blank" rel="noopener noreferrer">
@@ -1720,7 +1709,7 @@ export default function PlannerApp() {
                   return (
                     <div key={section.id} className="planner-section-nav__group">
                       {section.id === 'reception' ? (
-                        <div className={`${boxClass} planner-section-box--heading`}>
+                        <div className={`${boxClass} planner-section-box--heading is-tone-reception`}>
                           <span className="planner-section-box__name">{section.title}</span>
                           {status && <span className="planner-section-box__pct">{status}</span>}
                         </div>

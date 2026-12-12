@@ -331,6 +331,12 @@
   font-weight: 400;
 }
 
+.planner-event-policy {
+  margin: 0 0 1rem;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
 .planner-section {
   background: #fffdf8;
   border: 2px solid #948c84;
@@ -1386,6 +1392,24 @@
 .planner-section-box--heading {
   cursor: default;
   background: #efe6da;
+}
+
+.planner-section-box.is-tone-ceremony,
+.planner-section.is-tone-ceremony,
+.planner-section.is-selected.is-tone-ceremony {
+  background: #e7f0dc;
+}
+
+.planner-section-box.is-tone-cocktail,
+.planner-section.is-tone-cocktail,
+.planner-section.is-selected.is-tone-cocktail {
+  background: #e4eef4;
+}
+
+.planner-section-box.is-tone-reception,
+.planner-section.is-tone-reception,
+.planner-section.is-selected.is-tone-reception {
+  background: #f6f0e4;
 }
 
 .planner-section-box__pct {

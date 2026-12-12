@@ -163,7 +163,7 @@ export function choiceGroupIsLong(options: readonly string[]): boolean {
   return options.some((option) => option.trim().length > SHORT_CHOICE_LABEL)
 }
 
-const CLOCK_FIELD_KEYS = new Set(['How late is the videographer scheduled?'])
+const CLOCK_FIELD_KEYS = new Set<string>()
 
 function clockFromNumbers(hour: number, minutes: string): string | null {
   if (!Number.isInteger(hour) || hour > 23 || hour < 0) return null

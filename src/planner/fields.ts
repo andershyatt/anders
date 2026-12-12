@@ -185,7 +185,6 @@ export const plannerSections: PlannerSection[] = [
         key: 'Crowd party rating',
         label: "Rate your crowd on a scale of 1–10 (1 doesn't like to party / 10 loves to party)",
         kind: 'text',
-        placeholder: 'A few words is plenty',
       },
       {
         key: 'Basic notes',
@@ -972,7 +971,7 @@ export function fieldAnswerVisible(
   if (parentDanceHidden(key, fields, genderNeutral)) return false
   if (key === PARENT_DANCES_NOTES_KEY && (fields[HAVING_PARENT_DANCES] ?? '').trim() !== PARENT_DANCE_OTHER) return false
   if (key === EXTRA_PARENT_DANCES && (fields[HAVING_PARENT_DANCES] ?? '').trim() !== PARENT_DANCE_YES) return false
-  if (key === VIDEOGRAPHER_LATE_FIELD) return false
+  if (key === VIDEOGRAPHER_LATE_FIELD) return (fields.Videographer ?? '').trim() !== ''
   if (key === PHOTOGRAPHER_LATE_FIELD) return (fields.Photographer ?? '').trim() !== ''
   const gate = YES_GATED[key]
   if (gate && !answerIsYes(fields, gate)) return false
@@ -1211,7 +1210,7 @@ export function sectionProgress(
   answers: Record<string, string>,
   knownVenue = false,
 ): ProgressCount {
-  if (section.id === 'notes' || section.id === 'basics' || section.id === 'helpful-info' || section.id === 'your-team') return { answered: 0, total: 0, percent: 0, omit: true }
+  if (section.id === 'notes' || section.id === 'basics' || section.id === 'your-team') return { answered: 0, total: 0, percent: 0, omit: true }
   if (section.id === 'photo-booth') return photoBoothProgress(answers, knownVenue)
   if (section.id === 'timeline') {
     const notes = (answers.Timeline ?? '').trim()

@@ -11,6 +11,7 @@ import {
   danceRows,
   lockDaysFor,
   moneyLabel,
+  normalizeBookingTasks,
   otherDetailRows,
   paysForTeam,
   photoBoothRows,
@@ -18,6 +19,7 @@ import {
   taskCounts,
   timelineNote,
 } from './gig'
+import type { SongMomentRow } from '../planner/songLine'
 import type { PipelineCouple } from './types'
 
 function Section({
@@ -35,7 +37,7 @@ function Section({
 }) {
   const [open, setOpen] = useState(defaultOpen)
   return (
-    <details className="pipeline-notebook" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className="pipeline-notebook" data-section={title} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         <span className="pipeline-notebook__title">{title}</span>
         {tag && <span className="pipeline-tag">{tag}</span>}
@@ -67,6 +69,7 @@ export default function GigNotebook({
   const wedding = couple.gigType === 'Wedding'
   const sources = leadSources.includes(couple.leadSource) || !couple.leadSource ? leadSources : [couple.leadSource, ...leadSources]
   const tasks = taskCounts(couple.bookingTasks)
+  const savedTasks = normalizeBookingTasks(couple.bookingTasks)
   const performers = paysForTeam(couple.team, couple.teamPay)
   const payValues = Object.values(performers).map((row) => row.pay)
   if (couple.services.photobooth) payValues.push(couple.attendant.pay)
@@ -441,12 +444,12 @@ export default function GigNotebook({
 
       {wedding && (
         <Section title="Ceremony songs" tag="from planner" defaultOpen={startOpen}>
-          <ReadRows rows={ceremonyRows(couple).map((line) => ({ label: '', value: line }))} empty="No ceremony songs yet." />
+          <SongMoments rows={ceremonyRows(couple)} empty="No ceremony songs yet." />
         </Section>
       )}
       {wedding && (
         <Section title="Special dances" tag="from planner" defaultOpen={startOpen}>
-          <ReadRows rows={danceRows(couple).map((line) => ({ label: '', value: line }))} empty="No special dances yet." />
+          <SongMoments rows={danceRows(couple)} empty="No special dances yet." />
         </Section>
       )}
       <Section title="Other details" tag="from planner" defaultOpen={startOpen}>
@@ -459,9 +462,9 @@ export default function GigNotebook({
               <label>
                 <input
                   type="checkbox"
-                  checked={couple.bookingTasks[task] === true}
+                  checked={savedTasks[task] === true}
                   onChange={(event) => {
-                    const bookingTasks = { ...couple.bookingTasks, [task]: event.target.checked }
+                    const bookingTasks = { ...savedTasks, [task]: event.target.checked }
                     patch({ bookingTasks }, { bookingTasks })
                   }}
                 />
@@ -506,6 +509,28 @@ function MoneyRow({
         <input type="checkbox" checked={paid} onChange={(event) => onPaid(event.target.checked)} /> Paid
       </label>
     </div>
+  )
+}
+
+function SongMoments({ rows, empty }: { rows: SongMomentRow[]; empty: string }) {
+  if (rows.length === 0) return <p className="pipeline-note">{empty}</p>
+  return (
+    <ul className="pipeline-songs">
+      {rows.map((row) => (
+        <li key={`${row.moment}-${row.song}`}>
+          <p className="pipeline-songs__moment">{row.moment}</p>
+          <p className="pipeline-songs__line">
+            {row.song && <span className="pipeline-songs__title">{row.song}</span>}
+            {(row.delivery || row.length) && (
+              <span className="pipeline-songs__tags">
+                {row.delivery && <span className="pipeline-songs__tag">{row.delivery}</span>}
+                {row.length && <span className="pipeline-songs__tag">{row.length}</span>}
+              </span>
+            )}
+          </p>
+        </li>
+      ))}
+    </ul>
   )
 }
 

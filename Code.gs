@@ -204,7 +204,6 @@ function cellOut_(v) {
 function isTimeField_(header) {
   var name = String(header || '').trim();
   if (/timeline/i.test(name)) return false;
-  if (name === 'How late is the videographer scheduled?') return true;
   return /time$/i.test(name);
 }
 
@@ -2460,13 +2459,19 @@ function timelineTimes_(timeline) {
   return found;
 }
 
+function lateNote_(value) {
+  var text = String(value || '').trim();
+  if (!text) return '';
+  return /^\d{1,2}:\d{2}/.test(text) ? 'until ' + text : text;
+}
+
 function infoNodes_(detail) {
   var nodes = [{ kind: 'title', text: detail.names + ' info sheet' }];
   var privateLines = String(detail.privateNotes || '').replace(/\r\n/g, '\n').split('\n').map(function (line) { return line.trim(); }).filter(Boolean);
   if (privateLines.length) addSection_(nodes, 'Private notes', privateLines.map(function (line) { return { kind: 'text', text: line }; }));
   var services = [detail.services.live ? 'Live music' : '', detail.services.dj ? 'DJ' : '', detail.services.photobooth ? 'Photo booth' : ''].filter(Boolean).join(', ');
-  var photo = [sf_(detail, 'Photographer'), sf_(detail, 'How late is the photographer scheduled?') ? 'until ' + sf_(detail, 'How late is the photographer scheduled?') : ''].filter(Boolean).join(' · ');
-  var video = [sf_(detail, 'Videographer'), sf_(detail, 'How late is the videographer scheduled?') ? 'until ' + sf_(detail, 'How late is the videographer scheduled?') : ''].filter(Boolean).join(' · ');
+  var photo = [sf_(detail, 'Photographer'), lateNote_(sf_(detail, 'How late is the photographer scheduled?'))].filter(Boolean).join(' · ');
+  var video = [sf_(detail, 'Videographer'), lateNote_(sf_(detail, 'How late is the videographer scheduled?'))].filter(Boolean).join(' · ');
   var basics = labelTable_([
     ['Couple', detail.names], ['Date', detail.date], ['Venue', detail.venue], ['Address', detail.venueAddress],
     ['Start', detail.startTime], ['Length', detail.length], ['Guests', detail.guestCount], ['Event', detail.eventType],

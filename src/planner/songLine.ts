@@ -28,11 +28,16 @@ export function performanceWords(
   return { delivery, length }
 }
 
-export function songMomentLine(moment: string, song: string, style: string, services: { live: boolean; dj: boolean }): string {
-  const title = songTitleArtist(song)
+export interface SongMomentRow {
+  moment: string
+  song: string
+  delivery: string
+  length: string
+}
+
+export function songMomentRow(moment: string, song: string, style: string, services: { live: boolean; dj: boolean }): SongMomentRow {
   const bits = performanceWords(style, services)
-  const parts = [moment, title, bits.delivery, bits.length].filter(Boolean)
-  return parts.join(' · ')
+  return { moment, song: songTitleArtist(song), delivery: bits.delivery, length: bits.length }
 }
 
 const CEREMONY_MOMENTS: Array<{ moment: string; neutral?: string; song: string; style: string }> = [
@@ -55,40 +60,40 @@ const CEREMONY_MOMENTS: Array<{ moment: string; neutral?: string; song: string; 
   { moment: 'Recessional', song: 'Recessional song', style: 'Recessional style' },
 ]
 
-export function ceremonyMomentLines(
+export function ceremonyMomentRows(
   fields: Record<string, string>,
   services: { live: boolean; dj: boolean },
   genderNeutral = false,
-): string[] {
+): SongMomentRow[] {
   return CEREMONY_MOMENTS.flatMap((item) => {
     const song = fields[item.song] ?? ''
     const style = fields[item.style] ?? ''
     if (!song.trim() && !style.trim()) return []
-    return [songMomentLine(genderNeutral && item.neutral ? item.neutral : item.moment, song, style, services)]
+    return [songMomentRow(genderNeutral && item.neutral ? item.neutral : item.moment, song, style, services)]
   })
 }
 
-export function specialDanceLines(
+export function specialDanceRows(
   fields: Record<string, string>,
   services: { live: boolean; dj: boolean },
-): string[] {
-  const lines: string[] = []
+): SongMomentRow[] {
+  const rows: SongMomentRow[] = []
   const push = (moment: string, songKey: string, styleKey: string) => {
     const song = fields[songKey] ?? ''
     const style = fields[styleKey] ?? ''
     if (!song.trim() && !style.trim()) return
-    lines.push(songMomentLine(moment, song, style, services))
+    rows.push(songMomentRow(moment, song, style, services))
   }
   push('First dance', "Couple's first dance song", 'First dance format (live/DJ, full/shortened)')
   push('Father-daughter dance', 'Father/daughter dance song', 'Father/daughter format')
   push('Mother-son dance', 'Mother/son dance song', 'Mother/son format')
   for (const dance of parseExtraParentDances(fields['Extra parent dances'] ?? '')) {
     if (!dance.song.trim() && !dance.format.trim()) continue
-    lines.push(songMomentLine(dance.title.trim() || 'Parent dance', dance.song, dance.format, services))
+    rows.push(songMomentRow(dance.title.trim() || 'Parent dance', dance.song, dance.format, services))
   }
   push('Last song of the night', 'Last song of the night with guests', 'Last song format')
   push('Private last dance', 'Private last dance', 'Private last dance format')
-  return lines
+  return rows
 }
 
 /** Songs to show when a reception subsection is collapsed. */

@@ -101,11 +101,18 @@ function timelineTimes(timeline: string): Map<string, string> {
   return found
 }
 
+/** A saved clock still reads "until 9:30 PM". A written answer is left as the couple typed it. */
+function lateNote(value: string): string {
+  const text = value.trim()
+  if (!text) return ''
+  return /^\d{1,2}:\d{2}/.test(text) ? `until ${text}` : text
+}
+
 function basicsRows(detail: PipelineDetail): Array<[string, string]> {
   const photoLate = field(detail, 'How late is the photographer scheduled?')
   const videoLate = field(detail, 'How late is the videographer scheduled?')
-  const photographer = [field(detail, 'Photographer'), photoLate ? `until ${photoLate}` : ''].filter(Boolean).join(' · ')
-  const videographer = [field(detail, 'Videographer'), videoLate ? `until ${videoLate}` : ''].filter(Boolean).join(' · ')
+  const photographer = [field(detail, 'Photographer'), lateNote(photoLate)].filter(Boolean).join(' · ')
+  const videographer = [field(detail, 'Videographer'), lateNote(videoLate)].filter(Boolean).join(' · ')
   const services = [
     detail.services.live ? 'Live music' : '',
     detail.services.dj ? 'DJ' : '',

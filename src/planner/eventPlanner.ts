@@ -11,13 +11,12 @@ export const EVENT_MUSIC_NOTES = 'Event music notes'
 export const EVENT_SONGS = 'Event songs'
 
 const EVENT_TIMELINE_BLURB =
-  'Share the order of the event. You can upload a PDF or write it below. A draft is fine and can be finalized closer to the date.'
+  'Share the order of events or any relevant timeline info. You can upload a PDF or write it below.'
 
 /** Party and corporate planners. Live music only, no wedding questions. */
 export function eventPlannerSections(photobooth: boolean): PlannerSection[] {
   const sections: PlannerSection[] = [
     { id: 'basics', title: 'Basics', blurb: '', fields: [] },
-    { id: 'helpful-info', title: 'Helpful info', blurb: '', fields: [] },
     {
       id: 'your-team',
       title: 'Your team',
