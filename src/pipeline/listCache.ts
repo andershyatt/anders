@@ -1,4 +1,5 @@
 import type { PipelineCouple } from './types'
+import { ensureCouple, paysForTeam } from './gig'
 
 const KEY = 'anders-pipeline-list'
 
@@ -10,7 +11,7 @@ export function readPipelineCache(): PipelineCouple[] | null {
     if (!Array.isArray(parsed)) return null
     return parsed.filter((item): item is PipelineCouple => {
       return Boolean(item && typeof item === 'object' && typeof (item as PipelineCouple).token === 'string')
-    })
+    }).map((item) => ensureCouple(item))
   } catch {
     return null
   }
@@ -33,13 +34,40 @@ export function clearPipelineCache() {
 }
 
 export function coupleLocallyEdited(local: PipelineCouple, baseline: PipelineCouple): boolean {
-  return (
-    local.team !== baseline.team ||
-    (local.privateNotes ?? '') !== (baseline.privateNotes ?? '') ||
-    local.bookingStatus !== baseline.bookingStatus ||
-    local.services.live !== baseline.services.live ||
-    local.services.dj !== baseline.services.dj ||
-    local.services.photobooth !== baseline.services.photobooth ||
-    (local.lockOverride ?? '') !== (baseline.lockOverride ?? '')
-  )
+  return notebookSignature(local) !== notebookSignature(baseline)
+}
+
+function notebookSignature(couple: PipelineCouple): string {
+  return JSON.stringify({
+    team: couple.team,
+    privateNotes: couple.privateNotes ?? '',
+    bookingStatus: couple.bookingStatus,
+    services: couple.services,
+    lockOverride: couple.lockOverride ?? '',
+    names: couple.names,
+    moreInfo: couple.moreInfo,
+    leadSource: couple.leadSource,
+    lockDays: couple.lockDays,
+    startTime: couple.startTime,
+    length: couple.length,
+    guestCount: couple.guestCount,
+    date: couple.date,
+    venue: couple.venue,
+    venueAddress: couple.venueAddress,
+    totalFee: couple.totalFee,
+    totalPaid: couple.totalPaid,
+    retainer: couple.retainer,
+    retainerPaid: couple.retainerPaid,
+    balance: couple.balance,
+    balancePaid: couple.balancePaid,
+    teamPay: paysForTeam(couple.team, couple.teamPay),
+    boothStart: couple.boothStart,
+    boothEnd: couple.boothEnd,
+    attendant: couple.attendant,
+    pskPaid: couple.pskPaid,
+    bookingTasks: couple.bookingTasks,
+    notes: couple.fields?.Notes ?? '',
+    songs: couple.fields?.['Songs to learn'] ?? '',
+    timeline: couple.fields?.Timeline ?? '',
+  })
 }

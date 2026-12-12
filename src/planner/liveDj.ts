@@ -256,6 +256,16 @@ export const LIVE_DJ_EXTRA: PlannerField[] = [
     kind: 'check',
   },
   {
+    key: 'Last song format',
+    label: 'Performance style',
+    kind: 'dance',
+  },
+  {
+    key: 'Private last dance format',
+    label: 'Performance style',
+    kind: 'dance',
+  },
+  {
     key: 'Having parent dances',
     label: 'Are you having any parent dances?',
     kind: 'yesno',
@@ -386,10 +396,6 @@ export function liveDjCeremony(find: FindField): PlannerSection {
     blurb:
       'Music for walking down (processional) and back up (recessional) the aisle, plus music before the ceremony to set the mood.',
     fields: [
-      take(find, 'Officiant microphone'),
-      take(find, 'Officiant microphone notes'),
-      take(find, 'Other ceremony speakers'),
-      take(find, 'Other ceremony speakers notes'),
       take(find, 'Pre-ceremony performance'),
       take(find, 'Pre-ceremony music type'),
       take(find, 'Pre-ceremony music', { label: 'Notes', song: undefined }),
@@ -418,6 +424,10 @@ export function liveDjCeremony(find: FindField): PlannerSection {
       take(find, 'Recessional style'),
       take(find, 'Recessional cue'),
       take(find, 'Recessional notes'),
+      take(find, 'Officiant microphone'),
+      take(find, 'Officiant microphone notes'),
+      take(find, 'Other ceremony speakers'),
+      take(find, 'Other ceremony speakers notes'),
     ],
   }
 }
@@ -511,10 +521,12 @@ export function liveDjReception(find: FindField): PlannerSection {
         note: 'This is your last dance song with your guests. End the night with a bang!',
         help: 'Please choose the last song you would like to hear on the dance floor with your guests. Upbeat dance songs help to end the night on a high note. Classic singalong songs always work well. A slow dance song can work too. Most importantly, it should be a song you love. This song will also signal the end of the evening.',
       }),
+      take(find, 'Last song format'),
       take(find, 'Last song of the night notes'),
       take(find, 'Private last dance section'),
       take(find, 'Private last dance wanted'),
       take(find, 'Private last dance', { suggestions: 'sheet-first-dance' }),
+      take(find, 'Private last dance format'),
       take(find, 'Private last dance notes'),
       take(find, 'Do not play songs'),
       take(find, 'Do-not-play list', {
@@ -542,6 +554,8 @@ const DANCE_LENGTH_KEYS = new Set([
   'First dance format (live/DJ, full/shortened)',
   'Father/daughter format',
   'Mother/son format',
+  'Last song format',
+  'Private last dance format',
 ])
 
 function asLengthQuestion(field: PlannerField): PlannerField {

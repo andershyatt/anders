@@ -9,6 +9,7 @@ interface PhotoBoothPanelProps {
   knownVenue: boolean
   fields: Record<string, string>
   locked: boolean
+  neutral?: boolean
   onChange: (key: string, value: string) => void
 }
 
@@ -97,7 +98,7 @@ function Field({
   )
 }
 
-export default function PhotoBoothPanel({ knownVenue, fields, locked, onChange }: PhotoBoothPanelProps) {
+export default function PhotoBoothPanel({ knownVenue, fields, locked, neutral = false, onChange }: PhotoBoothPanelProps) {
   return (
     <div className="planner-booth">
       <p className="planner-note">
@@ -120,10 +121,19 @@ export default function PhotoBoothPanel({ knownVenue, fields, locked, onChange }
             </div>
           )
         }
+        const field = neutral
+          ? {
+              ...item,
+              label: item.label.replace(
+                'Popular choices (for weddings) include first names, initials, and the wedding date',
+                'Popular choices include names, initials, and the event date',
+              ),
+            }
+          : item
         return (
           <Field
             key={item.key}
-            field={item}
+            field={field}
             value={fields[item.key] ?? ''}
             locked={locked}
             onChange={(value) => onChange(item.key, value)}

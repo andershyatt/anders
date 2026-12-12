@@ -1,5 +1,6 @@
 import { coerceFields } from '../planner/format'
 import {
+  COUPLE_PHOTO_FIELD,
   TIMELINE_PREFILL,
   answeredProgress,
   applyDjCeremonyStyleLabels,
@@ -12,6 +13,7 @@ import {
   type BookedServices,
 } from '../planner/fields'
 import { applyPreCeremonyMusicTypeLabel } from '../planner/liveDj'
+import { isWeddingGig } from '../planner/gigType'
 import type { PipelineCouple } from './types'
 
 /** Same percentage the couple sees on their planner. */
@@ -43,10 +45,15 @@ export function coupleProgress(couple: PipelineCouple): number | null {
   fields.Timeline = timeline.trim() === '' ? TIMELINE_PREFILL : stripOldTimelineHeader(timeline)
   const choices = cocktailMusicChoices(services)
   if (choices.length === 1) fields['Cocktail hour music type'] = choices[0]
+  const gigType = couple.gigType ?? 'Wedding'
+  if (isWeddingGig(gigType) && (couple.photo || (couple.fields[COUPLE_PHOTO_FIELD] ?? '').trim())) {
+    fields[COUPLE_PHOTO_FIELD] = couple.fields[COUPLE_PHOTO_FIELD] || couple.photo || 'yes'
+  }
   fields = applyLegacyPlannerAnswers(
     applyPreCeremonyMusicTypeLabel(applyDjCeremonyStyleLabels(fields, services), services),
   )
-  return answeredProgress(applyRemovedSections(visibleSections(services, fields), fields), fields, services.knownVenue)
+  const sections = applyRemovedSections(visibleSections(services, fields, couple.genderNeutral, gigType), fields)
+  return answeredProgress(sections, fields, services.knownVenue, isWeddingGig(gigType))
 }
 
 /** Collapsed-card bubble. 0 red, 1–50 yellow, 51–99 orange, 100 green. */

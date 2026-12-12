@@ -7,6 +7,9 @@
 var PAGE_URL = 'https://andershyatt.github.io/anders/planner/';
 
 var SPREADSHEET_ID = '1qi3JkuJ2FS-5RH-JXcK7L-8nt-M_0QsWleOo4zYUaXs';
+var LEAD_SOURCES_ID = '1lbyktWt-15ixT9ukohe__1brg6U0o4rATtH7lJF95o4';
+var LEAD_SOURCES_TAB = 'Lead sources';
+var GIG_HEADERS = ['Gig type', 'More info', 'Lead source', 'Planner lock days', 'Total fee', 'Total fee paid', 'Retainer', 'Retainer paid', 'Balance', 'Balance paid', 'Team pay', 'Photo booth start', 'Photo booth end', 'Photo booth attendant', 'PSK referral paid', 'Booking tasks'];
 var NOTIFY_EMAIL = 'anders@andershyattmusic.com';
 var CHANGE_LOG_SHEET = 'ChangeLog';
 var CHANGE_HEADERS = ['When', 'Token', 'Couple', 'By', 'Field', 'Before', 'After'];
@@ -62,7 +65,12 @@ var PLANNER_FIELDS = [
   'Introduction no music',
   'Section renames',
   'Last song of the night notes',
-  'Private last dance notes'
+  'Private last dance notes',
+  'Last song format',
+  'Private last dance format',
+  'Learn live requests',
+  'Event music notes',
+  'Event songs'
 ];
 var PHOTO_FIELD = 'Couple photo';
 var FLOORPLAN_FIELD = 'Floor plan PDF';
@@ -105,7 +113,7 @@ function ensureHeaders_(sh, headers) {
 }
 
 function couplesSheet_() {
-  return ensureHeaders_(sheet_(COUPLES_SHEET, COUPLES_HEADERS), COUPLES_HEADERS);
+  return ensureHeaders_(ensureHeaders_(sheet_(COUPLES_SHEET, COUPLES_HEADERS), COUPLES_HEADERS), GIG_HEADERS);
 }
 
 /** "Not yet booked" is the old sheet value. Readers and writers use "Not booked". */
@@ -114,6 +122,60 @@ function bookingStage_(value) {
   if (text === 'Not yet booked' || text === 'Not booked') return 'Not booked';
   if (text === 'Booked' || text === 'Completed') return text;
   return '';
+}
+
+function gigTypeOf_(value) {
+  var text = norm_(value);
+  if (text === 'party') return 'Party';
+  if (text === 'corporate' || text === 'corporate event') return 'Corporate';
+  return 'Wedding';
+}
+
+function lockDaysOf_(value, gigType) {
+  var text = String(value == null ? '' : value).trim();
+  var fallback = gigType === 'Wedding' ? 7 : 3;
+  if (!text) return fallback;
+  var n = parseInt(text, 10);
+  if (!isFinite(n) || n < 0) return fallback;
+  return Math.min(n, 365);
+}
+
+function yesFlag_(value) {
+  var text = norm_(value);
+  return value === true || text === 'yes' || text === 'true' || text === 'y';
+}
+
+function jsonObject_(value) {
+  if (value && typeof value === 'object') return value;
+  var text = String(value == null ? '' : value).trim();
+  if (!text) return {};
+  try {
+    var parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+function leadSources_() {
+  try {
+    var book = SpreadsheetApp.openById(LEAD_SOURCES_ID);
+    var sh = book.getSheetByName(LEAD_SOURCES_TAB);
+    if (!sh || sh.getLastRow() < 2) return [];
+    var values = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+    var seen = {};
+    var list = [];
+    values.forEach(function (row) {
+      var text = String(row[0] == null ? '' : row[0]).trim();
+      if (!text || seen[text]) return;
+      seen[text] = true;
+      list.push(text);
+    });
+    return list;
+  } catch (err) {
+    console.error('lead sources failed: ' + err);
+    return [];
+  }
 }
 
 /** Blank = booked (true); only an explicit No/n/false = false. */
@@ -142,7 +204,7 @@ function cellOut_(v) {
 function isTimeField_(header) {
   var name = String(header || '').trim();
   if (/timeline/i.test(name)) return false;
-  if (name === 'How late is the photographer scheduled?' || name === 'How late is the videographer scheduled?') return true;
+  if (name === 'How late is the videographer scheduled?') return true;
   return /time$/i.test(name);
 }
 
@@ -254,7 +316,9 @@ function findCouple_(token) {
     genderNeutral: norm_(get('Gender neutral')) === 'yes',
     bookingStatus: bookingStage_(get('Booking status')),
     knownVenue: !(norm_(get('Known venue')) === 'no' || norm_(get('Known venue')) === 'n' || norm_(get('Known venue')) === 'false'),
-    lockOverride: norm_(get('Lock override')) === 'unlocked' ? 'Unlocked' : ''
+    lockOverride: norm_(get('Lock override')) === 'unlocked' ? 'Unlocked' : '',
+    gigType: gigTypeOf_(get('Gig type') || txt('Event Type')),
+    lockDays: lockDaysOf_(get('Planner lock days'), gigTypeOf_(get('Gig type') || txt('Event Type')))
   };
 }
 
@@ -310,6 +374,8 @@ function loadResponse_(token) {
       bookingStatus: bookingStage_(couple.bookingStatus),
       knownVenue: couple.knownVenue === true,
       lockOverride: couple.lockOverride === 'Unlocked' ? 'Unlocked' : '',
+      gigType: couple.gigType || 'Wedding',
+      lockDays: couple.lockDays || (couple.gigType === 'Wedding' ? 7 : 3),
       lastUpdated: lastUpdated
     });
   } catch (err) {
@@ -345,7 +411,7 @@ function doPost(e) {
     if (body.action === 'uploadTimeline') return uploadPdf_(couple, body, lock, TIMELINE_FIELD, TIMELINE_FOLDER_NAME, 'timelineFolderId');
     if (body.action !== 'uploadPhoto' && body.action !== 'uploadFloorPlan' && body.action !== 'uploadTimeline' && body.action !== 'load' && body.action !== 'importPlaylist') {
       var lockDate = couple.date instanceof Date ? Utilities.formatDate(couple.date, 'America/New_York', 'yyyy-MM-dd') : String(couple.date || '').trim();
-      var lockedOn = lockoutIso_(lockDate);
+      var lockedOn = lockoutIso_(lockDate, couple.lockDays);
       var today = Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd');
       if (couple.lockOverride !== 'Unlocked' && lockedOn && today >= lockedOn && !adminOk_(body.adminKey)) return json_({ ok: false, error: 'locked' });
     }
@@ -368,6 +434,13 @@ function doPost(e) {
     headers.forEach(function (h, i) {
       if (h === 'Token' || h === 'Last Updated') return;
       if (LOCKED_FIELDS.hasOwnProperty(h)) {
+        if (h === 'Who did you book?' && couple.gigType !== 'Wedding' && Object.prototype.hasOwnProperty.call(incoming, h)) {
+          var teamIn = String(incoming[h] == null ? '' : incoming[h]).slice(0, 5000);
+          if (/^[=+\-@]/.test(teamIn)) teamIn = "'" + teamIn;
+          row[i] = teamIn;
+          writeCoupleTeam_(couple, teamIn);
+          return;
+        }
         // Locked basics: ignore the couple's value, mirror the Couples tab instead
         var b = couple.basics[LOCKED_FIELDS[h]];
         if (b) row[i] = /^[=+\-@]/.test(b) ? "'" + b : b;
@@ -1662,10 +1735,13 @@ function importPlaylist_(body) {
   }
 }
 
-function lockoutIso_(eventDate) {
+function lockoutIso_(eventDate, days) {
   var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(eventDate || '').trim());
   if (!match) return '';
-  var utc = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) - 7));
+  var span = parseInt(days, 10);
+  if (!isFinite(span) || span < 0) span = 7;
+  span = Math.min(span, 365);
+  var utc = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) - span));
   return Utilities.formatDate(utc, 'UTC', 'yyyy-MM-dd');
 }
 
@@ -1758,6 +1834,25 @@ function coupleSummary_(get, txt, date) {
     genderNeutral: norm_(get('Gender neutral')) === 'yes',
     knownVenue: !(norm_(get('Known venue')) === 'no' || norm_(get('Known venue')) === 'n' || norm_(get('Known venue')) === 'false'),
     lockOverride: norm_(get('Lock override')) === 'unlocked' ? 'Unlocked' : '',
+    gigType: gigTypeOf_(get('Gig type') || txt('Event Type')),
+    moreInfo: txt('More info'),
+    leadSource: txt('Lead source'),
+    lockDays: String(get('Planner lock days') == null ? '' : get('Planner lock days')).trim(),
+    totalFee: txt('Total fee'),
+    totalPaid: yesFlag_(get('Total fee paid')),
+    retainer: txt('Retainer'),
+    retainerPaid: yesFlag_(get('Retainer paid')),
+    balance: txt('Balance'),
+    balancePaid: yesFlag_(get('Balance paid')),
+    teamPay: jsonObject_(get('Team pay')),
+    boothStart: txt('Photo booth start'),
+    boothEnd: txt('Photo booth end'),
+    attendant: (function () {
+      var attendant = jsonObject_(get('Photo booth attendant'));
+      return { name: String(attendant.name || ''), pay: String(attendant.pay || ''), paid: yesFlag_(attendant.paid) };
+    })(),
+    pskPaid: yesFlag_(get('PSK referral paid')),
+    bookingTasks: jsonObject_(get('Booking tasks')),
     photo: '',
     lastUpdated: updatedStamp_(get('Last Updated')),
     updatedBy: who === 'Anders' || who === 'couple' ? who : ''
@@ -1804,7 +1899,8 @@ function adminAddCouple_(obj) {
     return /^[=+\-@]/.test(v) ? "'" + v : v;
   };
   var names = clean(obj.names, 200);
-  if (!names) return json_({ ok: false, error: 'Couple names are required.' });
+  var gig = gigTypeOf_(obj.gigType || obj.eventType);
+  if (!names) return json_({ ok: false, error: gig === 'Wedding' ? 'Couple names are required.' : 'Client name is required.' });
   var dateStr = String(obj.date || '').trim();
   var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
   if (!m) return json_({ ok: false, error: 'Event date is required (YYYY-MM-DD).' });
@@ -1821,13 +1917,18 @@ function adminAddCouple_(obj) {
     var vals = {
       'Token': token, 'Couple Names': names, 'Event Date': dateStr, 'Venue': clean(obj.venue, 300), 'Planner Link': link,
       'Created': new Date(), 'Last Updated': '', 'Status': 'active',
-      'Live music': yn(obj.live), 'DJ': yn(obj.dj), 'Photo booth': yn(obj.photobooth),
-      'Event Type': clean(obj.eventType, 100) || 'Wedding', 'Venue Address': clean(obj.venueAddress, 500),
+      'Live music': yn(gig === 'Wedding' ? obj.live : true), 'DJ': yn(gig === 'Wedding' ? obj.dj : false), 'Photo booth': yn(obj.photobooth),
+      'Event Type': gig === 'Corporate' ? 'Corporate Event' : gig === 'Party' ? 'Party' : (clean(obj.eventType, 100) || 'Wedding'),
+      'Venue Address': clean(obj.venueAddress, 500),
       'Start Time': plannerTime_(clean(obj.startTime, 100)), 'Length of Service': clean(obj.length, 100),
       'Guest Count': clean(obj.guestCount, 50), 'Who did you book?': team, 'Team': team,
-      'Known venue': yn(obj.knownVenue), 'Gender neutral': yn(obj.genderNeutral),
+      'Known venue': yn(obj.knownVenue), 'Gender neutral': yn(gig === 'Wedding' && obj.genderNeutral),
       'Booking status': bookingStage_(obj.bookingStatus) || 'Not booked',
-      'Short link': slug
+      'Short link': slug,
+      'Gig type': gig,
+      'More info': gig === 'Wedding' ? '' : clean(obj.moreInfo, 300),
+      'Lead source': clean(obj.leadSource, 200),
+      'Planner lock days': String(gig === 'Wedding' ? 7 : 3)
     };
     var headers = headerRow_(sh);
     var rowNum = sh.getLastRow() + 1;
@@ -1916,6 +2017,32 @@ function adminSetStatus_(body) {
       sh.getRange(couple.row, noteCol + 1).setValue(note);
     }
   }
+  function putGig_(header, value) {
+    var col = headers.indexOf(header);
+    if (col >= 0) sh.getRange(couple.row, col + 1).setValue(value);
+  }
+  if (body.names != null) putGig_('Couple Names', clean(body.names, 200));
+  if (body.moreInfo != null) putGig_('More info', clean(body.moreInfo, 300));
+  if (body.leadSource != null) putGig_('Lead source', clean(body.leadSource, 200));
+  if (body.startTime != null) putGig_('Start Time', plannerTime_(clean(body.startTime, 100)));
+  if (body.length != null) putGig_('Length of Service', clean(body.length, 100));
+  if (body.lockDays != null) putGig_('Planner lock days', String(lockDaysOf_(body.lockDays, couple.gigType)));
+  if (body.totalFee != null) putGig_('Total fee', clean(body.totalFee, 40));
+  if (body.totalPaid != null) putGig_('Total fee paid', body.totalPaid ? 'Yes' : 'No');
+  if (body.retainer != null) putGig_('Retainer', clean(body.retainer, 40));
+  if (body.retainerPaid != null) putGig_('Retainer paid', body.retainerPaid ? 'Yes' : 'No');
+  if (body.balance != null) putGig_('Balance', clean(body.balance, 40));
+  if (body.balancePaid != null) putGig_('Balance paid', body.balancePaid ? 'Yes' : 'No');
+  if (body.teamPay != null) putGig_('Team pay', JSON.stringify(body.teamPay));
+  if (body.attendant != null) putGig_('Photo booth attendant', JSON.stringify(body.attendant));
+  if (body.bookingTasks != null) putGig_('Booking tasks', JSON.stringify(body.bookingTasks));
+  if (body.pskPaid != null) putGig_('PSK referral paid', body.pskPaid ? 'Yes' : 'No');
+  if (body.boothStart != null) putGig_('Photo booth start', clean(body.boothStart, 80));
+  if (body.boothEnd != null) putGig_('Photo booth end', clean(body.boothEnd, 80));
+  if (body.plannerFields && typeof body.plannerFields === 'object') {
+    writePlannerFields_(couple.token, body.plannerFields);
+    if (body.plannerFields['Who did you book?'] != null) writeCoupleTeam_(couple, String(body.plannerFields['Who did you book?']).slice(0, 5000));
+  }
   var touchedOther = (body.bookingStatus != null && body.bookingStatus !== '')
     || body.team != null
     || body.services
@@ -1923,7 +2050,18 @@ function adminSetStatus_(body) {
     || body.venue != null
     || body.venueAddress != null
     || body.guestCount != null
-    || body.lockOverride != null;
+    || body.lockOverride != null
+    || body.names != null
+    || body.moreInfo != null
+    || body.leadSource != null
+    || body.startTime != null
+    || body.length != null
+    || body.lockDays != null
+    || body.totalFee != null
+    || body.retainer != null
+    || body.balance != null
+    || body.teamPay != null
+    || body.plannerFields != null;
   if (touchedOther) {
     var updated = headers.indexOf('Last Updated');
     var by = headers.indexOf('Updated by');
@@ -1944,6 +2082,37 @@ function adminSetStatus_(body) {
 
 
 
+
+function writeCoupleTeam_(couple, team) {
+  var headers = headerRow_(couple.sheet);
+  ['Team', 'Who did you book?'].forEach(function (name) {
+    var col = headers.indexOf(name);
+    if (col >= 0) couple.sheet.getRange(couple.row, col + 1).setValue(team);
+  });
+}
+
+function writePlannerFields_(token, incoming) {
+  var allowed = { 'Notes': true, 'Songs to learn': true, 'Timeline': true, 'Who did you book?': true };
+  var psh = ensureHeaders_(sheet_(PLANNER_SHEET, PLANNER_HEADERS), PLANNER_HEADERS);
+  var headers = headerRow_(psh);
+  var hit = findByToken_(psh, token);
+  var row = hit ? hit.values.slice() : headers.map(function () { return ''; });
+  while (row.length < headers.length) row.push('');
+  var wrote = false;
+  Object.keys(allowed).forEach(function (key) {
+    if (!Object.prototype.hasOwnProperty.call(incoming, key)) return;
+    var col = headers.indexOf(key);
+    if (col < 0) return;
+    var value = String(incoming[key] == null ? '' : incoming[key]).slice(0, 50000);
+    if (/^[=+\-@]/.test(value)) value = "'" + value;
+    row[col] = value;
+    wrote = true;
+  });
+  if (!wrote) return;
+  row[0] = token;
+  var target = hit ? hit.row : psh.getLastRow() + 1;
+  psh.getRange(target, 1, 1, headers.length).setValues([row]);
+}
 
 function adminDeleteCouple_(body) {
   var lock = LockService.getScriptLock();
@@ -2055,7 +2224,7 @@ function adminList_() {
       couples.push(summary);
     });
   }
-  return json_({ ok: true, couples: couples });
+  return json_({ ok: true, couples: couples, leadSources: leadSources_() });
 }
 /**
  * Google Docs for the pipeline. On the next deploy, approve:

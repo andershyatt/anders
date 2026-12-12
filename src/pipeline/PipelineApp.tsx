@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { shortPlannerUrl } from '../planner/config'
 import { plannerLocked } from '../planner/format'
 import '../planner/planner.css'
-import VenueField from '../planner/VenueField'
 import { loadGooglePlace, searchVenues, type VenueMatch } from '../planner/venueSearch'
 import {
   adminAddCouple,
@@ -19,14 +18,21 @@ import {
   storedAdminKey,
   type NewCoupleInput,
 } from './api'
-import { completionTone, coupleProgress } from './progress'
+import { coupleProgress } from './progress'
 import { clearPipelineCache, coupleLocallyEdited, readPipelineCache, writePipelineCache } from './listCache'
 import { couplePlaylistName, playlistChoices } from './songs'
 import type { PendingPlaylist, SpotifyPlaylistResult } from './spotify'
 import { stageOf, type BookingStage, type PipelineCouple, type PipelineDetail } from './types'
 import { useStandalone } from '../standalone'
+import GigNotebook from './GigNotebook'
+import { cardHeading } from './gig'
+import { gigTypeLabel, type GigType } from '../planner/gigType'
+import { FIXTURE_COUPLES, FIXTURE_SOURCES, fixtureMode } from './fixtures'
+import type { NotebookPatch } from './api'
 
 const STAGES: BookingStage[] = ['Booked', 'Not booked', 'Completed']
+const ADD_STAGES: Array<'Booked' | 'Not booked'> = ['Booked', 'Not booked']
+const GIG_FILTERS: Array<'All' | GigType> = ['All', 'Wedding', 'Party', 'Corporate']
 const STAGE_FILTER_KEY = 'anders-pipeline-booking-stages'
 
 function asStage(value: unknown): BookingStage | null {
@@ -157,6 +163,9 @@ const EMPTY_COUPLE: NewCoupleInput = {
   venue: '',
   venueAddress: '',
   eventType: 'Wedding',
+  gigType: 'Wedding',
+  moreInfo: '',
+  leadSource: '',
   startTime: '',
   length: '',
   guestCount: '',
@@ -188,13 +197,17 @@ export default function PipelineApp() {
       setRefreshing(false)
     }
   }
-  const [key, setKey] = useState(storedAdminKey)
+  const fixture = useMemo(() => fixtureMode(), [])
+  const [key, setKey] = useState(fixture ? 'fixture' : storedAdminKey)
   const [draftKey, setDraftKey] = useState('')
-  const cachedCouples = useMemo(() => readPipelineCache(), [])
+  const cachedCouples = useMemo(() => (fixture ? FIXTURE_COUPLES : readPipelineCache()), [fixture])
   const serverList = useRef<PipelineCouple[]>(cachedCouples ?? [])
   const [couples, setCouples] = useState<PipelineCouple[]>(cachedCouples ?? [])
+  const [leadSources, setLeadSources] = useState<string[]>(fixture ? FIXTURE_SOURCES : [])
   const [activeStage, setActiveStage] = useState<BookingStage>(readStoredStage)
+  const [gigFilter, setGigFilter] = useState<'All' | GigType>('All')
   const [status, setStatus] = useState<'gate' | 'loading' | 'ready' | 'error'>(() => {
+    if (fixture) return 'ready'
     if (!storedAdminKey()) return 'gate'
     return cachedCouples ? 'ready' : 'loading'
   })
@@ -208,8 +221,13 @@ export default function PipelineApp() {
     const oauthError = new URLSearchParams(window.location.search).get('error')
     return oauthError ? spotifyOauthMessage(oauthError) : ''
   })
-  const [adding, setAdding] = useState(false)
-  const [form, setForm] = useState<NewCoupleInput>(EMPTY_COUPLE)
+  const [adding, setAdding] = useState(Boolean(fixture?.add))
+  const [gigStep, setGigStep] = useState<'type' | 'details'>(fixture?.add && fixture.add !== 'type' ? 'details' : 'type')
+  const [form, setForm] = useState<NewCoupleInput>(() => {
+    if (fixture?.add === 'party') return { ...EMPTY_COUPLE, gigType: 'Party', eventType: 'Party', live: true, names: 'Avery Chen', moreInfo: '40th birthday' }
+    if (fixture?.add === 'wedding') return { ...EMPTY_COUPLE, names: 'Jordan & Sam' }
+    return EMPTY_COUPLE
+  })
   const [venueQuery, setVenueQuery] = useState('')
   const [venues, setVenues] = useState<VenueMatch[]>([])
   const [createToast, setCreateToast] = useState<CreateToast | null>(null)
@@ -217,17 +235,33 @@ export default function PipelineApp() {
   const addFormRef = useRef<HTMLFormElement>(null)
   const [spotifyReady, setSpotifyReady] = useState(spotifySessionReady)
   const [createdPlaylist, setCreatedPlaylist] = useState<SpotifyPlaylistResult | null>(null)
-  const [expandedCards, setExpandedCards] = useState<Set<string>>(() => new Set())
+  const [expandedCards, setExpandedCards] = useState<Set<string>>(() => {
+    if (fixture?.card === 'wedding' || fixture?.card === 'wedding-open') return new Set(['wedding-preview'])
+    if (fixture?.card === 'party') return new Set(['party-preview'])
+    return new Set()
+  })
 
   const visible = useMemo(
-    () => sortCouples(couples).filter((couple) => matchesStages(couple, activeStage)),
-    [couples, activeStage],
+    () =>
+      sortCouples(couples).filter(
+        (couple) => matchesStages(couple, activeStage) && (gigFilter === 'All' || couple.gigType === gigFilter),
+      ),
+    [couples, activeStage, gigFilter],
   )
   const stageCounts = useMemo(() => {
     const counts: Record<BookingStage, number> = { Booked: 0, 'Not booked': 0, Completed: 0 }
     for (const couple of couples) counts[stageOf(couple.bookingStatus)] += 1
     return counts
   }, [couples])
+  const gigCounts = useMemo(() => {
+    const inStage = couples.filter((couple) => matchesStages(couple, activeStage))
+    return {
+      All: inStage.length,
+      Wedding: inStage.filter((couple) => couple.gigType === 'Wedding').length,
+      Party: inStage.filter((couple) => couple.gigType === 'Party').length,
+      Corporate: inStage.filter((couple) => couple.gigType === 'Corporate').length,
+    }
+  }, [couples, activeStage])
 
   function applyFresh(list: PipelineCouple[]) {
     setCouples((current) =>
@@ -235,14 +269,7 @@ export default function PipelineApp() {
         const local = current.find((couple) => couple.token === item.token)
         const baseline = serverList.current.find((couple) => couple.token === item.token)
         if (!local || !baseline || !coupleLocallyEdited(local, baseline)) return item
-        return {
-          ...item,
-          team: local.team,
-          privateNotes: local.privateNotes,
-          bookingStatus: local.bookingStatus,
-          services: local.services,
-          lockOverride: local.lockOverride,
-        }
+        return { ...item, ...local, photo: item.photo || local.photo, fields: { ...item.fields, ...local.fields } }
       }),
     )
     serverList.current = list
@@ -253,10 +280,11 @@ export default function PipelineApp() {
     if (couples.length === 0) setStatus('loading')
     setError('')
     try {
-      const list = await adminList(nextKey)
+      const result = await adminList(nextKey)
       saveAdminKey(nextKey)
       setKey(nextKey)
-      applyFresh(list)
+      applyFresh(result.couples)
+      setLeadSources(result.leadSources)
       setStatus('ready')
     } catch (reason) {
       if (reason instanceof Error && (reason.message === 'unauthorized' || reason.message === 'forbidden')) {
@@ -311,13 +339,15 @@ export default function PipelineApp() {
   }, [])
 
   useEffect(() => {
+    if (fixture) return
     const saved = storedAdminKey()
     if (!saved) return
     let cancelled = false
     void adminList(saved)
-      .then((list) => {
+      .then((result) => {
         if (cancelled) return
-        applyFresh(list)
+        applyFresh(result.couples)
+        setLeadSources(result.leadSources)
         setStatus('ready')
       })
       .catch((reason: unknown) => {
@@ -336,7 +366,7 @@ export default function PipelineApp() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [fixture])
 
   useEffect(() => {
     if (!adding) return
@@ -485,9 +515,29 @@ export default function PipelineApp() {
                 {stage} ({stageCounts[stage]})
               </button>
             ))}
-            <button type="button" className="gold" onClick={() => setAdding((current) => !current)}>
-              {adding ? 'Close form' : 'Add couple'}
+            <button
+              type="button"
+              className="gold"
+              onClick={() => {
+                setAdding((current) => !current)
+                setGigStep('type')
+              }}
+            >
+              {adding ? 'Close form' : 'Add gig'}
             </button>
+          </div>
+          <div className="pipeline-filters pipeline-gig-filters" role="group" aria-label="Gig type">
+            {GIG_FILTERS.map((gig) => (
+              <button
+                key={gig}
+                type="button"
+                className={gigFilter === gig ? 'is-on booked' : ''}
+                aria-pressed={gigFilter === gig}
+                onClick={() => setGigFilter(gig)}
+              >
+                {gig === 'Corporate' ? 'Corporate' : gig} ({gigCounts[gig]})
+              </button>
+            ))}
           </div>
         </div>
       )}
@@ -513,7 +563,7 @@ export default function PipelineApp() {
             </p>
           </form>
         )}
-        {status === 'loading' && <p>Loading weddings…</p>}
+        {status === 'loading' && <p>Loading gigs…</p>}
         {status === 'error' && (
           <p className="pipeline-error">
             {error}{' '}
@@ -544,7 +594,18 @@ export default function PipelineApp() {
                 className="pipeline-panel"
                 onSubmit={(event) => {
                   event.preventDefault()
-                  const draft = form
+                  if (gigStep !== 'details') return
+                  const draft = {
+                    ...form,
+                    eventType: form.gigType === 'Corporate' ? 'Corporate Event' : form.gigType === 'Party' ? 'Party' : 'Wedding',
+                    dj: form.gigType === 'Wedding' ? form.dj : false,
+                    live: form.gigType === 'Wedding' ? form.live : true,
+                  }
+                  if (fixture) {
+                    setAdding(false)
+                    setCreateToast({ kind: 'done', message: `Planner created for ${draft.names}.` })
+                    return
+                  }
                   setAdding(false)
                   setError('')
                   window.clearTimeout(createTimer.current)
@@ -569,19 +630,50 @@ export default function PipelineApp() {
                     })
                 }}
               >
-                <h2>Add couple</h2>
-                <label htmlFor="names">Couple names</label>
+                {gigStep === 'type' ? (
+                  <div className="pipeline-type-picker">
+                    <h2>Add gig</h2>
+                    <p>What kind of gig is this?</p>
+                    {(['Wedding', 'Party', 'Corporate'] as const).map((gig) => (
+                      <button
+                        key={gig}
+                        type="button"
+                        onClick={() => {
+                          setGigStep('details')
+                          setForm({
+                            ...EMPTY_COUPLE,
+                            gigType: gig,
+                            eventType: gig === 'Corporate' ? 'Corporate Event' : gig,
+                            live: gig !== 'Wedding',
+                            leadSource: form.leadSource,
+                          })
+                        }}
+                      >
+                        {gigTypeLabel(gig)}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <>
+                <button type="button" className="pipeline-back-link" onClick={() => setGigStep('type')}>
+                  ‹ Change gig type
+                </button>
+                <h2>Add gig · {gigTypeLabel(form.gigType)}</h2>
+                <label htmlFor="names">{form.gigType === 'Wedding' ? 'Couple names' : 'Client name'}</label>
                 <input id="names" value={form.names} onChange={(event) => setForm({ ...form, names: event.target.value })} required />
-                <div className="pipeline-row">
-                  <div>
-                    <label htmlFor="event-type">Event type</label>
-                    <input id="event-type" value={form.eventType} onChange={(event) => setForm({ ...form, eventType: event.target.value })} />
-                  </div>
-                  <div>
-                    <label htmlFor="event-date">Event date</label>
-                    <input id="event-date" type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} required />
-                  </div>
-                </div>
+                {form.gigType !== 'Wedding' && (
+                  <>
+                    <label htmlFor="more-info">More info</label>
+                    <input
+                      id="more-info"
+                      value={form.moreInfo}
+                      placeholder="Company, or the reason for the party"
+                      onChange={(event) => setForm({ ...form, moreInfo: event.target.value })}
+                    />
+                  </>
+                )}
+                <label htmlFor="event-date">Event date</label>
+                <input id="event-date" type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} required />
                 <div className="pipeline-suggest">
                   <label htmlFor="venue">Venue</label>
                   <input
@@ -631,23 +723,38 @@ export default function PipelineApp() {
                 <input id="guests" value={form.guestCount} onChange={(event) => setForm({ ...form, guestCount: event.target.value })} />
                 <label htmlFor="team">Your team</label>
                 <textarea id="team" rows={5} value={form.team} onChange={(event) => setForm({ ...form, team: event.target.value })} />
+                <label htmlFor="lead-source">Lead source</label>
+                {leadSources.length > 0 ? (
+                  <select id="lead-source" value={form.leadSource} onChange={(event) => setForm({ ...form, leadSource: event.target.value })}>
+                    <option value="">Select a lead source</option>
+                    {leadSources.map((source) => (
+                      <option key={source}>{source}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input id="lead-source" value={form.leadSource} placeholder="Lead source" onChange={(event) => setForm({ ...form, leadSource: event.target.value })} />
+                )}
                 <label htmlFor="status">Booking status</label>
                 <select
                   id="status"
-                  value={form.bookingStatus}
-                  onChange={(event) => setForm({ ...form, bookingStatus: event.target.value as BookingStage })}
+                  value={form.bookingStatus === 'Completed' ? 'Booked' : form.bookingStatus}
+                  onChange={(event) => setForm({ ...form, bookingStatus: event.target.value as 'Booked' | 'Not booked' })}
                 >
-                  {STAGES.map((stage) => (
+                  {ADD_STAGES.map((stage) => (
                     <option key={stage}>{stage}</option>
                   ))}
                 </select>
                 <div className="pipeline-checks">
-                  <label>
-                    <input type="checkbox" checked={form.live} onChange={(event) => setForm({ ...form, live: event.target.checked })} /> Live music
-                  </label>
-                  <label>
-                    <input type="checkbox" checked={form.dj} onChange={(event) => setForm({ ...form, dj: event.target.checked })} /> DJ
-                  </label>
+                  {form.gigType === 'Wedding' && (
+                    <label>
+                      <input type="checkbox" checked={form.live} onChange={(event) => setForm({ ...form, live: event.target.checked })} /> Live music
+                    </label>
+                  )}
+                  {form.gigType === 'Wedding' && (
+                    <label>
+                      <input type="checkbox" checked={form.dj} onChange={(event) => setForm({ ...form, dj: event.target.checked })} /> DJ
+                    </label>
+                  )}
                   <label>
                     <input type="checkbox" checked={form.photobooth} onChange={(event) => setForm({ ...form, photobooth: event.target.checked })} /> Photo booth
                   </label>
@@ -655,6 +762,7 @@ export default function PipelineApp() {
                     <input type="checkbox" checked={form.knownVenue} onChange={(event) => setForm({ ...form, knownVenue: event.target.checked })} /> Known venue
                   </label>
                 </div>
+                {form.gigType === 'Wedding' && (
                 <fieldset className="pipeline-yesno">
                   <legend>Gender-neutral</legend>
                   <label>
@@ -676,9 +784,12 @@ export default function PipelineApp() {
                     Yes
                   </label>
                 </fieldset>
+                )}
                 <button className="gold" type="submit">
                   Create planner
                 </button>
+                  </>
+                )}
               </form>
             )}
             <div className="pipeline-cards">
@@ -696,6 +807,8 @@ export default function PipelineApp() {
                   run={withDetail}
                   standalone={standalone}
                   collapsed={!expandedCards.has(couple.token)}
+                  leadSources={leadSources}
+                  notebookOpen={fixture?.card === 'wedding-open'}
                   onToggle={() =>
                     setExpandedCards((current) => {
                       const next = new Set(current)
@@ -707,7 +820,7 @@ export default function PipelineApp() {
                 />
               ))}
             </div>
-            {visible.length === 0 && <p>No weddings in this view.</p>}
+            {visible.length === 0 && <p>No gigs in this view.</p>}
             {createdPlaylist && (
               <div className="pipeline-dialog-backdrop" onClick={() => setCreatedPlaylist(null)}>
                 <div
@@ -770,6 +883,8 @@ function CoupleCard({
   run,
   standalone,
   collapsed,
+  leadSources,
+  notebookOpen,
   onToggle,
 }: {
   couple: PipelineCouple
@@ -783,6 +898,8 @@ function CoupleCard({
   run: (couple: PipelineCouple, task: (detail: PipelineDetail) => Promise<void>) => Promise<void>
   standalone: boolean
   collapsed: boolean
+  leadSources: string[]
+  notebookOpen: boolean
   onToggle: () => void
 }) {
   const [menu, setMenu] = useState<'playlist' | ''>('')
@@ -794,7 +911,6 @@ function CoupleCard({
   const [deletePhase, setDeletePhase] = useState<'saving' | 'deleting' | ''>('')
   const [deleteError, setDeleteError] = useState('')
   const deleting = useRef(false)
-  const [venueDraft, setVenueDraft] = useState(couple.venue)
   const [pendingVenue, setPendingVenue] = useState<VenueMatch | null>(null)
   const [pendingServices, setPendingServices] = useState<PipelineCouple['services'] | null>(null)
   const [docNote, setDocNote] = useState('')
@@ -803,26 +919,26 @@ function CoupleCard({
   const toneClass = tone === 'Booked' ? 'booked' : tone === 'Completed' ? 'done' : 'pending'
   const progress = coupleProgress(couple)
   const progressLook = progress === null ? '' : progress <= 0 ? 'empty' : progress >= 100 ? 'complete' : 'partial'
-  const locked = plannerLocked(couple.date, undefined, couple.lockOverride ?? '')
-  const booked = SERVICE_TOGGLES.filter(([key]) => couple.services[key]).map(([, label]) => label)
+  const locked = plannerLocked(couple.date, undefined, couple.lockOverride ?? '', Number(couple.lockDays) || (couple.gigType === 'Wedding' ? 7 : 3))
   const bookedCollapsed = SERVICE_TOGGLES.filter(([key]) => couple.services[key]).map(([key, label]) =>
     key === 'photobooth' ? 'PB' : label,
   )
 
-  async function save(patch: {
-    bookingStatus?: BookingStage
-    team?: string
-    privateNotes?: string
-    date?: string
-    venue?: string
-    venueAddress?: string
-    guestCount?: string
-    services?: PipelineCouple['services']
-    lockOverride?: '' | 'Unlocked'
-  }) {
+  async function save(patch: NotebookPatch) {
+    const { plannerFields, services, ...rest } = patch
+    const next: PipelineCouple = {
+      ...couple,
+      ...rest,
+      services: services ? { ...couple.services, live: services.live ?? couple.services.live, dj: services.dj ?? couple.services.dj, photobooth: services.photobooth ?? couple.services.photobooth } : couple.services,
+      fields: plannerFields ? { ...(couple.fields ?? {}), ...plannerFields } : couple.fields,
+    }
+    if (adminKey === 'fixture') {
+      onChange(next)
+      return
+    }
     await adminSetStatus(adminKey, couple.token, patch)
     const notesOnly = Object.keys(patch).every((key) => key === 'privateNotes')
-    onChange(notesOnly ? { ...couple, ...patch } : { ...couple, ...patch, updatedBy: 'Anders' })
+    onChange(notesOnly ? next : { ...next, updatedBy: 'Anders' })
   }
 
   async function storeDoc(kind: 'info sheet' | 'cheat sheet') {
@@ -908,10 +1024,6 @@ function CoupleCard({
   const cardPointer = useRef<{ x: number; y: number; id: number } | null>(null)
   const cardMoved = useRef(false)
 
-  useEffect(() => {
-    if (!pendingVenue) setVenueDraft(couple.venue)
-  }, [couple.venue, pendingVenue])
-
   return (
     <article
       className={`pipeline-card${collapsed ? ' is-collapsed' : ''}${couple.photo ? ' has-photo' : ''}`}
@@ -945,8 +1057,10 @@ function CoupleCard({
         {collapsed ? (
           <>
             <p className="pipeline-card__line">
-              <span className="pipeline-card__names">{couple.names || 'Untitled couple'}</span>
-              <span>{formatCardDate(couple.date)}</span>
+              <span className="pipeline-card__names">
+                {couple.gigType === 'Wedding' ? couple.names || 'Untitled couple' : cardHeading(couple, formatCardDate(couple.date))}
+              </span>
+              {couple.gigType === 'Wedding' && <span>{formatCardDate(couple.date)}</span>}
               <span>{bookedCollapsed.join(' + ') || 'None'}</span>
             </p>
             {updatedLine && <p className="pipeline-updated">{updatedLineFor({ ...couple, lastSections: '' })}</p>}
@@ -989,20 +1103,12 @@ function CoupleCard({
               >
                 Open
               </a>
-              {progress !== null && (
-                <span
-                  className={`pipeline-complete-pill is-${completionTone(progress)}`}
-                  aria-label={`Planner ${progress} percent complete`}
-                >
-                  {progress}%
-                </span>
-              )}
             </div>
           </>
         ) : (
           <>
             <div className="pipeline-name">
-              <h2>{couple.names || 'Untitled couple'}</h2>
+              <h2>{couple.gigType === 'Wedding' ? couple.names || 'Untitled couple' : cardHeading(couple, formatCardDate(couple.date))}</h2>
             </div>
             <div className="pipeline-status">
               <button
@@ -1043,82 +1149,24 @@ function CoupleCard({
       {couple.photo ? <img src={couple.photo} alt="" loading="lazy" decoding="async" /> : null}
       <div className="pipeline-card__body">
         {updatedLine && <p className="pipeline-updated">{updatedLine}</p>}
-        <div className="pipeline-pair">
-          <div>
-            <label htmlFor={`date-${couple.token}`}>Wedding date</label>
-            <input
-              id={`date-${couple.token}`}
-              type="date"
-              value={/^\d{4}-\d{2}-\d{2}$/.test(couple.date) ? couple.date : ''}
-              onChange={(event) => {
-                const date = event.target.value
-                onChange({ ...couple, date })
-                if (date) void save({ date }).catch((reason: unknown) => onError(messageFor(reason)))
-              }}
-            />
-          </div>
-          <div>
-            <label htmlFor={`guests-${couple.token}`}>Guest count</label>
-            <input
-              id={`guests-${couple.token}`}
-              value={couple.guestCount}
-              onChange={(event) => onChange({ ...couple, guestCount: event.target.value })}
-              onBlur={(event) => {
-                void save({ guestCount: event.target.value }).catch((reason: unknown) => onError(messageFor(reason)))
-              }}
-            />
-          </div>
-        </div>
-        <VenueField
-          id={`venue-${couple.token}`}
-          value={venueDraft}
-          onChange={setVenueDraft}
-          onPick={(place) => {
-            setVenueDraft(place.name)
-            setPendingVenue((current) => (current && current.id === place.id ? { ...current, ...place } : place))
-          }}
-        />
         {progress !== null && (
           <div className={`pipeline-progress is-${progressLook}`} aria-label={`Planner progress ${progress} percent`}>
             <div className="pipeline-progress__fill" style={{ width: `${progress}%` }} />
             <span>{progress}% answered</span>
           </div>
         )}
-        <p>Services booked: {booked.join(' + ') || 'None'}</p>
-        <div className="pipeline-service-toggles" role="group" aria-label="Services booked">
-          {SERVICE_TOGGLES.map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={couple.services[key]}
-              className={couple.services[key] ? 'is-on' : ''}
-              onClick={() => setPendingServices({ ...couple.services, [key]: !couple.services[key] })}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <label htmlFor={`team-${couple.token}`}>Your team</label>
-        <textarea
-          id={`team-${couple.token}`}
-          rows={5}
-          value={couple.team}
-          onChange={(event) => onChange({ ...couple, team: event.target.value })}
-          onBlur={(event) => {
-            const team = event.target.value
-            void save({ team }).catch((reason: unknown) => onError(messageFor(reason)))
+        <GigNotebook
+          couple={couple}
+          leadSources={leadSources}
+          startOpen={notebookOpen}
+          onChange={onChange}
+          onSave={(patch) => {
+            void save(patch).catch((reason: unknown) => onError(messageFor(reason)))
           }}
-        />
-        <label htmlFor={`notes-${couple.token}`}>Notes</label>
-        <textarea
-          id={`notes-${couple.token}`}
-          rows={5}
-          value={couple.privateNotes ?? ''}
-          onChange={(event) => onChange({ ...couple, privateNotes: event.target.value })}
-          onBlur={(event) => {
-            const privateNotes = event.target.value
-            void save({ privateNotes }).catch((reason: unknown) => onError(messageFor(reason)))
+          onVenuePick={(place) => {
+            setPendingVenue((current) => (current && current.id === place.id ? { ...current, ...place } : place))
           }}
+          onServices={setPendingServices}
         />
         <div className="pipeline-actions">
           <a
@@ -1186,7 +1234,7 @@ function CoupleCard({
               setConfirming(true)
             }}
           >
-            Delete wedding
+            {couple.gigType === 'Wedding' ? 'Delete wedding' : 'Delete gig'}
           </button>
         </div>
         {menu === 'playlist' && (
@@ -1250,7 +1298,7 @@ function CoupleCard({
               onClick={(event) => event.stopPropagation()}
             >
               <p id={`delete-${couple.token}`}>
-                Delete {couple.names || 'this wedding'}? This removes the couple and their planner answers.
+                Delete {couple.names || (couple.gigType === 'Wedding' ? 'this wedding' : 'this gig')}? This removes the gig and its planner answers.
               </p>
               <label className="pipeline-dialog__save" htmlFor={`save-sheet-${couple.token}`}>
                 <input
@@ -1272,14 +1320,14 @@ function CoupleCard({
                   Cancel
                 </button>
                 <button type="button" className="pipeline-danger" disabled={busy === 'delete'} onClick={confirmDelete}>
-                  {deletePhase === 'saving' ? 'Saving…' : deletePhase === 'deleting' ? 'Deleting…' : 'Delete wedding'}
+                  {deletePhase === 'saving' ? 'Saving…' : deletePhase === 'deleting' ? 'Deleting…' : couple.gigType === 'Wedding' ? 'Delete wedding' : 'Delete gig'}
                 </button>
               </div>
             </div>
           </div>
         )}
         {pendingVenue && (
-          <div className="pipeline-dialog-backdrop" onClick={() => { setPendingVenue(null); setVenueDraft(couple.venue) }}>
+          <div className="pipeline-dialog-backdrop" onClick={() => setPendingVenue(null)}>
             <div
               role="dialog"
               aria-modal="true"
@@ -1296,7 +1344,6 @@ function CoupleCard({
                   type="button"
                   onClick={() => {
                     setPendingVenue(null)
-                    setVenueDraft(couple.venue)
                   }}
                 >
                   Cancel
@@ -1307,7 +1354,6 @@ function CoupleCard({
                   onClick={() => {
                     const next = pendingVenue
                     setPendingVenue(null)
-                    setVenueDraft(next.name)
                     void save({ venue: next.name, venueAddress: next.address }).catch((reason: unknown) => onError(messageFor(reason)))
                   }}
                 >

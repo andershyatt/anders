@@ -1,7 +1,8 @@
 import { PLANNER_API_URL, plannerLink } from '../planner/config'
+import { gigTypeOf, type GigType } from '../planner/gigType'
 import { normalizePlannerTime, normalizePlannerTimes } from '../planner/format'
 import { thumbnailDataUrl } from './thumbs'
-import { stageOf, type BookingStage, type PipelineCouple, type PipelineDetail } from './types'
+import { EMPTY_ATTENDANT, stageOf, type BookingStage, type BoothAttendant, type PerformerPay, type PipelineCouple, type PipelineDetail } from './types'
 
 export { plannerLink }
 
@@ -84,7 +85,57 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function text(value: unknown): string {
-  return typeof value === 'string' ? value : ''
+  return typeof value === 'string' ? value : typeof value === 'number' && Number.isFinite(value) ? String(value) : ''
+}
+
+function flag(value: unknown): boolean {
+  if (value === true) return true
+  const raw = text(value).trim().toLowerCase()
+  return raw === 'yes' || raw === 'true' || raw === 'y'
+}
+
+function objectOf(value: unknown): Record<string, unknown> {
+  const record = asRecord(value)
+  if (record) return record
+  const raw = text(value).trim()
+  if (!raw) return {}
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    return asRecord(parsed) ?? {}
+  } catch {
+    return {}
+  }
+}
+
+function payOf(value: unknown): Record<string, PerformerPay> {
+  const pays: Record<string, PerformerPay> = {}
+  for (const [name, item] of Object.entries(objectOf(value))) {
+    const record = asRecord(item)
+    if (!name.trim()) continue
+    pays[name] = {
+      pay: text(record?.pay),
+      added: flag(record?.added),
+      paid: flag(record?.paid),
+    }
+  }
+  return pays
+}
+
+function attendantOf(value: unknown): BoothAttendant {
+  const record = objectOf(value)
+  return {
+    name: text(record.name),
+    pay: text(record.pay),
+    paid: flag(record.paid),
+  }
+}
+
+function tasksOf(value: unknown): Record<string, boolean> {
+  const tasks: Record<string, boolean> = {}
+  for (const [name, item] of Object.entries(objectOf(value))) {
+    if (name.trim()) tasks[name] = flag(item)
+  }
+  return tasks
 }
 
 function servicesOf(value: unknown): PipelineCouple['services'] {
@@ -117,6 +168,22 @@ function coupleOf(value: unknown): PipelineCouple | null {
     knownVenue: record.knownVenue !== false,
     photo: text(record.photo),
     fields: fieldsOf(record.fields),
+    gigType: gigTypeOf(text(record.gigType) || text(record.eventType)),
+    moreInfo: text(record.moreInfo),
+    leadSource: text(record.leadSource),
+    lockDays: text(record.lockDays),
+    totalFee: text(record.totalFee),
+    totalPaid: flag(record.totalPaid),
+    retainer: text(record.retainer),
+    retainerPaid: flag(record.retainerPaid),
+    balance: text(record.balance),
+    balancePaid: flag(record.balancePaid),
+    teamPay: payOf(record.teamPay),
+    boothStart: text(record.boothStart),
+    boothEnd: text(record.boothEnd),
+    attendant: { ...EMPTY_ATTENDANT, ...attendantOf(record.attendant) },
+    pskPaid: flag(record.pskPaid),
+    bookingTasks: tasksOf(record.bookingTasks),
     lastUpdated: text(record.lastUpdated),
     updatedBy: record.updatedBy === 'Anders' || record.updatedBy === 'couple' ? record.updatedBy : '',
     slug: text(record.slug),
@@ -136,16 +203,20 @@ function fieldsOf(value: unknown): Record<string, string> | undefined {
   return normalizePlannerTimes(fields)
 }
 
-export async function adminList(key: string): Promise<PipelineCouple[]> {
+export async function adminList(key: string): Promise<{ couples: PipelineCouple[]; leadSources: string[] }> {
   const data = await postAdmin({ action: 'adminList', key })
   const couples = Array.isArray(data.couples) ? data.couples : []
   const parsed = couples.flatMap((item) => {
     const couple = coupleOf(item)
     return couple ? [couple] : []
   })
-  return Promise.all(
+  const leadSources = Array.isArray(data.leadSources)
+    ? data.leadSources.flatMap((item) => (typeof item === 'string' && item.trim() ? [item.trim()] : []))
+    : []
+  const withPhotos = await Promise.all(
     parsed.map(async (couple) => ({ ...couple, photo: await thumbnailDataUrl(couple.photo) })),
   )
+  return { couples: withPhotos, leadSources }
 }
 
 export async function adminCouple(key: string, token: string): Promise<PipelineDetail> {
@@ -166,6 +237,9 @@ export interface NewCoupleInput {
   venue: string
   venueAddress: string
   eventType: string
+  gigType: GigType
+  moreInfo: string
+  leadSource: string
   startTime: string
   length: string
   guestCount: string
@@ -178,6 +252,38 @@ export interface NewCoupleInput {
   genderNeutral: boolean
 }
 
+export interface NotebookPatch {
+  bookingStatus?: BookingStage
+  team?: string
+  privateNotes?: string
+  services?: { live?: boolean; dj?: boolean; photobooth?: boolean }
+  date?: string
+  venue?: string
+  venueAddress?: string
+  guestCount?: string
+  lockOverride?: '' | 'Unlocked'
+  names?: string
+  moreInfo?: string
+  leadSource?: string
+  gigType?: GigType
+  startTime?: string
+  length?: string
+  lockDays?: string
+  totalFee?: string
+  totalPaid?: boolean
+  retainer?: string
+  retainerPaid?: boolean
+  balance?: string
+  balancePaid?: boolean
+  teamPay?: Record<string, PerformerPay>
+  boothStart?: string
+  boothEnd?: string
+  attendant?: BoothAttendant
+  pskPaid?: boolean
+  bookingTasks?: Record<string, boolean>
+  plannerFields?: Record<string, string>
+}
+
 export async function adminAddCouple(key: string, couple: NewCoupleInput): Promise<{ token: string; link: string }> {
   const data = await postAdmin({ action: 'adminAddCouple', key, couple })
   const token = text(data.token)
@@ -187,21 +293,7 @@ export async function adminAddCouple(key: string, couple: NewCoupleInput): Promi
   return { token, link }
 }
 
-export async function adminSetStatus(
-  key: string,
-  token: string,
-  patch: {
-    bookingStatus?: BookingStage
-    team?: string
-    privateNotes?: string
-    services?: { live?: boolean; dj?: boolean; photobooth?: boolean }
-    date?: string
-    venue?: string
-    venueAddress?: string
-    guestCount?: string
-    lockOverride?: '' | 'Unlocked'
-  },
-): Promise<void> {
+export async function adminSetStatus(key: string, token: string, patch: NotebookPatch): Promise<void> {
   await postAdmin({ action: 'adminSetStatus', key, token, ...patch })
 }
 

@@ -25,6 +25,8 @@ import {
   extraParentDanceProgress,
 } from './parentDances'
 import { PHOTO_BOOTH_FIELDS, photoBoothProgress } from './photoBooth'
+import { eventPlannerSections } from './eventPlanner'
+import type { GigType } from './gigType'
 import type { SuggestionListId } from './suggestions'
 
 export type FieldKind =
@@ -182,7 +184,8 @@ export const plannerSections: PlannerSection[] = [
       {
         key: 'Crowd party rating',
         label: "Rate your crowd on a scale of 1–10 (1 doesn't like to party / 10 loves to party)",
-        kind: 'rating',
+        kind: 'text',
+        placeholder: 'A few words is plenty',
       },
       {
         key: 'Basic notes',
@@ -404,6 +407,9 @@ export const plannerFieldKeys: string[] = [
   ...LIVE_DJ_EXTRA.map((field) => field.key),
   ...LIVE_ONLY_EXTRA.map((field) => field.key),
   ...PHOTO_BOOTH_FIELDS.map((field) => field.key),
+  'Learn live requests',
+  'Event music notes',
+  'Event songs',
   REMOVED_SECTIONS_FIELD,
   COLLAPSED_SECTIONS_FIELD,
 ]
@@ -552,6 +558,8 @@ const LIVE_AND_DJ_FIELDS = new Set([
   'First dance format (live/DJ, full/shortened)',
   'Father/daughter format',
   'Mother/son format',
+  'Last song format',
+  'Private last dance format',
 ])
 
 const VENUE_QUESTION_FIELDS = new Set([
@@ -1203,7 +1211,7 @@ export function sectionProgress(
   answers: Record<string, string>,
   knownVenue = false,
 ): ProgressCount {
-  if (section.id === 'notes' || section.id === 'basics') return { answered: 0, total: 0, percent: 0, omit: true }
+  if (section.id === 'notes' || section.id === 'basics' || section.id === 'helpful-info' || section.id === 'your-team') return { answered: 0, total: 0, percent: 0, omit: true }
   if (section.id === 'photo-booth') return photoBoothProgress(answers, knownVenue)
   if (section.id === 'timeline') {
     const notes = (answers.Timeline ?? '').trim()
@@ -1315,21 +1323,16 @@ export function answeredProgress(
   sections: PlannerSection[],
   fields: Record<string, string>,
   knownVenue = false,
+  countCouplePhoto = false,
 ): number {
-  let answered = 0
-  let total = 0
-  for (const section of sections) {
-    const tally = sectionProgress(section, fields, knownVenue)
-    answered += tally.answered
-    total += tally.total
-  }
-  return percentOf(answered, total)
+  return plannerProgressCount(sections, fields, knownVenue, countCouplePhoto).percent
 }
 
 export function plannerProgressCount(
   sections: PlannerSection[],
   fields: Record<string, string>,
   knownVenue = false,
+  countCouplePhoto = false,
 ): ProgressCount {
   let answered = 0
   let total = 0
@@ -1337,6 +1340,10 @@ export function plannerProgressCount(
     const tally = sectionProgress(section, fields, knownVenue)
     answered += tally.answered
     total += tally.total
+  }
+  if (countCouplePhoto) {
+    total += 1
+    if ((fields[COUPLE_PHOTO_FIELD] ?? '').trim()) answered += 1
   }
   return { answered, total, percent: percentOf(answered, total) }
 }
@@ -1532,7 +1539,9 @@ export function visibleSections(
   services: BookedServices,
   answers: Record<string, string> = {},
   genderNeutral = false,
+  gigType: GigType = 'Wedding',
 ): PlannerSection[] {
+  if (gigType !== 'Wedding') return eventPlannerSections(services.photobooth)
   if (services.live && services.dj) {
     return plannerSections.flatMap((section) => {
       if (LIVE_DJ_SKIP.has(section.id)) return []
@@ -1648,19 +1657,24 @@ export function fieldsForSave(
   fields: Record<string, string>,
   services: BookedServices,
   genderNeutral = false,
+  gigType: GigType = 'Wedding',
 ): Record<string, string> {
   const normalized = applyDanceLengthAnswers(
     applyLiveOnlyPreCeremony(applyDjCeremonyStyleLabels(fields, services), services),
     services,
   )
   return Object.fromEntries(
-    Object.entries(normalized).filter(
-      ([key]) =>
+    Object.entries(normalized).filter(([key]) => {
+      if (key === 'Event music notes' || key === 'Event songs') return gigType !== 'Wedding'
+      if (key === BOOKED_FIELD) return gigType !== 'Wedding'
+      if (key === 'Learn live requests') return gigType === 'Wedding'
+      return (
         key !== COUPLE_PHOTO_FIELD &&
         key !== FLOOR_PLAN_FIELD &&
         !LOCKED_BASICS_KEYS.has(key) &&
-        fieldIncludedInSave(key, services, normalized, genderNeutral),
-    ),
+        fieldIncludedInSave(key, services, normalized, genderNeutral)
+      )
+    }),
   )
 }
 
@@ -1701,6 +1715,10 @@ const CEREMONY_STYLE_KEYS = new Set([
   'Recessional style',
 ])
 
+export function isCeremonyStyleKey(key: string): boolean {
+  return CEREMONY_STYLE_KEYS.has(key)
+}
+
 const DJ_CEREMONY_STYLE_ALIASES: Record<string, string> = {
   'dj - instrumental': 'Instrumental',
   'dj - vocals': 'Vocals',
@@ -1720,14 +1738,38 @@ const LIVE_ONLY_CEREMONY_ALIASES: Record<string, string> = {
   dj: 'Instrumental',
 }
 
+/** Ceremony style fields store the choice and, after a comma, Full or Shortened. */
+export function ceremonyPerformance(value: string): { style: string; length: string } {
+  const parts = value
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+  const length =
+    DANCE_LENGTH.find((option) =>
+      parts.some((part) => part.toLowerCase() === option.toLowerCase() || (option === 'Shortened' && part.toLowerCase() === 'short')),
+    ) ?? ''
+  const style = parts
+    .filter((part) => {
+      const lower = part.toLowerCase()
+      return lower !== 'full' && lower !== 'shortened' && lower !== 'short'
+    })
+    .join(', ')
+  return { style, length }
+}
+
+export function joinCeremonyPerformance(style: string, length: string): string {
+  return [style.trim(), length.trim()].filter(Boolean).join(', ')
+}
+
 /** Older saves used separate DJ instrumental and vocal labels. Those map onto the choice shown now. */
 export function ceremonyStyleValue(key: string, value: string, services: BookedServices): string {
   if (!CEREMONY_STYLE_KEYS.has(key)) return value
-  const saved = value.trim().toLowerCase()
-  if (services.live && services.dj) return LIVE_DJ_CEREMONY_ALIASES[saved] ?? value
-  if (!services.live && services.dj) return DJ_CEREMONY_STYLE_ALIASES[saved] ?? value
-  if (usesLiveOnlyTemplate(services)) return LIVE_ONLY_CEREMONY_ALIASES[saved] ?? value
-  return value
+  const style = ceremonyPerformance(value).style
+  const saved = style.trim().toLowerCase()
+  if (services.live && services.dj) return LIVE_DJ_CEREMONY_ALIASES[saved] ?? style
+  if (!services.live && services.dj) return DJ_CEREMONY_STYLE_ALIASES[saved] ?? style
+  if (usesLiveOnlyTemplate(services)) return LIVE_ONLY_CEREMONY_ALIASES[saved] ?? style
+  return style
 }
 
 /** Rewrite older ceremony answers so the form matches the labels it shows. */
@@ -1738,7 +1780,8 @@ export function applyDjCeremonyStyleLabels(
   let copy: Record<string, string> | null = null
   for (const key of CEREMONY_STYLE_KEYS) {
     const current = fields[key] ?? ''
-    const mapped = ceremonyStyleValue(key, current, services)
+    const perf = ceremonyPerformance(current)
+    const mapped = joinCeremonyPerformance(ceremonyStyleValue(key, perf.style, services), perf.length)
     if (mapped === current) continue
     if (!copy) copy = { ...fields }
     copy[key] = mapped
