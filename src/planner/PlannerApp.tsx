@@ -17,6 +17,9 @@ import {
   YES_NO_OPTIONS,
   ceremonyStyleOptions,
   ceremonyStyleValue,
+  isCeremonyStyleKey,
+  joinCeremonyPerformance,
+  ceremonyPerformance,
   applyDjCeremonyStyleLabels,
   applyDanceLengthAnswers,
   applyLiveOnlyPreCeremony,
@@ -52,8 +55,6 @@ import {
   serializeRemovedSections,
   subsectionId,
   INTRODUCTION_NO_MUSIC,
-  PHOTOGRAPHER_LATE_FIELD,
-  VIDEOGRAPHER_LATE_FIELD,
   PROCESSIONALS,
   SECTION_RENAMES,
   applyLegacyPlannerAnswers,
@@ -83,7 +84,6 @@ import {
   toIsoDate,
 } from './format'
 import CheckAll from './CheckAll'
-import HalfHourTime from './HalfHourTime'
 import IntroSongs from './IntroSongs'
 import { PERFORMANCE_OPTIONS, applyPreCeremonyMusicTypeLabel } from './liveDj'
 import { SONG_FIELD_SUGGESTIONS, suggestionBrowseTitle, suggestionIds, suggestionPlaylists, suggestedSongs, useSuggestionLists } from './suggestions'
@@ -107,6 +107,12 @@ import {
 } from './repertoire'
 import SongField from './SongField'
 import WelcomeInfo from './WelcomeInfo'
+import LearnLiveOffer from './LearnLiveOffer'
+import { LEARN_LIVE_FIELD, LEARN_LIVE_SONG_KEYS, parseLearnLive, serializeLearnLive, syncLearnLiveNotes } from './learnLive'
+import { collapsedCeremonySongs, collapsedSubsectionSongs } from './songLine'
+import { EVENT_MUSIC_POLICY, LIVE_SONG_LIST_URL } from './eventPlanner'
+import { isWeddingGig, type GigType } from './gigType'
+import { plannerFixture } from './fixtures'
 
 const SECTION_FOLD: Record<string, string> = {
   'Having a first dance': 'First dance section',
@@ -266,6 +272,9 @@ function BasicsCard({
   status,
   eventDate,
   lockOverride,
+  lockDays,
+  nameLabel = 'Names',
+  showTeam = true,
   adminEditing = false,
 }: {
   basics: PlannerBasics
@@ -273,10 +282,13 @@ function BasicsCard({
   status: string
   eventDate: string
   lockOverride: string
+  lockDays: number
+  nameLabel?: string
+  showTeam?: boolean
   adminEditing?: boolean
 }) {
   const rows = [
-    { label: 'Names', value: basics.names },
+    { label: nameLabel, value: basics.names },
     { label: 'Event type', value: basics.eventType },
     { label: 'Event date', value: basics.date.trim() ? formatCoupleDate(basics.date) : '' },
     { label: 'Venue', value: basics.venue },
@@ -285,13 +297,13 @@ function BasicsCard({
     { label: 'Length of service', value: basics.length },
     { label: 'Guest count', value: basics.guestCount },
     { label: 'Services booked', value: servicesBooked(services) },
-    { label: 'Your team', value: basics.booked },
+    { label: 'Your team', value: showTeam ? basics.booked : '' },
     { label: 'Status', value: status, tone: status === 'Booked' ? 'booked' : status === 'Not booked' ? 'pending' : status === 'Completed' ? 'done' : '' },
     {
       label: 'Lockout',
-      value: lockoutDate(eventDate)
-        ? `${formatCoupleDate(lockoutDate(eventDate))} · ${
-            plannerLocked(eventDate, undefined, lockOverride)
+      value: lockoutDate(eventDate, lockDays)
+        ? `${formatCoupleDate(lockoutDate(eventDate, lockDays))} · ${
+            plannerLocked(eventDate, undefined, lockOverride, lockDays)
               ? adminEditing
                 ? '🔒 Locked for the couple · you can edit'
                 : '🔒 Locked'
@@ -418,7 +430,9 @@ function FieldControl({
   if (field.key === SECTION_RENAMES || field.key === INTRODUCTION_NO_MUSIC) return null
 
   if (field.kind === 'style' || field.kind === 'yesno') {
-    const answer = field.kind === 'style' ? ceremonyStyleValue(field.key, value, services) : value
+    const ceremony = field.kind === 'style' && isCeremonyStyleKey(field.key)
+    const perf = ceremony ? ceremonyPerformance(value) : { style: value, length: '' }
+    const answer = field.kind === 'style' ? ceremonyStyleValue(field.key, perf.style, services) : value
     const base = field.options ?? (field.kind === 'yesno' ? YES_NO_OPTIONS : ceremonyStyleOptions(field.key, services))
     const options = field.key === 'Internet access' || field.key === HAVING_PARENT_DANCES ? [...base] : choicesWithSaved(base, answer)
     const selected = options.find((option) => option.toLowerCase() === answer.trim().toLowerCase()) ?? ''
@@ -434,8 +448,17 @@ function FieldControl({
           options={options}
           value={selected}
           stack={field.stack}
-          onChange={onChange}
+          onChange={(next) => onChange(ceremony ? joinCeremonyPerformance(next, perf.length) : next)}
         />
+        {ceremony && (
+          <ChoiceGroup
+            name={`${id}-length`}
+            legend="Full or shortened"
+            options={DANCE_LENGTH}
+            value={perf.length}
+            onChange={(length) => onChange(joinCeremonyPerformance(selected || perf.style, length))}
+          />
+        )}
         {legacy && <p className="planner-legacy">Saved answer: {legacy}</p>}
       </div>
     )
@@ -660,15 +683,6 @@ function FieldControl({
     )
   }
 
-  if (field.key === PHOTOGRAPHER_LATE_FIELD || field.key === VIDEOGRAPHER_LATE_FIELD) {
-    return (
-      <label className="planner-field" htmlFor={id}>
-        <span>{field.label}</span>
-        <HalfHourTime id={id} value={value} onChange={onChange} />
-      </label>
-    )
-  }
-
   return (
     <label className="planner-field" htmlFor={id}>
       {!field.hideLabel && <span>{field.label}</span>}
@@ -718,6 +732,8 @@ function plannerView(result: PlannerLoadSuccess, preview: BookedServices | null)
     genderNeutral: result.genderNeutral,
     bookingStatus: result.bookingStatus,
     lockOverride: result.lockOverride,
+    gigType: result.gigType ?? 'Wedding',
+    lockDays: result.lockDays ?? (result.gigType === 'Party' || result.gigType === 'Corporate' ? 3 : 7),
     lastUpdated: result.lastUpdated,
   }
 }
@@ -725,21 +741,30 @@ function plannerView(result: PlannerLoadSuccess, preview: BookedServices | null)
 export default function PlannerApp() {
   useSongCatalog()
   const token = useMemo(() => tokenFromLocation(), [])
+  const fixtureKind = useMemo(() => {
+    const value = new URLSearchParams(window.location.search).get('fixture')
+    return value === 'wedding' || value === 'party' || value === 'corporate' ? value : ''
+  }, [])
   const previewServices = useMemo(() => servicesFromPreview(window.location.search), [])
-  const cachedLoad = useMemo(() => (token ? readPlannerCache(token) : null), [token])
+  const cachedLoad = useMemo(() => {
+    if (fixtureKind) return plannerFixture(fixtureKind)
+    return token ? readPlannerCache(token) : null
+  }, [fixtureKind, token])
   const cachedView = useMemo(() => (cachedLoad ? plannerView(cachedLoad, previewServices) : null), [cachedLoad, previewServices])
   const adminEditing = useMemo(() => plannerOpenedAsAdmin(), [])
   const openingDraft = useMemo(() => {
     const base = cachedView?.fields ?? emptyFields(plannerFieldKeys)
     if (!token || !cachedView) return { fields: base, restored: false, discarded: false }
-    const coupleLocked = plannerLocked(cachedView.basics.date, undefined, cachedView.lockOverride) && !adminEditing
+    const coupleLocked = plannerLocked(cachedView.basics.date, undefined, cachedView.lockOverride, cachedView.lockDays) && !adminEditing
     return restorePlannerDraft(token, base, String(cachedView.lastUpdated ?? ''), coupleLocked)
   }, [adminEditing, cachedView, token])
-  const [status, setStatus] = useState<Status>({ kind: cachedView ? 'ready' : token ? 'loading' : 'invalid' })
+  const [status, setStatus] = useState<Status>({ kind: fixtureKind || cachedView ? 'ready' : token ? 'loading' : 'invalid' })
   const [services, setServices] = useState<BookedServices>(cachedView?.services ?? previewServices ?? ALL_SERVICES)
   const [genderNeutral, setGenderNeutral] = useState(cachedView?.genderNeutral ?? false)
   const [bookingStatus, setBookingStatus] = useState(cachedView?.bookingStatus ?? '')
   const [lockOverride, setLockOverride] = useState<'' | 'Unlocked'>(cachedView?.lockOverride ?? '')
+  const [gigType, setGigType] = useState<GigType>(cachedView?.gigType ?? 'Wedding')
+  const [lockDays, setLockDays] = useState(cachedView?.lockDays ?? 7)
   const [songNotices, setSongNotices] = useState<Record<string, { kind: 'text'; text: string } | { kind: 'picker'; options: string[] }>>({})
   const [basics, setBasics] = useState<PlannerBasics>(cachedView?.basics ?? EMPTY_BASICS)
   const [fields, setFields] = useState<Record<string, string>>(openingDraft.fields)
@@ -761,7 +786,7 @@ export default function PlannerApp() {
   const [saveMessage, setSaveMessage] = useState('')
   const [saveFailed, setSaveFailed] = useState(false)
 
-  const locked = plannerLocked(basics.date, undefined, lockOverride) && !adminEditing
+  const locked = plannerLocked(basics.date, undefined, lockOverride, lockDays) && !adminEditing && !fixtureKind
   const dirty = status.kind === 'ready' && !locked && !fieldsEqual(fields, savedFields)
   const suggestionsReady = useSuggestionLists(status.kind === 'ready')
 
@@ -773,14 +798,16 @@ export default function PlannerApp() {
   useEffect(() => {
     if (status.kind !== 'ready') return
     const names = basics.names.trim()
-    document.title = names ? `${names} – Wedding Planner` : 'Wedding Planner'
+    const product =
+      gigType === 'Party' ? 'Party Music Planner' : gigType === 'Corporate' ? 'Corporate Event Music Planner' : 'Wedding Planner'
+    document.title = names && isWeddingGig(gigType) ? `${names} – ${product}` : product
     return () => {
       document.title = 'Wedding planner · Anders Hyatt Music'
     }
-  }, [basics.names, status.kind])
+  }, [basics.names, gigType, status.kind])
 
   useEffect(() => {
-    if (!token) return
+    if (fixtureKind || !token) return
     let cancelled = false
 
     loadPlanner(token).then((result) => {
@@ -797,7 +824,7 @@ export default function PlannerApp() {
       writePlannerCache(token, result)
       const view = plannerView(result, previewServices)
       timelineWasEmpty.current = view.timelineEmpty
-      const coupleLocked = plannerLocked(view.basics.date, undefined, view.lockOverride) && !adminEditing
+      const coupleLocked = plannerLocked(view.basics.date, undefined, view.lockOverride, view.lockDays) && !adminEditing
       const restored = restorePlannerDraft(token, view.fields, String(view.lastUpdated ?? ''), coupleLocked)
       const saved = savedRef.current
       const current = fieldsRef.current
@@ -818,6 +845,8 @@ export default function PlannerApp() {
       setGenderNeutral(view.genderNeutral)
       setBookingStatus(view.bookingStatus)
       setLockOverride(view.lockOverride)
+      setGigType(view.gigType)
+      setLockDays(view.lockDays)
       setLastUpdated(view.lastUpdated)
       setStatus({ kind: 'ready' })
     })
@@ -825,7 +854,7 @@ export default function PlannerApp() {
     return () => {
       cancelled = true
     }
-  }, [adminEditing, previewServices, token])
+  }, [adminEditing, fixtureKind, previewServices, token])
 
   useEffect(() => {
     if (!token || status.kind !== 'ready' || locked) return
@@ -972,7 +1001,7 @@ export default function PlannerApp() {
     setSaving(true)
     setSaveFailed(false)
     setSaveMessage('')
-    const payload = fieldsForSave(fields, services, genderNeutral)
+    const payload = fieldsForSave(fields, services, genderNeutral, gigType)
     if (timelineWasEmpty.current && fields.Timeline === TIMELINE_PREFILL) delete payload.Timeline
     const result = await savePlanner(token, payload)
     setSaving(false)
@@ -989,16 +1018,16 @@ export default function PlannerApp() {
     setLastUpdated(savedAt)
     updatePlannerCacheFields(token, fields, savedAt)
     setSaveMessage('Saved')
-  }, [fields, genderNeutral, locked, saving, services, token])
+  }, [fields, genderNeutral, gigType, locked, saving, services, token])
 
   const sections = useMemo(() => {
-    const visible = visibleSections(services, fields, genderNeutral)
+    const visible = visibleSections(services, fields, genderNeutral, gigType)
     if (!genderNeutral) return visible
     return visible.map((section) => ({
       ...section,
       fields: section.fields.map((field) => neutralizeField(field, services)),
     }))
-  }, [services, fields, genderNeutral])
+  }, [services, fields, genderNeutral, gigType])
   const shownSections = useMemo(() => applyRemovedSections(sections, fields), [sections, fields])
   const removedSections = useMemo(() => removedSectionEntries(sections, fields), [sections, fields])
   const collapsedIds = useMemo(
@@ -1006,10 +1035,12 @@ export default function PlannerApp() {
     [fields],
   )
   const progressFields = useMemo(() => {
-    if (!timelinePdf?.url || (fields['Timeline PDF'] ?? '').trim()) return fields
-    return { ...fields, 'Timeline PDF': timelinePdf.url }
-  }, [fields, timelinePdf])
-  const progressCount = plannerProgressCount(shownSections, progressFields, services.knownVenue)
+    let next = fields
+    if (timelinePdf?.url && !(fields['Timeline PDF'] ?? '').trim()) next = { ...next, 'Timeline PDF': timelinePdf.url }
+    if (isWeddingGig(gigType) && (couplePhoto || couplePhotoUrl)) next = { ...next, [COUPLE_PHOTO_FIELD]: couplePhoto || couplePhotoUrl || 'yes' }
+    return next
+  }, [couplePhoto, couplePhotoUrl, fields, gigType, timelinePdf])
+  const progressCount = plannerProgressCount(shownSections, progressFields, services.knownVenue, isWeddingGig(gigType))
   const progress = progressCount.percent
   const progressLook = progressTone(progressCount)
   const contentSections = shownSections
@@ -1154,10 +1185,18 @@ export default function PlannerApp() {
             <span className="planner-top__sep" aria-hidden="true">
               •
             </span>
-            <span className="planner-top__product">Wedding planner</span>
+            <span className="planner-top__product">
+              {gigType === 'Party' ? 'Party planner' : gigType === 'Corporate' ? 'Corporate event planner' : 'Wedding planner'}
+            </span>
           </p>
           <p className="planner-top__brand planner-top__brand--short">
-            <a href="../">AHM - WEDDING MUSIC PLANNER</a>
+            <a href="../">
+              {gigType === 'Party'
+                ? 'AHM - PARTY MUSIC PLANNER'
+                : gigType === 'Corporate'
+                  ? 'AHM - CORPORATE EVENT MUSIC PLANNER'
+                  : 'AHM - WEDDING MUSIC PLANNER'}
+            </a>
           </p>
           {fromPipeline && basics.names.trim() && <p className="planner-top__names">{basics.names.trim()}</p>}
         </div>
@@ -1194,6 +1233,7 @@ export default function PlannerApp() {
 
         {status.kind === 'ready' && (
           <>
+            {isWeddingGig(gigType) ? (
             <CouplePhoto
               token={token}
               savedValue={couplePhoto}
@@ -1201,8 +1241,13 @@ export default function PlannerApp() {
               title={basics.names.trim() || 'Wedding details'}
               meta={welcomeBits.join(' · ')}
             />
+            ) : (
+              <header className="planner-event-head">
+                <h1>{gigType === 'Corporate' ? 'Corporate Event Music Planner' : 'Party Music Planner'}</h1>
+              </header>
+            )}
 
-            <WelcomeInfo live={services.live} dj={services.dj} />
+            {isWeddingGig(gigType) && <WelcomeInfo live={services.live} dj={services.dj} lockDays={lockDays} />}
 
 
             <form
@@ -1237,7 +1282,7 @@ export default function PlannerApp() {
                 const sectionFields = receptionGroup ? receptionGroup.fields : section.fields
                 let hideSubsection = false
                 return (
-                <section key={section.id} id={section.id} className={`planner-section${section.id === selectedId ? ' is-selected' : ''}${receptionGroup ? ' is-subsection' : ''}`}>
+                <section key={section.id} id={section.id} className={`planner-section${section.id === selectedId ? ' is-selected' : ''}${receptionGroup ? ' is-subsection' : ''}${section.id === 'ceremony' ? ' is-tone-ceremony' : ''}${section.id === 'cocktail-hour' ? ' is-tone-cocktail' : ''}${section.id === 'reception' ? ' is-tone-reception' : ''}${section.id === 'ceremony' && collapsedIds.has('ceremony') ? ' is-collapsed' : ''}`}>
                   {(!receptionGroup || (!wide && section.id === selectedId)) && (
                   <div className="planner-section__head">
                     {!wide && section.id === selectedId && (
@@ -1250,10 +1295,22 @@ export default function PlannerApp() {
                     {!receptionGroup && <h2>{section.title}</h2>}
                     {managed && !receptionGroup && (
                       <div className="planner-section__tools">
+                        {section.id === 'ceremony' && (
+                          <button type="button" onClick={() => toggleCollapsed('ceremony')}>
+                            {collapsedIds.has('ceremony') ? 'Expand' : 'Collapse'}
+                          </button>
+                        )}
                         <button type="button" onClick={() => removeManaged(section.id)}>
                           Remove
                         </button>
                       </div>
+                    )}
+                    {section.id === 'ceremony' && collapsedIds.has('ceremony') && (
+                      <ul className="planner-collapsed-songs">
+                        {collapsedCeremonySongs(fields).map((song) => (
+                          <li key={song}>{song}</li>
+                        ))}
+                      </ul>
                     )}
                   </div>
                   )}
@@ -1261,6 +1318,14 @@ export default function PlannerApp() {
                   {section.blurb && (
                     <p className="planner-callout">
                       <span>{section.blurb}</span>
+                    </p>
+                  )}
+                  {section.id === 'musical-preferences' && <p className="planner-event-policy">{EVENT_MUSIC_POLICY}</p>}
+                  {section.id === 'musical-preferences' && (
+                    <p>
+                      <a href={LIVE_SONG_LIST_URL} target="_blank" rel="noopener noreferrer">
+                        Anders&apos;s live song list
+                      </a>
                     </p>
                   )}
                   {section.id === 'ceremony' &&
@@ -1275,13 +1340,14 @@ export default function PlannerApp() {
                       ),
                     )}
                   {section.id === 'basics' && (
-                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} adminEditing={adminEditing} />
+                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} showTeam={isWeddingGig(gigType)} adminEditing={adminEditing} />
                   )}
                   {section.id === 'photo-booth' && (
                     <PhotoBoothPanel
                       knownVenue={services.knownVenue}
                       fields={fields}
                       locked={locked}
+                      neutral={!isWeddingGig(gigType)}
                       onChange={updateField}
                     />
                   )}
@@ -1392,6 +1458,13 @@ export default function PlannerApp() {
                           )}
                         </div>
                       )}
+                      {subId && !showField && (
+                        <ul className="planner-collapsed-songs">
+                          {collapsedSubsectionSongs(field.key, fields).map((song) => (
+                            <li key={song}>{song}</li>
+                          ))}
+                        </ul>
+                      )}
                       {showField && field.callout && (
                         <p className="planner-callout">
                           <span>{field.callout}</span>
@@ -1486,13 +1559,14 @@ export default function PlannerApp() {
                           services={services}
                           token={token}
                           repertoireOnly={
+                            !isWeddingGig(gigType) ||
                             usesLiveOnlyTemplate(services) ||
                             (!usesDjOnlyTemplate(services) &&
                               Boolean(SONG_LIVE_CONTROL[field.key]) &&
                               isLivePerformance(fields[SONG_LIVE_CONTROL[field.key]] ?? ''))
                           }
                           pickerMode={
-                            usesLiveOnlyTemplate(services)
+                            !isWeddingGig(gigType) || usesLiveOnlyTemplate(services)
                               ? 'live'
                               : usesDjOnlyTemplate(services)
                                 ? 'dj'
@@ -1546,6 +1620,27 @@ export default function PlannerApp() {
                             </div>
                           )
                         })()}
+                        {showField &&
+                          isWeddingGig(gigType) &&
+                          (LEARN_LIVE_SONG_KEYS as readonly string[]).includes(field.key) &&
+                          (fields[field.key] ?? '').trim() && (
+                          <LearnLiveOffer
+                            songKey={field.key}
+                            song={fields[field.key] ?? ''}
+                            requests={parseLearnLive(fields[LEARN_LIVE_FIELD])}
+                            services={services}
+                            fields={fields}
+                            onToggle={(key, song, on) => {
+                              const current = parseLearnLive(fieldsRef.current[LEARN_LIVE_FIELD])
+                              const next = on
+                                ? [...current.filter((item) => item.key !== key), { key, song }].slice(0, 3)
+                                : current.filter((item) => item.key !== key)
+                              const notes = syncLearnLiveNotes(fieldsRef.current['Songs to learn'] ?? '', next)
+                              updateField(LEARN_LIVE_FIELD, serializeLearnLive(next))
+                              updateField('Songs to learn', notes)
+                            }}
+                          />
+                        )}
                         {field.key === 'IG handle' && (
                           <p className="planner-ig-link">
                             <a
@@ -1610,11 +1705,11 @@ export default function PlannerApp() {
                   const status = sectionStatusLabel(tally, songs, section.title)
                   const subs = section.id === 'reception' ? receptionGroups(section) : []
                   const current = section.id === selectedId && !hashParts.anchor
-                  const boxClass = `planner-section-box is-${tone}${current ? ' is-current' : ''}`
+                  const boxClass = `planner-section-box is-${tone}${current ? ' is-current' : ''}${section.id === 'ceremony' ? ' is-tone-ceremony' : ''}${section.id === 'cocktail-hour' ? ' is-tone-cocktail' : ''}`
                   return (
                     <div key={section.id} className="planner-section-nav__group">
                       {section.id === 'reception' ? (
-                        <div className={`${boxClass} planner-section-box--heading`}>
+                        <div className={`${boxClass} planner-section-box--heading is-tone-reception`}>
                           <span className="planner-section-box__name">{section.title}</span>
                           {status && <span className="planner-section-box__pct">{status}</span>}
                         </div>

@@ -9,9 +9,10 @@ const PHONE = '215-407-8454'
 interface WelcomeInfoProps {
   live: boolean
   dj: boolean
+  lockDays?: number
 }
 
-export default function WelcomeInfo({ live, dj }: WelcomeInfoProps) {
+export default function WelcomeInfo({ live, dj, lockDays = 7 }: WelcomeInfoProps) {
   const [open, setOpen] = useState(false)
 
   return (
@@ -73,7 +74,7 @@ export default function WelcomeInfo({ live, dj }: WelcomeInfoProps) {
 
           <h2>Lockout date</h2>
           <p>
-            Your planner locks seven days before the wedding, so Anders can start preparing without a last-minute
+            Your planner locks {lockDays} {lockDays === 1 ? 'day' : 'days'} before the wedding, so Anders can start preparing without a last-minute
             change slipping through. You are always welcome to email last-minute changes to{' '}
             <a href={`mailto:${EMAIL}`}>{EMAIL}</a>.
           </p>

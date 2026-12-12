@@ -1,0 +1,549 @@
+import { useState, type ReactNode } from 'react'
+import VenueField from '../planner/VenueField'
+import type { VenueMatch } from '../planner/venueSearch'
+import { gigTypeLabel } from '../planner/gigType'
+import type { NotebookPatch } from './api'
+import {
+  BOOKING_TASKS,
+  PSK_LEAD_SOURCE,
+  balanceFromFees,
+  ceremonyRows,
+  danceRows,
+  lockDaysFor,
+  moneyLabel,
+  normalizeBookingTasks,
+  otherDetailRows,
+  paysForTeam,
+  photoBoothRows,
+  pskFee,
+  taskCounts,
+  timelineNote,
+} from './gig'
+import type { SongMomentRow } from '../planner/songLine'
+import type { PipelineCouple } from './types'
+
+function Section({
+  title,
+  tag,
+  summary,
+  defaultOpen,
+  children,
+}: {
+  title: string
+  tag?: string
+  summary?: string
+  defaultOpen: boolean
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(defaultOpen)
+  return (
+    <details className="pipeline-notebook" data-section={title} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        <span className="pipeline-notebook__title">{title}</span>
+        {tag && <span className="pipeline-tag">{tag}</span>}
+        {summary && <span className="pipeline-notebook__count">{summary}</span>}
+      </summary>
+      <div className="pipeline-notebook__body">{children}</div>
+    </details>
+  )
+}
+
+export default function GigNotebook({
+  couple,
+  leadSources,
+  startOpen,
+  onChange,
+  onSave,
+  onVenuePick,
+  onServices,
+}: {
+  couple: PipelineCouple
+  leadSources: string[]
+  startOpen: boolean
+  onChange: (next: PipelineCouple) => void
+  onSave: (patch: NotebookPatch) => void
+  onVenuePick: (place: VenueMatch) => void
+  onServices: (services: PipelineCouple['services']) => void
+}) {
+  const fields = couple.fields ?? {}
+  const wedding = couple.gigType === 'Wedding'
+  const sources = leadSources.includes(couple.leadSource) || !couple.leadSource ? leadSources : [couple.leadSource, ...leadSources]
+  const tasks = taskCounts(couple.bookingTasks)
+  const savedTasks = normalizeBookingTasks(couple.bookingTasks)
+  const performers = paysForTeam(couple.team, couple.teamPay)
+  const payValues = Object.values(performers).map((row) => row.pay)
+  if (couple.services.photobooth) payValues.push(couple.attendant.pay)
+  const referral = couple.leadSource === PSK_LEAD_SOURCE ? pskFee(couple.totalFee, payValues) : ''
+  const pdfNote = timelineNote(fields)
+
+  function patch(next: Partial<PipelineCouple>, save: NotebookPatch) {
+    onChange({ ...couple, ...next })
+    onSave(save)
+  }
+
+  function saveField(key: string, value: string) {
+    patch({ fields: { ...fields, [key]: value } }, { plannerFields: { [key]: value } })
+  }
+
+  return (
+    <div className="pipeline-notebooks">
+      <Section title="Basic info" tag="pipeline only" defaultOpen>
+        <label htmlFor={`names-${couple.token}`}>{wedding ? 'Couple names' : 'Client name'}</label>
+        <input
+          id={`names-${couple.token}`}
+          value={couple.names}
+          onChange={(event) => onChange({ ...couple, names: event.target.value })}
+          onBlur={(event) => onSave({ names: event.target.value })}
+        />
+        {!wedding && (
+          <>
+            <label htmlFor={`more-${couple.token}`}>More info</label>
+            <input
+              id={`more-${couple.token}`}
+              value={couple.moreInfo}
+              placeholder="Company, or the reason for the party"
+              onChange={(event) => onChange({ ...couple, moreInfo: event.target.value })}
+              onBlur={(event) => onSave({ moreInfo: event.target.value })}
+            />
+          </>
+        )}
+        <div className="pipeline-pair">
+          <div>
+            <label htmlFor={`date-${couple.token}`}>{wedding ? 'Wedding date' : 'Event date'}</label>
+            <input
+              id={`date-${couple.token}`}
+              type="date"
+              value={/^\d{4}-\d{2}-\d{2}$/.test(couple.date) ? couple.date : ''}
+              onChange={(event) => {
+                const date = event.target.value
+                onChange({ ...couple, date })
+                if (date) onSave({ date })
+              }}
+            />
+          </div>
+          <div>
+            <label htmlFor={`guests-${couple.token}`}>Guest count</label>
+            <input
+              id={`guests-${couple.token}`}
+              value={couple.guestCount}
+              onChange={(event) => onChange({ ...couple, guestCount: event.target.value })}
+              onBlur={(event) => onSave({ guestCount: event.target.value })}
+            />
+          </div>
+        </div>
+        <VenueField
+          id={`venue-${couple.token}`}
+          value={couple.venue}
+          onChange={(venue) => onChange({ ...couple, venue })}
+          onPick={onVenuePick}
+        />
+        <label htmlFor={`address-${couple.token}`}>Venue address</label>
+        <input
+          id={`address-${couple.token}`}
+          value={couple.venueAddress}
+          onChange={(event) => onChange({ ...couple, venueAddress: event.target.value })}
+          onBlur={(event) => onSave({ venueAddress: event.target.value })}
+        />
+        <div className="pipeline-pair">
+          <div>
+            <label htmlFor={`start-${couple.token}`}>Start time</label>
+            <input
+              id={`start-${couple.token}`}
+              value={couple.startTime}
+              onChange={(event) => onChange({ ...couple, startTime: event.target.value })}
+              onBlur={(event) => onSave({ startTime: event.target.value })}
+            />
+          </div>
+          <div>
+            <label htmlFor={`length-${couple.token}`}>Length of service</label>
+            <input
+              id={`length-${couple.token}`}
+              value={couple.length}
+              onChange={(event) => onChange({ ...couple, length: event.target.value })}
+              onBlur={(event) => onSave({ length: event.target.value })}
+            />
+          </div>
+        </div>
+        <label htmlFor={`lead-${couple.token}`}>Lead source</label>
+        {sources.length > 0 ? (
+          <select
+            id={`lead-${couple.token}`}
+            value={couple.leadSource}
+            onChange={(event) => patch({ leadSource: event.target.value }, { leadSource: event.target.value })}
+          >
+            <option value="">Select a lead source</option>
+            {sources.map((source) => (
+              <option key={source}>{source}</option>
+            ))}
+          </select>
+        ) : (
+          <input
+            id={`lead-${couple.token}`}
+            value={couple.leadSource}
+            placeholder="Lead source"
+            onChange={(event) => onChange({ ...couple, leadSource: event.target.value })}
+            onBlur={(event) => onSave({ leadSource: event.target.value })}
+          />
+        )}
+        <dl className="pipeline-money-summary">
+          <div>
+            <dt>Total amount</dt>
+            <dd>{moneyLabel(couple.totalFee)}</dd>
+          </div>
+          <div>
+            <dt>Retainer</dt>
+            <dd>{moneyLabel(couple.retainer)}</dd>
+          </div>
+          <div>
+            <dt>Balance due</dt>
+            <dd>{moneyLabel(couple.balance)}</dd>
+          </div>
+        </dl>
+        <label htmlFor={`lock-${couple.token}`}>Planner locks (days before event)</label>
+        <input
+          id={`lock-${couple.token}`}
+          inputMode="numeric"
+          value={couple.lockDays || String(lockDaysFor(couple))}
+          onChange={(event) => onChange({ ...couple, lockDays: event.target.value.replace(/[^\d]/g, '') })}
+          onBlur={(event) => onSave({ lockDays: event.target.value.replace(/[^\d]/g, '') || String(lockDaysFor(couple)) })}
+        />
+        <p className="pipeline-note">Services booked</p>
+        <div className="pipeline-service-toggles" role="group" aria-label="Services booked">
+          {(
+            [
+              ['live', 'Live'],
+              ['dj', 'DJ'],
+              ['photobooth', 'Photo booth'],
+            ] as const
+          )
+            .filter(([key]) => wedding || key !== 'dj')
+            .map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={couple.services[key]}
+                className={couple.services[key] ? 'is-on' : ''}
+                onClick={() => onServices({ ...couple.services, [key]: !couple.services[key] })}
+              >
+                {label}
+              </button>
+            ))}
+        </div>
+        <p className="pipeline-note">Gig type: {gigTypeLabel(couple.gigType)}</p>
+      </Section>
+
+      <Section title="Booking details" tag="pipeline only" defaultOpen={startOpen}>
+        <MoneyRow
+          id={`total-${couple.token}`}
+          label="Total fee"
+          amount={couple.totalFee}
+          paid={couple.totalPaid}
+          onAmount={(totalFee) => {
+            const balance = balanceFromFees(totalFee, couple.retainer)
+            onChange({ ...couple, totalFee, balance })
+          }}
+          onCommit={(totalFee) => {
+            const balance = balanceFromFees(totalFee, couple.retainer)
+            patch({ totalFee, balance }, { totalFee, balance })
+          }}
+          onPaid={(totalPaid) => patch({ totalPaid }, { totalPaid })}
+        />
+        <MoneyRow
+          id={`retainer-${couple.token}`}
+          label="Retainer"
+          amount={couple.retainer}
+          paid={couple.retainerPaid}
+          onAmount={(retainer) => {
+            const balance = balanceFromFees(couple.totalFee, retainer)
+            onChange({ ...couple, retainer, balance })
+          }}
+          onCommit={(retainer) => {
+            const balance = balanceFromFees(couple.totalFee, retainer)
+            patch({ retainer, balance }, { retainer, balance })
+          }}
+          onPaid={(retainerPaid) => patch({ retainerPaid }, { retainerPaid })}
+        />
+        <MoneyRow
+          id={`balance-${couple.token}`}
+          label="Balance"
+          amount={couple.balance}
+          paid={couple.balancePaid}
+          onAmount={(balance) => onChange({ ...couple, balance })}
+          onCommit={(balance) => patch({ balance }, { balance })}
+          onPaid={(balancePaid) => patch({ balancePaid }, { balancePaid })}
+        />
+        <p className="pipeline-note">Performers come from Your team.</p>
+        {Object.entries(performers).map(([name, row]) => (
+          <div className="pipeline-pay" key={name}>
+            <span>{name}</span>
+            <input
+              aria-label={`Pay for ${name}`}
+              inputMode="decimal"
+              value={row.pay}
+              placeholder="Pay"
+              onChange={(event) => {
+                const teamPay = { ...performers, [name]: { ...row, pay: event.target.value } }
+                onChange({ ...couple, teamPay })
+              }}
+              onBlur={(event) => {
+                const teamPay = { ...performers, [name]: { ...row, pay: event.target.value } }
+                onSave({ teamPay })
+              }}
+            />
+            <label>
+              <input
+                type="checkbox"
+                checked={row.added}
+                onChange={(event) => {
+                  const teamPay = { ...performers, [name]: { ...row, added: event.target.checked } }
+                  patch({ teamPay }, { teamPay })
+                }}
+              />
+              Added to sheets
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={row.paid}
+                onChange={(event) => {
+                  const teamPay = { ...performers, [name]: { ...row, paid: event.target.checked } }
+                  patch({ teamPay }, { teamPay })
+                }}
+              />
+              Paid
+            </label>
+          </div>
+        ))}
+        {couple.services.photobooth && (
+          <div className="pipeline-pay">
+            <input
+              aria-label="Photo booth attendant"
+              value={couple.attendant.name}
+              placeholder="Attendant name"
+              onChange={(event) => onChange({ ...couple, attendant: { ...couple.attendant, name: event.target.value } })}
+              onBlur={(event) => onSave({ attendant: { ...couple.attendant, name: event.target.value } })}
+            />
+            <input
+              aria-label="Attendant pay"
+              inputMode="decimal"
+              value={couple.attendant.pay}
+              placeholder="Pay"
+              onChange={(event) => onChange({ ...couple, attendant: { ...couple.attendant, pay: event.target.value } })}
+              onBlur={(event) => onSave({ attendant: { ...couple.attendant, pay: event.target.value } })}
+            />
+            <label>
+              <input
+                type="checkbox"
+                checked={couple.attendant.paid}
+                onChange={(event) => {
+                  const attendant = { ...couple.attendant, paid: event.target.checked }
+                  patch({ attendant }, { attendant })
+                }}
+              />
+              Paid
+            </label>
+          </div>
+        )}
+        {couple.leadSource === PSK_LEAD_SOURCE && (
+          <div className="pipeline-pay">
+            <span>PSK referral fee {referral ? moneyLabel(referral) : ''}</span>
+            <label>
+              <input
+                type="checkbox"
+                checked={couple.pskPaid}
+                onChange={(event) => patch({ pskPaid: event.target.checked }, { pskPaid: event.target.checked })}
+              />
+              Paid
+            </label>
+          </div>
+        )}
+      </Section>
+
+      <Section title="Your team" tag="shared with planner" defaultOpen>
+        <textarea
+          rows={4}
+          value={couple.team}
+          onChange={(event) => onChange({ ...couple, team: event.target.value, teamPay: paysForTeam(event.target.value, couple.teamPay) })}
+          onBlur={(event) => {
+            const team = event.target.value
+            const teamPay = paysForTeam(team, couple.teamPay)
+            patch({ team, teamPay }, { team, teamPay })
+          }}
+        />
+      </Section>
+
+      <Section title="Notes" tag="shared with planner" defaultOpen>
+        <label htmlFor={`shared-notes-${couple.token}`}>Notes</label>
+        <textarea
+          id={`shared-notes-${couple.token}`}
+          rows={4}
+          value={fields.Notes ?? ''}
+          onChange={(event) => onChange({ ...couple, fields: { ...fields, Notes: event.target.value } })}
+          onBlur={(event) => saveField('Notes', event.target.value)}
+        />
+        <label htmlFor={`private-${couple.token}`}>
+          Private notes <span className="pipeline-tag">pipeline only</span>
+        </label>
+        <textarea
+          id={`private-${couple.token}`}
+          rows={3}
+          value={couple.privateNotes ?? ''}
+          onChange={(event) => onChange({ ...couple, privateNotes: event.target.value })}
+          onBlur={(event) => onSave({ privateNotes: event.target.value })}
+        />
+      </Section>
+
+      <Section title="Songs to learn" tag="shared with planner" defaultOpen>
+        <textarea
+          rows={4}
+          value={fields['Songs to learn'] ?? ''}
+          onChange={(event) => onChange({ ...couple, fields: { ...fields, 'Songs to learn': event.target.value } })}
+          onBlur={(event) => saveField('Songs to learn', event.target.value)}
+        />
+      </Section>
+
+      <Section title="Timeline" tag="shared with planner" defaultOpen>
+        {pdfNote && <p className="pipeline-note">{pdfNote}</p>}
+        <textarea
+          rows={6}
+          value={fields.Timeline ?? ''}
+          onChange={(event) => onChange({ ...couple, fields: { ...fields, Timeline: event.target.value } })}
+          onBlur={(event) => saveField('Timeline', event.target.value)}
+        />
+      </Section>
+
+      {couple.services.photobooth && (
+        <Section title="Photo booth" tag="from planner" defaultOpen={startOpen}>
+          <div className="pipeline-pair">
+            <div>
+              <label htmlFor={`booth-start-${couple.token}`}>
+                Start <span className="pipeline-tag">pipeline only</span>
+              </label>
+              <input
+                id={`booth-start-${couple.token}`}
+                value={couple.boothStart}
+                onChange={(event) => onChange({ ...couple, boothStart: event.target.value })}
+                onBlur={(event) => onSave({ boothStart: event.target.value })}
+              />
+            </div>
+            <div>
+              <label htmlFor={`booth-end-${couple.token}`}>
+                End <span className="pipeline-tag">pipeline only</span>
+              </label>
+              <input
+                id={`booth-end-${couple.token}`}
+                value={couple.boothEnd}
+                onChange={(event) => onChange({ ...couple, boothEnd: event.target.value })}
+                onBlur={(event) => onSave({ boothEnd: event.target.value })}
+              />
+            </div>
+          </div>
+          <ReadRows rows={photoBoothRows(fields)} empty="Backdrop, template, logo, and props are filled in from the planner." />
+        </Section>
+      )}
+
+      {wedding && (
+        <Section title="Ceremony songs" tag="from planner" defaultOpen={startOpen}>
+          <SongMoments rows={ceremonyRows(couple)} empty="No ceremony songs yet." />
+        </Section>
+      )}
+      {wedding && (
+        <Section title="Special dances" tag="from planner" defaultOpen={startOpen}>
+          <SongMoments rows={danceRows(couple)} empty="No special dances yet." />
+        </Section>
+      )}
+      <Section title="Other details" tag="from planner" defaultOpen={startOpen}>
+        <ReadRows rows={otherDetailRows(fields, couple.gigType)} empty="Nothing else from the planner yet." />
+      </Section>
+      <Section title="Booking tasks" tag="pipeline only" summary={`${tasks.done}/${tasks.total}`} defaultOpen={startOpen}>
+        <ul className="pipeline-tasks">
+          {BOOKING_TASKS.map((task) => (
+            <li key={task}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={savedTasks[task] === true}
+                  onChange={(event) => {
+                    const bookingTasks = { ...savedTasks, [task]: event.target.checked }
+                    patch({ bookingTasks }, { bookingTasks })
+                  }}
+                />
+                {task}
+              </label>
+            </li>
+          ))}
+        </ul>
+      </Section>
+    </div>
+  )
+}
+
+function MoneyRow({
+  id,
+  label,
+  amount,
+  paid,
+  onAmount,
+  onCommit,
+  onPaid,
+}: {
+  id: string
+  label: string
+  amount: string
+  paid: boolean
+  onAmount: (value: string) => void
+  onCommit: (value: string) => void
+  onPaid: (paid: boolean) => void
+}) {
+  return (
+    <div className="pipeline-pay">
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        inputMode="decimal"
+        value={amount}
+        onChange={(event) => onAmount(event.target.value)}
+        onBlur={(event) => onCommit(event.target.value)}
+      />
+      <label>
+        <input type="checkbox" checked={paid} onChange={(event) => onPaid(event.target.checked)} /> Paid
+      </label>
+    </div>
+  )
+}
+
+function SongMoments({ rows, empty }: { rows: SongMomentRow[]; empty: string }) {
+  if (rows.length === 0) return <p className="pipeline-note">{empty}</p>
+  return (
+    <ul className="pipeline-songs">
+      {rows.map((row) => (
+        <li key={`${row.moment}-${row.song}`}>
+          <p className="pipeline-songs__moment">{row.moment}</p>
+          <p className="pipeline-songs__line">
+            {row.song && <span className="pipeline-songs__title">{row.song}</span>}
+            {(row.delivery || row.length) && (
+              <span className="pipeline-songs__tags">
+                {row.delivery && <span className="pipeline-songs__tag">{row.delivery}</span>}
+                {row.length && <span className="pipeline-songs__tag">{row.length}</span>}
+              </span>
+            )}
+          </p>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function ReadRows({ rows, empty }: { rows: Array<{ label: string; value: string }>; empty: string }) {
+  if (rows.length === 0) return <p className="pipeline-note">{empty}</p>
+  return (
+    <dl className="pipeline-readout">
+      {rows.map((row) => (
+        <div key={`${row.label}-${row.value}`}>
+          {row.label && <dt>{row.label}</dt>}
+          <dd>{row.value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}

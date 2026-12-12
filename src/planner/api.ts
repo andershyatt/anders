@@ -1,6 +1,7 @@
 import { PLANNER_API_URL } from './config'
 import { normalizePlannerTime } from './format'
 import { ALL_SERVICES, type BookedServices, type PlannerBasics } from './fields'
+import { gigTypeOf, resolvedLockDays, type GigType } from './gigType'
 
 export interface CoupleInfo {
   names?: string
@@ -25,8 +26,10 @@ export interface PlannerLoadSuccess {
   genderNeutral: boolean
   /** Couples-sheet value. Not a planner field. */
   bookingStatus: string
-  /** "Unlocked" when Anders has overridden the 7-day lock. Blank uses the date. */
+  /** "Unlocked" when Anders has overridden the lock. Blank uses the date. */
   lockOverride: '' | 'Unlocked'
+  gigType: GigType
+  lockDays: number
   lastUpdated?: string | number
 }
 
@@ -158,6 +161,11 @@ function parseLoad(value: unknown): PlannerLoadResult | null {
     genderNeutral: record.genderNeutral === true,
     bookingStatus: bookingStatusText(record.bookingStatus),
     lockOverride: record.lockOverride === 'Unlocked' ? 'Unlocked' : '',
+    gigType: gigTypeOf(typeof record.gigType === 'string' ? record.gigType : ''),
+    lockDays: resolvedLockDays(
+      gigTypeOf(typeof record.gigType === 'string' ? record.gigType : ''),
+      typeof record.lockDays === 'number' || typeof record.lockDays === 'string' ? record.lockDays : '',
+    ),
     lastUpdated:
       typeof lastUpdated === 'string' || typeof lastUpdated === 'number' ? lastUpdated : undefined,
   }

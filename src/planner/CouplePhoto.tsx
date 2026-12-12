@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import defaultCouplePhoto from '../assets/default-couple-photo.png'
 import { uploadCouplePhoto } from './api'
+import { DEFAULT_COUPLE_PHOTO } from './couplePhotoFrame'
 import { PhotoTooLargeError, blobToBase64, prepareCouplePhoto } from './preparePhoto'
-
-const REQUEST_TEXT =
-  "We'd be delighted if you could share a photo of yourselves here on the app. While it's entirely optional, it adds a personal touch and helps us feel like we know you better during the planning process."
 
 const SUBTITLE = 'Wedding Music'
 const LEAD =
@@ -18,39 +15,6 @@ interface CouplePhotoProps {
   meta: string
 }
 
-function PhotoPicker({
-  label,
-  className,
-  disabled,
-  onFile,
-  hideLabel = false,
-  inputId,
-}: {
-  label: string
-  className: string
-  disabled: boolean
-  onFile: (file: File | undefined) => void
-  hideLabel?: boolean
-  inputId?: string
-}) {
-  return (
-    <label className={className}>
-      {hideLabel ? <span className="sr-only">{label}</span> : label}
-      <input
-        id={inputId}
-        type="file"
-        accept="image/*"
-        disabled={disabled}
-        onChange={(event: ChangeEvent<HTMLInputElement>) => {
-          const file = event.target.files?.[0]
-          event.target.value = ''
-          onFile(file)
-        }}
-      />
-    </label>
-  )
-}
-
 export default function CouplePhoto({ token, savedValue, savedDataUrl, title, meta }: CouplePhotoProps) {
   const [localPreview, setLocalPreview] = useState<string | null>(null)
   const [uploadedDataUrl, setUploadedDataUrl] = useState<string | null>(null)
@@ -59,6 +23,7 @@ export default function CouplePhoto({ token, savedValue, savedDataUrl, title, me
   const [phase, setPhase] = useState<'idle' | 'uploading' | 'thankyou' | 'error'>('idle')
   const [message, setMessage] = useState('')
   const blobUrl = useRef<string | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     return () => {
@@ -96,7 +61,7 @@ export default function CouplePhoto({ token, savedValue, savedDataUrl, title, me
   const shown = freshRemoteReady ? uploadedDataUrl : localPreview || (remoteReady ? remoteOk : null)
   const alreadyReceived = savedValue.trim() !== ''
   const showReceived = !shown && phase !== 'uploading' && phase !== 'error' && (alreadyReceived || phase === 'thankyou')
-  const hasPhoto = Boolean(shown) || showReceived || phase === 'thankyou'
+  const usingDefault = !shown && !showReceived
 
   const onFile = (file: File | undefined) => {
     if (!file) return
@@ -136,31 +101,35 @@ export default function CouplePhoto({ token, savedValue, savedDataUrl, title, me
     })()
   }
 
-  const picker = (label: string, className: string, hideLabel = false, inputId?: string) => (
-    <PhotoPicker
-      label={label}
-      className={className}
+  const fileInput = (id: string) => (
+    <input
+      ref={inputRef}
+      id={id}
+      type="file"
+      accept="image/*"
       disabled={phase === 'uploading'}
-      hideLabel={hideLabel}
-      inputId={inputId}
-      onFile={onFile}
+      onChange={(event: ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files?.[0]
+        event.target.value = ''
+        onFile(file)
+      }}
     />
   )
 
-  const usingDefault = !shown && !showReceived
-
   if (usingDefault) {
+    const frameStyle = DEFAULT_COUPLE_PHOTO.src ? { backgroundImage: `url(${DEFAULT_COUPLE_PHOTO.src})` } : undefined
     return (
       <div className="planner-hero-wrap">
-        <section className="planner-hero is-default" aria-label="Couple photo">
-          {picker('Choose a photo', `planner-hero__pick${phase === 'uploading' ? ' is-disabled' : ''}`, true, 'couple-default-photo')}
-          <img className="planner-hero__image is-default" src={defaultCouplePhoto} alt="" />
+        <section className={`planner-hero is-request${DEFAULT_COUPLE_PHOTO.src ? ' has-photo-src' : ''}`} aria-label="Couple photo" style={frameStyle}>
+          <div className="planner-photo-card">
+            <h2>{DEFAULT_COUPLE_PHOTO.title}</h2>
+            <p>{DEFAULT_COUPLE_PHOTO.body}</p>
+            <label className={`planner-photo-add${phase === 'uploading' ? ' is-disabled' : ''}`}>
+              {phase === 'uploading' ? 'Sending…' : DEFAULT_COUPLE_PHOTO.action}
+              {fileInput('couple-default-photo')}
+            </label>
+          </div>
         </section>
-        <label htmlFor="couple-default-photo" className="planner-photo__hint">
-          <span className="planner-photo__hint-title">COUPLE PHOTO REQUEST</span>
-          <span className="planner-photo__hint-body">{REQUEST_TEXT}</span>
-          <span className="planner-photo__hint-action">ADD YOUR OWN PHOTO BY CLICKING THE PICTURE ABOVE</span>
-        </label>
         {phase === 'error' && (
           <p className="planner-photo__status planner-photo__status--error" role="alert">
             {message}
@@ -196,7 +165,10 @@ export default function CouplePhoto({ token, savedValue, savedDataUrl, title, me
               {meta && <p className="planner-meta">{meta}</p>}
             </div>
           </div>
-          {picker('Change photo', `planner-hero__pick${phase === 'uploading' ? ' is-disabled' : ''}`, true, 'couple-photo-file')}
+          <label className={`planner-hero__pick${phase === 'uploading' ? ' is-disabled' : ''}`}>
+            <span className="sr-only">Change photo</span>
+            {fileInput('couple-photo-file')}
+          </label>
         </section>
         {phase === 'error' && (
           <p className="planner-photo__status planner-photo__status--error" role="alert">
@@ -226,10 +198,10 @@ export default function CouplePhoto({ token, savedValue, savedDataUrl, title, me
             {message}
           </p>
         )}
-        {picker(
-          phase === 'uploading' ? 'Sending…' : hasPhoto ? 'Replace photo' : 'Choose a photo',
-          `btn planner-photo__pick${phase === 'uploading' ? ' is-disabled' : ''}`,
-        )}
+        <label className={`btn planner-photo__pick${phase === 'uploading' ? ' is-disabled' : ''}`}>
+          {phase === 'uploading' ? 'Sending…' : 'Replace photo'}
+          {fileInput('couple-photo-replace')}
+        </label>
       </section>
     </>
   )

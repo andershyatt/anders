@@ -1,7 +1,21 @@
+import type { GigType } from '../planner/gigType'
+
 export interface BookedServices {
   live: boolean
   dj: boolean
   photobooth: boolean
+}
+
+export interface PerformerPay {
+  pay: string
+  added: boolean
+  paid: boolean
+}
+
+export interface BoothAttendant {
+  name: string
+  pay: string
+  paid: boolean
 }
 
 export interface PipelineCouple {
@@ -11,6 +25,11 @@ export interface PipelineCouple {
   venue: string
   venueAddress: string
   eventType: string
+  gigType: GigType
+  moreInfo: string
+  leadSource: string
+  /** Blank uses 7 days for weddings and 3 for party or corporate. */
+  lockDays: string
   startTime: string
   length: string
   guestCount: string
@@ -22,6 +41,18 @@ export interface PipelineCouple {
   genderNeutral: boolean
   knownVenue: boolean
   photo: string
+  totalFee: string
+  totalPaid: boolean
+  retainer: string
+  retainerPaid: boolean
+  balance: string
+  balancePaid: boolean
+  teamPay: Record<string, PerformerPay>
+  boothStart: string
+  boothEnd: string
+  attendant: BoothAttendant
+  pskPaid: boolean
+  bookingTasks: Record<string, boolean>
   /** Planner answers, when the admin list includes them. Omitted on an older backend. */
   fields?: Record<string, string>
   /** Couples-sheet stamp. Empty until Apps Script records it. */
@@ -31,9 +62,11 @@ export interface PipelineCouple {
   slug?: string
   /** Sections changed on the last save, such as "Ceremony › Processional". */
   lastSections?: string
-  /** Blank follows the 7-day lock. Unlocked keeps the planner open. */
+  /** Blank follows the per-gig lock. Unlocked keeps the planner open. */
   lockOverride?: '' | 'Unlocked'
 }
+
+export const EMPTY_ATTENDANT: BoothAttendant = { name: '', pay: '', paid: false }
 
 export interface PipelineDetail extends PipelineCouple {
   fields: Record<string, string>

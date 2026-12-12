@@ -130,11 +130,12 @@ export function formatCoupleDate(value: string): string {
   return `${WEEKDAYS[date.getDay()]}, ${MONTHS[monthIndex]} ${ordinalDay(day)}, ${year}`
 }
 
-/** Calendar date seven days before a YYYY-MM-DD event date. */
-export function lockoutDate(eventDate: string): string {
+/** Calendar date a number of days before a YYYY-MM-DD event date. Weddings default to 7. */
+export function lockoutDate(eventDate: string, days = 7): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(eventDate.trim())
   if (!match) return ''
-  const utc = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) - 7))
+  const span = Number.isFinite(days) && days >= 0 ? Math.min(Math.floor(days), 365) : 7
+  const utc = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) - span))
   const year = utc.getUTCFullYear()
   const month = String(utc.getUTCMonth() + 1).padStart(2, '0')
   const day = String(utc.getUTCDate()).padStart(2, '0')
@@ -162,10 +163,7 @@ export function choiceGroupIsLong(options: readonly string[]): boolean {
   return options.some((option) => option.trim().length > SHORT_CHOICE_LABEL)
 }
 
-const CLOCK_FIELD_KEYS = new Set([
-  'How late is the photographer scheduled?',
-  'How late is the videographer scheduled?',
-])
+const CLOCK_FIELD_KEYS = new Set<string>()
 
 function clockFromNumbers(hour: number, minutes: string): string | null {
   if (!Number.isInteger(hour) || hour > 23 || hour < 0) return null
@@ -247,9 +245,9 @@ export function normalizePlannerTimes(fields: Record<string, string>): Record<st
   return changed ? next : fields
 }
 
-export function plannerLocked(eventDate: string, now = new Date(), override = ''): boolean {
+export function plannerLocked(eventDate: string, now = new Date(), override = '', days = 7): boolean {
   if (override.trim().toLowerCase() === 'unlocked') return false
-  const lock = lockoutDate(eventDate)
+  const lock = lockoutDate(eventDate, days)
   if (!lock) return false
   return todayInNewYork(now) >= lock
 }

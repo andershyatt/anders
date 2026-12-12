@@ -1,0 +1,241 @@
+import { defaultLockDays, gigTypeLabel, gigTypeOf, resolvedLockDays, type GigType } from '../planner/gigType'
+import { ceremonyMomentRows, songTitleArtist, specialDanceRows, type SongMomentRow } from '../planner/songLine'
+import { EMPTY_ATTENDANT, type PipelineCouple } from './types'
+
+export const PSK_LEAD_SOURCE = 'PSK (Pat & Sean Kelly)'
+
+export const BOOKING_TASKS = [
+  'Contract signed',
+  'Retainer received',
+  'Added to calendar',
+  'Added to gig log',
+  'Lead tracking sheet updated',
+  'Team confirmed',
+  'Planner sent',
+  'Booking processed',
+] as const
+
+export type BookingTask = (typeof BOOKING_TASKS)[number]
+
+/** Older cards used a longer name for the calendar task. Dropped tasks are ignored. */
+const TASK_ALIASES: Record<string, BookingTask> = {
+  'Date added to the calendar': 'Added to calendar',
+}
+
+const BOOKING_TASK_SET = new Set<string>(BOOKING_TASKS)
+
+export function normalizeBookingTasks(raw: Record<string, boolean> | undefined): Record<string, boolean> {
+  const next: Record<string, boolean> = {}
+  for (const [name, on] of Object.entries(raw ?? {})) {
+    const mapped = TASK_ALIASES[name] ?? name
+    if (!BOOKING_TASK_SET.has(mapped)) continue
+    next[mapped] = next[mapped] === true || on === true
+  }
+  return next
+}
+
+export function moneyNumber(value: string): number {
+  const parsed = Number(String(value).replace(/[$,]/g, '').trim())
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+export function moneyLabel(value: string): string {
+  if (!value.trim()) return '—'
+  return moneyNumber(value).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+}
+
+/** Balance follows total minus retainer unless the field is cleared. */
+export function balanceFromFees(total: string, retainer: string): string {
+  if (!total.trim() && !retainer.trim()) return ''
+  return (moneyNumber(total) - moneyNumber(retainer)).toFixed(2)
+}
+
+export function performerNames(team: string): string[] {
+  const lines = team
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  if (lines.length === 1 && lines[0].includes(',')) {
+    return lines[0]
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean)
+  }
+  return lines
+}
+
+export function taskCounts(tasks: Record<string, boolean>): { done: number; total: number } {
+  const normalized = normalizeBookingTasks(tasks)
+  const done = BOOKING_TASKS.filter((task) => normalized[task]).length
+  return { done, total: BOOKING_TASKS.length }
+}
+
+export function pskFee(total: string, pays: string[]): string {
+  if (!total.trim()) return ''
+  const base = moneyNumber(total) - pays.reduce((sum, pay) => sum + moneyNumber(pay), 0)
+  return (Math.round(base * 0.05 * 100) / 100).toFixed(2)
+}
+
+export function lockDaysFor(couple: Pick<PipelineCouple, 'gigType' | 'lockDays'>): number {
+  return resolvedLockDays(couple.gigType, couple.lockDays)
+}
+
+export function cardHeading(couple: Pick<PipelineCouple, 'gigType' | 'names' | 'date'>, dateLabel: string): string {
+  if (couple.gigType === 'Wedding') return couple.names || 'Untitled couple'
+  return [couple.names || 'Untitled client', gigTypeLabel(couple.gigType), dateLabel].filter(Boolean).join(', ')
+}
+
+export function emptyPay(): PipelineCouple['teamPay'][string] {
+  return { pay: '', added: false, paid: false }
+}
+
+export function paysForTeam(team: string, saved: PipelineCouple['teamPay']): PipelineCouple['teamPay'] {
+  const next: PipelineCouple['teamPay'] = {}
+  for (const name of performerNames(team)) next[name] = saved[name] ?? emptyPay()
+  return next
+}
+
+const PHOTO_BOOTH_ROWS: Array<{ label: string; keys: string[] }> = [
+  { label: 'Backdrop', keys: ['Photo Booth: Backdrop', 'Photo Booth backdrop'] },
+  { label: 'Template', keys: ['Photo Booth: Template', 'Photo Booth template'] },
+  { label: 'Logo / text', keys: ['Photo Booth: Personalization', 'Photo Booth logo/text'] },
+  { label: 'Props', keys: ['Photo Booth: Props', 'Photo Booth props'] },
+]
+
+export function photoBoothRows(fields: Record<string, string>): Array<{ label: string; value: string }> {
+  return PHOTO_BOOTH_ROWS.flatMap((row) => {
+    const value = row.keys.map((key) => displayValue(fields[key] ?? '')).find((item) => item.trim())
+    return value ? [{ label: row.label, value }] : []
+  })
+}
+
+const SKIP_OTHER = new Set([
+  'Couple photo',
+  'Names',
+  'Event type',
+  'Event date',
+  'Venue',
+  'Venue address',
+  'Start time',
+  'Length of service',
+  'Guest count',
+  'Who did you book?',
+  'Notes',
+  'Basic notes',
+  'Songs to learn',
+  'Timeline',
+  'Timeline PDF',
+  'Floor plan PDF',
+  'Removed sections',
+  'Collapsed sections',
+  'Section renames',
+  'Learn live requests',
+  'Event music notes',
+  'Event songs',
+  "Couple's first dance song",
+  'First dance format (live/DJ, full/shortened)',
+  'Father/daughter dance song',
+  'Father/daughter format',
+  'Mother/son dance song',
+  'Mother/son format',
+  'Extra parent dances',
+  'Last song of the night with guests',
+  'Last song format',
+  'Private last dance',
+  'Private last dance format',
+  'Wedding party processional song',
+  'Wedding party processional style (instrumental/vocals)',
+  'Bridal processional song',
+  'Bridal processional style',
+  'Additional processional song',
+  'Additional processional style',
+  'Recessional song',
+  'Recessional style',
+  'Photo Booth: Backdrop',
+  'Photo Booth: Template',
+  'Photo Booth: Personalization',
+  'Photo Booth: Props',
+  'Photo Booth backdrop',
+  'Photo Booth template',
+  'Photo Booth logo/text',
+  'Photo Booth props',
+  'Photo Booth start/end',
+])
+
+export function otherDetailRows(fields: Record<string, string>, gigType: GigType): Array<{ label: string; value: string }> {
+  const rows: Array<{ label: string; value: string }> = []
+  if (gigType !== 'Wedding') {
+    const notes = (fields['Event music notes'] ?? '').trim()
+    if (notes) rows.push({ label: 'Music notes', value: notes })
+    const songs = displayValue(fields['Event songs'] ?? '')
+    if (songs) rows.push({ label: 'Songs', value: songs })
+  }
+  for (const [key, raw] of Object.entries(fields)) {
+    if (SKIP_OTHER.has(key) || key.startsWith('Photo Booth:')) continue
+    const value = displayValue(raw)
+    if (!value) continue
+    rows.push({ label: key, value })
+  }
+  return rows
+}
+
+export function ceremonyRows(couple: PipelineCouple): SongMomentRow[] {
+  return ceremonyMomentRows(couple.fields ?? {}, couple.services, couple.genderNeutral)
+}
+
+export function danceRows(couple: PipelineCouple): SongMomentRow[] {
+  return specialDanceRows(couple.fields ?? {}, couple.services)
+}
+
+function displayValue(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed === '[]' || trimmed === '{}') return ''
+  if (trimmed.startsWith('[')) {
+    try {
+      const data = JSON.parse(trimmed) as unknown
+      if (Array.isArray(data)) {
+        const lines = data.flatMap((item) => {
+          if (typeof item === 'string') return item.trim() ? [item.trim()] : []
+          if (!item || typeof item !== 'object') return []
+          const title = String((item as { title?: string }).title ?? '').trim()
+          const artist = String((item as { artist?: string }).artist ?? '').trim()
+          if (title) return [songTitleArtist(artist ? `${title} – ${artist}` : title)]
+          return []
+        })
+        return lines.join(', ')
+      }
+    } catch {
+      return trimmed
+    }
+  }
+  return trimmed
+}
+
+export function timelineNote(fields: Record<string, string> | undefined): string {
+  const pdf = (fields?.['Timeline PDF'] ?? '').trim()
+  return pdf ? 'A timeline PDF was added.' : ''
+}
+
+export function ensureCouple(couple: PipelineCouple): PipelineCouple {
+  return {
+    ...couple,
+    gigType: couple.gigType ?? gigTypeOf(couple.eventType),
+    moreInfo: couple.moreInfo ?? '',
+    leadSource: couple.leadSource ?? '',
+    lockDays: couple.lockDays ?? '',
+    totalFee: couple.totalFee ?? '',
+    totalPaid: couple.totalPaid === true,
+    retainer: couple.retainer ?? '',
+    retainerPaid: couple.retainerPaid === true,
+    balance: couple.balance ?? '',
+    balancePaid: couple.balancePaid === true,
+    teamPay: couple.teamPay ?? {},
+    boothStart: couple.boothStart ?? '',
+    boothEnd: couple.boothEnd ?? '',
+    attendant: couple.attendant ?? { ...EMPTY_ATTENDANT },
+    pskPaid: couple.pskPaid === true,
+    bookingTasks: normalizeBookingTasks(couple.bookingTasks),
+  }
+}
+
+export { defaultLockDays, gigTypeLabel, songTitleArtist }
