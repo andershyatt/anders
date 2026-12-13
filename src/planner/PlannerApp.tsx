@@ -1282,7 +1282,7 @@ export default function PlannerApp() {
                 const sectionFields = receptionGroup ? receptionGroup.fields : section.fields
                 let hideSubsection = false
                 return (
-                <section key={section.id} id={section.id} className={`planner-section${section.id === selectedId ? ' is-selected' : ''}${receptionGroup ? ' is-subsection' : ''}${section.id === 'ceremony' ? ' is-tone-ceremony' : ''}${section.id === 'cocktail-hour' ? ' is-tone-cocktail' : ''}${section.id === 'reception' ? ' is-tone-reception' : ''}${section.id === 'ceremony' && collapsedIds.has('ceremony') ? ' is-collapsed' : ''}`}>
+                <section key={section.id} id={section.id} className={`planner-section${section.id === selectedId ? ' is-selected' : ''}${receptionGroup ? ' is-subsection' : ''}${section.id === 'ceremony' && collapsedIds.has('ceremony') ? ' is-collapsed' : ''}`}>
                   {(!receptionGroup || (!wide && section.id === selectedId)) && (
                   <div className="planner-section__head">
                     {!wide && section.id === selectedId && (
@@ -1709,7 +1709,7 @@ export default function PlannerApp() {
                   return (
                     <div key={section.id} className="planner-section-nav__group">
                       {section.id === 'reception' ? (
-                        <div className={`${boxClass} planner-section-box--heading is-tone-reception`}>
+                        <div className={`${boxClass} planner-section-box--heading`}>
                           <span className="planner-section-box__name">{section.title}</span>
                           {status && <span className="planner-section-box__pct">{status}</span>}
                         </div>

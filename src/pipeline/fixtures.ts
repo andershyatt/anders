@@ -117,7 +117,7 @@ export const FIXTURE_COUPLES: PipelineCouple[] = [
     date: '2027-09-18',
     bookingStatus: 'Booked',
     moreInfo: 'Annual client dinner',
-    leadSource: 'Referral',
+    leadSource: 'T',
     services: { live: true, dj: false, photobooth: true },
     team: 'Anders Hyatt\nBen Solis',
     venue: 'The Franklin Institute',

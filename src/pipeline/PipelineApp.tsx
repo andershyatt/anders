@@ -26,13 +26,13 @@ import { stageOf, type BookingStage, type PipelineCouple, type PipelineDetail } 
 import { useStandalone } from '../standalone'
 import GigNotebook from './GigNotebook'
 import { cardHeading } from './gig'
-import { gigTypeLabel, type GigType } from '../planner/gigType'
+import { gigTypeLabel } from '../planner/gigType'
+import LeadSourceSelect from './LeadSourceSelect'
 import { FIXTURE_COUPLES, FIXTURE_SOURCES, fixtureMode } from './fixtures'
 import type { NotebookPatch } from './api'
 
 const STAGES: BookingStage[] = ['Booked', 'Not booked', 'Completed']
 const ADD_STAGES: Array<'Booked' | 'Not booked'> = ['Booked', 'Not booked']
-const GIG_FILTERS: Array<'All' | GigType> = ['All', 'Wedding', 'Party', 'Corporate']
 const STAGE_FILTER_KEY = 'anders-pipeline-booking-stages'
 
 function asStage(value: unknown): BookingStage | null {
@@ -91,7 +91,10 @@ function updatedLineFor(couple: PipelineCouple): string {
 }
 
 function cardControl(target: EventTarget | null): boolean {
-  return target instanceof Element && Boolean(target.closest('button, a, input, textarea, select, label, .pipeline-dialog-backdrop'))
+  return (
+    target instanceof Element &&
+    Boolean(target.closest('button, a, input, textarea, select, label, summary, details, .pipeline-notebooks, .pipeline-dialog-backdrop'))
+  )
 }
 
 /** Close a tab opened for the info sheet. If Safari will not close it, leave a short note instead of about:blank. */
@@ -205,7 +208,6 @@ export default function PipelineApp() {
   const [couples, setCouples] = useState<PipelineCouple[]>(cachedCouples ?? [])
   const [leadSources, setLeadSources] = useState<string[]>(fixture ? FIXTURE_SOURCES : [])
   const [activeStage, setActiveStage] = useState<BookingStage>(readStoredStage)
-  const [gigFilter, setGigFilter] = useState<'All' | GigType>('All')
   const [status, setStatus] = useState<'gate' | 'loading' | 'ready' | 'error'>(() => {
     if (fixture) return 'ready'
     if (!storedAdminKey()) return 'gate'
@@ -242,27 +244,14 @@ export default function PipelineApp() {
   })
 
   const visible = useMemo(
-    () =>
-      sortCouples(couples).filter(
-        (couple) => matchesStages(couple, activeStage) && (gigFilter === 'All' || couple.gigType === gigFilter),
-      ),
-    [couples, activeStage, gigFilter],
+    () => sortCouples(couples).filter((couple) => matchesStages(couple, activeStage)),
+    [couples, activeStage],
   )
   const stageCounts = useMemo(() => {
     const counts: Record<BookingStage, number> = { Booked: 0, 'Not booked': 0, Completed: 0 }
     for (const couple of couples) counts[stageOf(couple.bookingStatus)] += 1
     return counts
   }, [couples])
-  const gigCounts = useMemo(() => {
-    const inStage = couples.filter((couple) => matchesStages(couple, activeStage))
-    return {
-      All: inStage.length,
-      Wedding: inStage.filter((couple) => couple.gigType === 'Wedding').length,
-      Party: inStage.filter((couple) => couple.gigType === 'Party').length,
-      Corporate: inStage.filter((couple) => couple.gigType === 'Corporate').length,
-    }
-  }, [couples, activeStage])
-
   function applyFresh(list: PipelineCouple[]) {
     setCouples((current) =>
       list.map((item) => {
@@ -526,19 +515,6 @@ export default function PipelineApp() {
               {adding ? 'Close form' : 'Add gig'}
             </button>
           </div>
-          <div className="pipeline-filters pipeline-gig-filters" role="group" aria-label="Gig type">
-            {GIG_FILTERS.map((gig) => (
-              <button
-                key={gig}
-                type="button"
-                className={gigFilter === gig ? 'is-on booked' : ''}
-                aria-pressed={gigFilter === gig}
-                onClick={() => setGigFilter(gig)}
-              >
-                {gig === 'Corporate' ? 'Corporate' : gig} ({gigCounts[gig]})
-              </button>
-            ))}
-          </div>
         </div>
       )}
       </div>
@@ -724,16 +700,12 @@ export default function PipelineApp() {
                 <label htmlFor="team">Your team</label>
                 <textarea id="team" rows={5} value={form.team} onChange={(event) => setForm({ ...form, team: event.target.value })} />
                 <label htmlFor="lead-source">Lead source</label>
-                {leadSources.length > 0 ? (
-                  <select id="lead-source" value={form.leadSource} onChange={(event) => setForm({ ...form, leadSource: event.target.value })}>
-                    <option value="">Select a lead source</option>
-                    {leadSources.map((source) => (
-                      <option key={source}>{source}</option>
-                    ))}
-                  </select>
-                ) : (
-                  <input id="lead-source" value={form.leadSource} placeholder="Lead source" onChange={(event) => setForm({ ...form, leadSource: event.target.value })} />
-                )}
+                <LeadSourceSelect
+                  id="lead-source"
+                  value={form.leadSource}
+                  options={leadSources}
+                  onChange={(leadSource) => setForm({ ...form, leadSource })}
+                />
                 <label htmlFor="status">Booking status</label>
                 <select
                   id="status"
