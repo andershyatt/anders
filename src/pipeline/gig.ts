@@ -50,18 +50,98 @@ export function balanceFromFees(total: string, retainer: string): string {
   return (moneyNumber(total) - moneyNumber(retainer)).toFixed(2)
 }
 
+const ROLE_WORDS = new Set([
+  'dj',
+  'emcee',
+  'mc',
+  'vocals',
+  'vocalist',
+  'guitar',
+  'guitarist',
+  'band',
+  'live',
+  'acoustic',
+  'sax',
+  'saxophone',
+  'keys',
+  'piano',
+  'bass',
+  'drums',
+  'drummer',
+  'violin',
+  'fiddle',
+  'singer',
+  'singing',
+  'and',
+  'with',
+  'the',
+  'a',
+  'an',
+  'plus',
+  'or',
+  '&',
+])
+
+function isRolePhrase(value: string): boolean {
+  const words = value
+    .toLowerCase()
+    .replace(/[^a-z&]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+  return words.length > 0 && words.every((word) => ROLE_WORDS.has(word))
+}
+
+/** Drop "(DJ and emcee)" and leftover fragments such as "emcee)". Keep the person's name. */
+function personName(raw: string): string {
+  let text = raw.trim()
+  if (!text) return ''
+  text = text.replace(/\s*\(([^)]*)\)/g, (_match, inner: string) => (isRolePhrase(inner) ? '' : ' '))
+  text = text.replace(/\s+/g, ' ').trim()
+  const bare = text.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim()
+  if (!bare || isRolePhrase(bare)) return ''
+  return text
+}
+
+/** Commas inside parentheses stay with that person, so "(DJ, emcee)" is not a second name. */
+function splitPeople(line: string): string[] {
+  const parts: string[] = []
+  let current = ''
+  let depth = 0
+  for (const char of line) {
+    if (char === '(') depth += 1
+    else if (char === ')' && depth > 0) depth -= 1
+    if (char === ',' && depth === 0) {
+      if (current.trim()) parts.push(current.trim())
+      current = ''
+      continue
+    }
+    current += char
+  }
+  if (current.trim()) parts.push(current.trim())
+  return parts
+}
+
 export function performerNames(team: string): string[] {
   const lines = team
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
-  if (lines.length === 1 && lines[0].includes(',')) {
-    return lines[0]
-      .split(',')
-      .map((part) => part.trim())
-      .filter(Boolean)
+  const chunks = lines.length === 1 ? splitPeople(lines[0]) : lines
+  const names: string[] = []
+  for (const chunk of chunks) {
+    const name = personName(chunk)
+    if (name) names.push(name)
   }
-  return lines
+  return names
+}
+
+/** http(s) address for a contract link. Other text stays plain. */
+export function contractUrl(value: string): string {
+  const text = value.trim()
+  if (!text || /\s/.test(text)) return ''
+  if (/^https?:\/\//i.test(text)) return text
+  if (/^[a-z0-9.-]+\.[a-z]{2,}([/?#].*)?$/i.test(text)) return `https://${text}`
+  return ''
 }
 
 export function taskCounts(tasks: Record<string, boolean>): { done: number; total: number } {
@@ -319,6 +399,10 @@ export function ensureCouple(couple: PipelineCouple): PipelineCouple {
     moreInfo: couple.moreInfo ?? '',
     leadSource: couple.leadSource ?? '',
     lockDays: couple.lockDays ?? '',
+    contractLink: couple.contractLink ?? '',
+    dateBooked: couple.dateBooked ?? '',
+    clientEmail: couple.clientEmail ?? '',
+    clientPhone: couple.clientPhone ?? '',
     totalFee: couple.totalFee ?? '',
     totalPaid: couple.totalPaid === true,
     retainer: couple.retainer ?? '',

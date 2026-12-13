@@ -9,7 +9,7 @@ var PAGE_URL = 'https://andershyatt.github.io/anders/planner/';
 var SPREADSHEET_ID = '1qi3JkuJ2FS-5RH-JXcK7L-8nt-M_0QsWleOo4zYUaXs';
 var LEAD_SOURCES_ID = '1lbyktWt-15ixT9ukohe__1brg6U0o4rATtH7lJF95o4';
 var LEAD_SOURCES_TAB = 'Lead sources';
-var GIG_HEADERS = ['Gig type', 'More info', 'Lead source', 'Planner lock days', 'Total fee', 'Total fee paid', 'Retainer', 'Retainer paid', 'Balance', 'Balance paid', 'Team pay', 'Photo booth start', 'Photo booth end', 'Photo booth attendant', 'PSK referral paid', 'Booking tasks'];
+var GIG_HEADERS = ['Gig type', 'More info', 'Lead source', 'Planner lock days', 'Total fee', 'Total fee paid', 'Retainer', 'Retainer paid', 'Balance', 'Balance paid', 'Team pay', 'Photo booth start', 'Photo booth end', 'Photo booth attendant', 'PSK referral paid', 'Booking tasks', 'Contract link', 'Date booked', 'Client email', 'Client phone'];
 var NOTIFY_EMAIL = 'anders@andershyattmusic.com';
 var CHANGE_LOG_SHEET = 'ChangeLog';
 var CHANGE_HEADERS = ['When', 'Token', 'Couple', 'By', 'Field', 'Before', 'After'];
@@ -1854,6 +1854,10 @@ function coupleSummary_(get, txt, date) {
     })(),
     pskPaid: yesFlag_(get('PSK referral paid')),
     bookingTasks: jsonObject_(get('Booking tasks')),
+    contractLink: txt('Contract link'),
+    dateBooked: dayOf_(get('Date booked'), txt('Date booked')),
+    clientEmail: txt('Client email'),
+    clientPhone: txt('Client phone'),
     photo: '',
     lastUpdated: updatedStamp_(get('Last Updated')),
     updatedBy: who === 'Anders' || who === 'couple' ? who : ''
@@ -2043,6 +2047,18 @@ function adminSetStatus_(body) {
   if (body.pskPaid != null) putGig_('PSK referral paid', body.pskPaid ? 'Yes' : 'No');
   if (body.boothStart != null) putGig_('Photo booth start', clean(body.boothStart, 80));
   if (body.boothEnd != null) putGig_('Photo booth end', clean(body.boothEnd, 80));
+  if (body.contractLink != null) putGig_('Contract link', clean(body.contractLink, 2000));
+  if (body.clientEmail != null) putGig_('Client email', clean(body.clientEmail, 200));
+  if (body.clientPhone != null) putGig_('Client phone', clean(body.clientPhone, 80));
+  if (body.dateBooked != null) {
+    var bookedOn = String(body.dateBooked).trim();
+    if (bookedOn && !/^(\d{4})-(\d{2})-(\d{2})$/.test(bookedOn)) return json_({ ok: false, error: 'bad_date' });
+    var bookedCol = headers.indexOf('Date booked');
+    if (bookedCol >= 0) {
+      sh.getRange(couple.row, bookedCol + 1).setNumberFormat('@');
+      sh.getRange(couple.row, bookedCol + 1).setValue(bookedOn);
+    }
+  }
   if (body.plannerFields && typeof body.plannerFields === 'object') {
     writePlannerFields_(couple.token, body.plannerFields);
     if (body.plannerFields['Who did you book?'] != null) writeCoupleTeam_(couple, String(body.plannerFields['Who did you book?']).slice(0, 5000));
@@ -2065,7 +2081,11 @@ function adminSetStatus_(body) {
     || body.retainer != null
     || body.balance != null
     || body.teamPay != null
-    || body.plannerFields != null;
+    || body.plannerFields != null
+    || body.contractLink != null
+    || body.dateBooked != null
+    || body.clientEmail != null
+    || body.clientPhone != null;
   if (touchedOther) {
     var updated = headers.indexOf('Last Updated');
     var by = headers.indexOf('Updated by');
