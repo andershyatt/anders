@@ -42,7 +42,11 @@ export function coupleProgress(couple: PipelineCouple): number | null {
     if (value.trim()) fields[key] = value
   }
   const timeline = fields.Timeline ?? ''
-  fields.Timeline = timeline.trim() === '' ? TIMELINE_PREFILL : stripOldTimelineHeader(timeline)
+  if ((couple.gigType ?? 'Wedding') === 'Wedding') {
+    fields.Timeline = timeline.trim() === '' ? TIMELINE_PREFILL : stripOldTimelineHeader(timeline)
+  } else {
+    fields.Timeline = stripOldTimelineHeader(timeline)
+  }
   const choices = cocktailMusicChoices(services)
   if (choices.length === 1) fields['Cocktail hour music type'] = choices[0]
   const gigType = couple.gigType ?? 'Wedding'

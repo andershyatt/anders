@@ -9,6 +9,7 @@ import {
   balanceFromFees,
   ceremonyRows,
   danceRows,
+  isAnders,
   lockDaysFor,
   moneyLabel,
   normalizeBookingTasks,
@@ -71,7 +72,9 @@ export default function GigNotebook({
   const tasks = taskCounts(couple.bookingTasks)
   const savedTasks = normalizeBookingTasks(couple.bookingTasks)
   const performers = paysForTeam(couple.team, couple.teamPay)
-  const payValues = Object.values(performers).map((row) => row.pay)
+  const payValues = Object.entries(performers)
+    .filter(([name]) => !isAnders(name))
+    .map(([, row]) => row.pay)
   if (couple.services.photobooth) payValues.push(couple.attendant.pay)
   const referral = couple.leadSource === PSK_LEAD_SOURCE ? pskFee(couple.totalFee, payValues) : ''
   const pdfNote = timelineNote(fields)
@@ -190,14 +193,7 @@ export default function GigNotebook({
             <dd>{moneyLabel(couple.balance)}</dd>
           </div>
         </dl>
-        <label htmlFor={`lock-${couple.token}`}>Planner locks (days before event)</label>
-        <input
-          id={`lock-${couple.token}`}
-          inputMode="numeric"
-          value={couple.lockDays || String(lockDaysFor(couple))}
-          onChange={(event) => onChange({ ...couple, lockDays: event.target.value.replace(/[^\d]/g, '') })}
-          onBlur={(event) => onSave({ lockDays: event.target.value.replace(/[^\d]/g, '') || String(lockDaysFor(couple)) })}
-        />
+        <LockDaysField couple={couple} onChange={onChange} onSave={onSave} />
         <p className="pipeline-note">Services booked</p>
         <div className="pipeline-service-toggles" role="group" aria-label="Services booked">
           {(
@@ -264,47 +260,47 @@ export default function GigNotebook({
           onPaid={(balancePaid) => patch({ balancePaid }, { balancePaid })}
         />
         <p className="pipeline-note">Performers come from Your team.</p>
-        {Object.entries(performers).map(([name, row]) => (
-          <div className="pipeline-pay" key={name}>
-            <span>{name}</span>
-            <input
-              aria-label={`Pay for ${name}`}
-              inputMode="decimal"
-              value={row.pay}
-              placeholder="Pay"
-              onChange={(event) => {
-                const teamPay = { ...performers, [name]: { ...row, pay: event.target.value } }
-                onChange({ ...couple, teamPay })
-              }}
-              onBlur={(event) => {
-                const teamPay = { ...performers, [name]: { ...row, pay: event.target.value } }
-                onSave({ teamPay })
-              }}
-            />
-            <label>
+        {Object.entries(performers).map(([name, row]) =>
+          isAnders(name) ? (
+            <div className="pipeline-pay" key={name}>
+              <span>{name}</span>
+            </div>
+          ) : (
+            <div className="pipeline-pay" key={name}>
+              <span>{name}</span>
               <input
-                type="checkbox"
+                aria-label={`Pay for ${name}`}
+                inputMode="decimal"
+                value={row.pay}
+                placeholder="Pay"
+                onChange={(event) => {
+                  const teamPay = { ...performers, [name]: { ...row, pay: event.target.value } }
+                  onChange({ ...couple, teamPay })
+                }}
+                onBlur={(event) => {
+                  const teamPay = { ...performers, [name]: { ...row, pay: event.target.value } }
+                  onSave({ teamPay })
+                }}
+              />
+              <Tick
                 checked={row.added}
-                onChange={(event) => {
-                  const teamPay = { ...performers, [name]: { ...row, added: event.target.checked } }
+                label="Added to sheets"
+                onChange={(added) => {
+                  const teamPay = { ...performers, [name]: { ...row, added } }
                   patch({ teamPay }, { teamPay })
                 }}
               />
-              Added to sheets
-            </label>
-            <label>
-              <input
-                type="checkbox"
+              <Tick
                 checked={row.paid}
-                onChange={(event) => {
-                  const teamPay = { ...performers, [name]: { ...row, paid: event.target.checked } }
+                label="Paid"
+                onChange={(paid) => {
+                  const teamPay = { ...performers, [name]: { ...row, paid } }
                   patch({ teamPay }, { teamPay })
                 }}
               />
-              Paid
-            </label>
-          </div>
-        ))}
+            </div>
+          ),
+        )}
         {couple.services.photobooth && (
           <div className="pipeline-pay">
             <input
@@ -322,30 +318,24 @@ export default function GigNotebook({
               onChange={(event) => onChange({ ...couple, attendant: { ...couple.attendant, pay: event.target.value } })}
               onBlur={(event) => onSave({ attendant: { ...couple.attendant, pay: event.target.value } })}
             />
-            <label>
-              <input
-                type="checkbox"
-                checked={couple.attendant.paid}
-                onChange={(event) => {
-                  const attendant = { ...couple.attendant, paid: event.target.checked }
-                  patch({ attendant }, { attendant })
-                }}
-              />
-              Paid
-            </label>
+            <Tick
+              checked={couple.attendant.paid}
+              label="Paid"
+              onChange={(paid) => {
+                const attendant = { ...couple.attendant, paid }
+                patch({ attendant }, { attendant })
+              }}
+            />
           </div>
         )}
         {couple.leadSource === PSK_LEAD_SOURCE && (
           <div className="pipeline-pay">
             <span>PSK referral fee {referral ? moneyLabel(referral) : ''}</span>
-            <label>
-              <input
-                type="checkbox"
-                checked={couple.pskPaid}
-                onChange={(event) => patch({ pskPaid: event.target.checked }, { pskPaid: event.target.checked })}
-              />
-              Paid
-            </label>
+            <Tick
+              checked={couple.pskPaid}
+              label="Paid"
+              onChange={(pskPaid) => patch({ pskPaid }, { pskPaid })}
+            />
           </div>
         )}
       </Section>
@@ -450,22 +440,81 @@ export default function GigNotebook({
         <ul className="pipeline-tasks">
           {BOOKING_TASKS.map((task) => (
             <li key={task}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={savedTasks[task] === true}
-                  onChange={(event) => {
-                    const bookingTasks = { ...savedTasks, [task]: event.target.checked }
-                    patch({ bookingTasks }, { bookingTasks })
-                  }}
-                />
-                {task}
-              </label>
+              <Tick
+                checked={savedTasks[task] === true}
+                label={task}
+                onChange={(on) => {
+                  const bookingTasks = { ...savedTasks, [task]: on }
+                  patch({ bookingTasks }, { bookingTasks })
+                }}
+              />
             </li>
           ))}
         </ul>
       </Section>
     </div>
+  )
+}
+
+function Tick({
+  checked,
+  label,
+  onChange,
+}: {
+  checked: boolean
+  label: string
+  onChange: (next: boolean) => void
+}) {
+  return (
+    <span className="pipeline-tick" onClick={(event) => event.stopPropagation()} onPointerUp={(event) => event.stopPropagation()}>
+      <input
+        type="checkbox"
+        checked={checked}
+        onClick={(event) => event.stopPropagation()}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <button type="button" className="pipeline-tick__text" onClick={() => onChange(!checked)}>
+        {label}
+      </button>
+    </span>
+  )
+}
+
+function LockDaysField({
+  couple,
+  onChange,
+  onSave,
+}: {
+  couple: PipelineCouple
+  onChange: (next: PipelineCouple) => void
+  onSave: (patch: NotebookPatch) => void
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const stored = couple.lockDays.trim()
+  const neverSet = stored === ''
+  const unlocked = stored === '0'
+  const fallback = String(lockDaysFor({ ...couple, lockDays: '' }))
+  const shown = draft !== null ? draft : neverSet ? fallback : unlocked ? '' : stored
+  return (
+    <>
+      <label htmlFor={`lock-${couple.token}`}>Planner locks (days before event)</label>
+      <input
+        id={`lock-${couple.token}`}
+        inputMode="numeric"
+        value={shown}
+        onFocus={() => setDraft(neverSet ? fallback : unlocked ? '' : stored)}
+        onChange={(event) => setDraft(event.target.value.replace(/[^\d]/g, ''))}
+        onBlur={() => {
+          const digits = (draft ?? shown).replace(/[^\d]/g, '')
+          const next = digits === '' || digits === '0' ? '0' : String(Math.min(Number.parseInt(digits, 10), 365))
+          setDraft(null)
+          if (next === stored) return
+          onChange({ ...couple, lockDays: next })
+          onSave({ lockDays: next })
+        }}
+      />
+      {unlocked && draft === null && <p className="pipeline-lock is-open">No lock</p>}
+    </>
   )
 }
 
@@ -496,9 +545,7 @@ function MoneyRow({
         onChange={(event) => onAmount(event.target.value)}
         onBlur={(event) => onCommit(event.target.value)}
       />
-      <label>
-        <input type="checkbox" checked={paid} onChange={(event) => onPaid(event.target.checked)} /> Paid
-      </label>
+      <Tick checked={paid} label="Paid" onChange={onPaid} />
     </div>
   )
 }

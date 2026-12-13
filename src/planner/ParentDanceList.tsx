@@ -1,6 +1,12 @@
 import SongField from './SongField'
 import { blankParentDance, parseExtraParentDances, serializeExtraParentDances, type ExtraParentDance } from './parentDances'
 
+function danceIsLive(format: string): boolean {
+  const text = format.trim().toLowerCase()
+  if (!text || text.includes('dj')) return false
+  return text.includes('live')
+}
+
 export default function ParentDanceList({
   value,
   formats,
@@ -44,6 +50,8 @@ export default function ParentDanceList({
           <SongField
             id={`extra-dance-song-${dance.id}`}
             label="Song"
+            repertoireOnly={danceIsLive(dance.format)}
+            momentKey={`extra:${dance.id}`}
             value={dance.song}
             multiline={false}
             placeholder="Search or type a song"

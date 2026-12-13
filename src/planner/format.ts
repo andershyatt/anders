@@ -247,6 +247,7 @@ export function normalizePlannerTimes(fields: Record<string, string>): Record<st
 
 export function plannerLocked(eventDate: string, now = new Date(), override = '', days = 7): boolean {
   if (override.trim().toLowerCase() === 'unlocked') return false
+  if (days <= 0) return false
   const lock = lockoutDate(eventDate, days)
   if (!lock) return false
   return todayInNewYork(now) >= lock

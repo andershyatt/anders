@@ -5,6 +5,7 @@ export interface SongMatch {
   artwork: string
   /** What gets written into the field. */
   label: string
+  trackViewUrl?: string
 }
 
 interface ItunesTrack {
@@ -12,6 +13,7 @@ interface ItunesTrack {
   trackName?: string
   artistName?: string
   artworkUrl60?: string
+  trackViewUrl?: string
 }
 
 interface ItunesResponse {
@@ -46,12 +48,14 @@ function tracksFrom(data: ItunesResponse): SongMatch[] {
     const title = track.trackName?.trim()
     if (!title || track.trackId == null) continue
     const artist = track.artistName?.trim() ?? ''
+    const trackViewUrl = track.trackViewUrl?.trim() ?? ''
     matches.push({
       id: String(track.trackId),
       title,
       artist,
       artwork: track.artworkUrl60 ?? '',
       label: songLabel(title, artist),
+      ...(trackViewUrl.startsWith('https://') ? { trackViewUrl } : {}),
     })
   }
   return matches
@@ -124,16 +128,18 @@ function matchesFromProxy(value: unknown): SongMatch[] {
   const matches: SongMatch[] = []
   for (const item of songs) {
     if (!item || typeof item !== 'object') continue
-    const record = item as { id?: unknown; title?: unknown; artist?: unknown; artwork?: unknown }
+    const record = item as { id?: unknown; title?: unknown; artist?: unknown; artwork?: unknown; trackViewUrl?: unknown }
     const title = typeof record.title === 'string' ? record.title.trim() : ''
     if (!title) continue
     const artist = typeof record.artist === 'string' ? record.artist.trim() : ''
+    const trackViewUrl = typeof record.trackViewUrl === 'string' ? record.trackViewUrl.trim() : ''
     matches.push({
       id: typeof record.id === 'string' && record.id ? record.id : songLabel(title, artist),
       title,
       artist,
       artwork: typeof record.artwork === 'string' ? record.artwork : '',
       label: songLabel(title, artist),
+      ...(trackViewUrl.startsWith('https://') ? { trackViewUrl } : {}),
     })
   }
   return matches

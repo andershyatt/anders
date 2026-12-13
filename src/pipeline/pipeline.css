@@ -397,8 +397,25 @@ body {
   font-weight: 600;
 }
 
-.pipeline-tasks input {
+.pipeline-tick {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.pipeline-tick input {
   width: auto;
+  margin: 0;
+}
+
+.pipeline-tick__text {
+  border: 0;
+  background: transparent;
+  padding: 0.15rem 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .pipeline-cards {

@@ -374,7 +374,7 @@ function loadResponse_(token) {
       knownVenue: couple.knownVenue === true,
       lockOverride: couple.lockOverride === 'Unlocked' ? 'Unlocked' : '',
       gigType: couple.gigType || 'Wedding',
-      lockDays: couple.lockDays || (couple.gigType === 'Wedding' ? 7 : 3),
+      lockDays: couple.lockDays,
       lastUpdated: lastUpdated
     });
   } catch (err) {
@@ -412,7 +412,7 @@ function doPost(e) {
       var lockDate = couple.date instanceof Date ? Utilities.formatDate(couple.date, 'America/New_York', 'yyyy-MM-dd') : String(couple.date || '').trim();
       var lockedOn = lockoutIso_(lockDate, couple.lockDays);
       var today = Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd');
-      if (couple.lockOverride !== 'Unlocked' && lockedOn && today >= lockedOn && !adminOk_(body.adminKey)) return json_({ ok: false, error: 'locked' });
+      if (couple.lockDays !== 0 && couple.lockOverride !== 'Unlocked' && lockedOn && today >= lockedOn && !adminOk_(body.adminKey)) return json_({ ok: false, error: 'locked' });
     }
     var incoming = (body.fields && typeof body.fields === 'object') ? body.fields : {};
 
@@ -1739,6 +1739,7 @@ function lockoutIso_(eventDate, days) {
   if (!match) return '';
   var span = parseInt(days, 10);
   if (!isFinite(span) || span < 0) span = 7;
+  if (span === 0) return '';
   span = Math.min(span, 365);
   var utc = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) - span));
   return Utilities.formatDate(utc, 'UTC', 'yyyy-MM-dd');
@@ -1767,7 +1768,8 @@ function searchSongs_(body) {
         id: String(track.trackId || title),
         title: title,
         artist: String(track.artistName || '').trim(),
-        artwork: String(track.artworkUrl60 || '')
+        artwork: String(track.artworkUrl60 || ''),
+        trackViewUrl: String(track.trackViewUrl || '')
       });
     });
     var payload = { ok: true, songs: songs };
@@ -2025,7 +2027,10 @@ function adminSetStatus_(body) {
   if (body.leadSource != null) putGig_('Lead source', clean(body.leadSource, 200));
   if (body.startTime != null) putGig_('Start Time', plannerTime_(clean(body.startTime, 100)));
   if (body.length != null) putGig_('Length of Service', clean(body.length, 100));
-  if (body.lockDays != null) putGig_('Planner lock days', String(lockDaysOf_(body.lockDays, couple.gigType)));
+  if (body.lockDays != null) {
+    var rawDays = String(body.lockDays).trim();
+    putGig_('Planner lock days', rawDays === '' || rawDays === '0' ? '0' : String(lockDaysOf_(rawDays, couple.gigType)));
+  }
   if (body.totalFee != null) putGig_('Total fee', clean(body.totalFee, 40));
   if (body.totalPaid != null) putGig_('Total fee paid', body.totalPaid ? 'Yes' : 'No');
   if (body.retainer != null) putGig_('Retainer', clean(body.retainer, 40));
