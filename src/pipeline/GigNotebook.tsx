@@ -20,6 +20,7 @@ import {
   timelineNote,
 } from './gig'
 import type { SongMomentRow } from '../planner/songLine'
+import LeadSourceSelect from './LeadSourceSelect'
 import type { PipelineCouple } from './types'
 
 function Section({
@@ -67,7 +68,6 @@ export default function GigNotebook({
 }) {
   const fields = couple.fields ?? {}
   const wedding = couple.gigType === 'Wedding'
-  const sources = leadSources.includes(couple.leadSource) || !couple.leadSource ? leadSources : [couple.leadSource, ...leadSources]
   const tasks = taskCounts(couple.bookingTasks)
   const savedTasks = normalizeBookingTasks(couple.bookingTasks)
   const performers = paysForTeam(couple.team, couple.teamPay)
@@ -86,7 +86,12 @@ export default function GigNotebook({
   }
 
   return (
-    <div className="pipeline-notebooks">
+    <div
+      className="pipeline-notebooks"
+      onPointerDown={(event) => event.stopPropagation()}
+      onPointerUp={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+    >
       <Section title="Basic info" tag="pipeline only" defaultOpen>
         <label htmlFor={`names-${couple.token}`}>{wedding ? 'Couple names' : 'Client name'}</label>
         <input
@@ -165,26 +170,12 @@ export default function GigNotebook({
           </div>
         </div>
         <label htmlFor={`lead-${couple.token}`}>Lead source</label>
-        {sources.length > 0 ? (
-          <select
-            id={`lead-${couple.token}`}
-            value={couple.leadSource}
-            onChange={(event) => patch({ leadSource: event.target.value }, { leadSource: event.target.value })}
-          >
-            <option value="">Select a lead source</option>
-            {sources.map((source) => (
-              <option key={source}>{source}</option>
-            ))}
-          </select>
-        ) : (
-          <input
-            id={`lead-${couple.token}`}
-            value={couple.leadSource}
-            placeholder="Lead source"
-            onChange={(event) => onChange({ ...couple, leadSource: event.target.value })}
-            onBlur={(event) => onSave({ leadSource: event.target.value })}
-          />
-        )}
+        <LeadSourceSelect
+          id={`lead-${couple.token}`}
+          value={couple.leadSource}
+          options={leadSources}
+          onChange={(leadSource) => patch({ leadSource }, { leadSource })}
+        />
         <dl className="pipeline-money-summary">
           <div>
             <dt>Total amount</dt>

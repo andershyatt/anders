@@ -256,29 +256,6 @@
   text-decoration: none;
 }
 
-.planner-section.is-tone-ceremony {
-  background: #e7f0dc;
-  border-color: #8aa36a;
-}
-
-.planner-section.is-tone-cocktail {
-  background: #e4eef4;
-  border-color: #7f9aab;
-}
-
-.planner-section.is-tone-reception {
-  background: #f6f0e4;
-  border-color: #c4b49a;
-}
-
-.planner-section-box.is-tone-ceremony {
-  background: #e7f0dc;
-}
-
-.planner-section-box.is-tone-cocktail {
-  background: #e4eef4;
-}
-
 .planner-collapsed-songs {
   margin: 0.15rem 0 0.85rem;
   padding: 0;
@@ -1394,22 +1371,12 @@
   background: #efe6da;
 }
 
-.planner-section-box.is-tone-ceremony,
-.planner-section.is-tone-ceremony,
-.planner-section.is-selected.is-tone-ceremony {
+.planner-section-box.is-tone-ceremony {
   background: #e7f0dc;
 }
 
-.planner-section-box.is-tone-cocktail,
-.planner-section.is-tone-cocktail,
-.planner-section.is-selected.is-tone-cocktail {
+.planner-section-box.is-tone-cocktail {
   background: #e4eef4;
-}
-
-.planner-section-box.is-tone-reception,
-.planner-section.is-tone-reception,
-.planner-section.is-selected.is-tone-reception {
-  background: #f6f0e4;
 }
 
 .planner-section-box__pct {
