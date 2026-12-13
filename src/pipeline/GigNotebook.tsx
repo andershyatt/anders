@@ -7,18 +7,28 @@ import {
   BOOKING_TASKS,
   PSK_LEAD_SOURCE,
   balanceFromFees,
+  basicInfoSummary,
+  bookingPaySummary,
   ceremonyRows,
+  ceremonySummary,
   danceRows,
+  danceSummary,
   isAnders,
+  learnSongSummary,
   lockDaysFor,
   moneyLabel,
   normalizeBookingTasks,
   otherDetailRows,
+  otherDetailSummary,
   paysForTeam,
   photoBoothRows,
+  photoBoothSummary,
   pskFee,
   taskCounts,
+  teamSummary,
   timelineNote,
+  timelineSummary,
+  writtenSummary,
 } from './gig'
 import type { SongMomentRow } from '../planner/songLine'
 import LeadSourceSelect from './LeadSourceSelect'
@@ -95,7 +105,7 @@ export default function GigNotebook({
       onPointerUp={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
     >
-      <Section title="Basic info" tag="pipeline only" defaultOpen>
+      <Section title="Basic info" tag="pipeline only" summary={basicInfoSummary(couple)} defaultOpen>
         <label htmlFor={`names-${couple.token}`}>{wedding ? 'Couple names' : 'Client name'}</label>
         <input
           id={`names-${couple.token}`}
@@ -115,7 +125,7 @@ export default function GigNotebook({
             />
           </>
         )}
-        <div className="pipeline-pair">
+        <div className="pipeline-pair pipeline-pair--date">
           <div>
             <label htmlFor={`date-${couple.token}`}>{wedding ? 'Wedding date' : 'Event date'}</label>
             <input
@@ -179,20 +189,6 @@ export default function GigNotebook({
           options={leadSources}
           onChange={(leadSource) => patch({ leadSource }, { leadSource })}
         />
-        <dl className="pipeline-money-summary">
-          <div>
-            <dt>Total amount</dt>
-            <dd>{moneyLabel(couple.totalFee)}</dd>
-          </div>
-          <div>
-            <dt>Retainer</dt>
-            <dd>{moneyLabel(couple.retainer)}</dd>
-          </div>
-          <div>
-            <dt>Balance due</dt>
-            <dd>{moneyLabel(couple.balance)}</dd>
-          </div>
-        </dl>
         <LockDaysField couple={couple} onChange={onChange} onSave={onSave} />
         <p className="pipeline-note">Services booked</p>
         <div className="pipeline-service-toggles" role="group" aria-label="Services booked">
@@ -219,12 +215,14 @@ export default function GigNotebook({
         <p className="pipeline-note">Gig type: {gigTypeLabel(couple.gigType)}</p>
       </Section>
 
-      <Section title="Booking details" tag="pipeline only" defaultOpen={startOpen}>
+      <Section title="Booking details" tag="pipeline only" summary={bookingPaySummary(couple)} defaultOpen={startOpen}>
         <MoneyRow
           id={`total-${couple.token}`}
           label="Total fee"
           amount={couple.totalFee}
-          paid={couple.totalPaid}
+          paid={false}
+          showPaid={false}
+          aside={couple.retainerPaid && couple.balancePaid ? 'Paid in full' : ''}
           onAmount={(totalFee) => {
             const balance = balanceFromFees(totalFee, couple.retainer)
             onChange({ ...couple, totalFee, balance })
@@ -233,7 +231,6 @@ export default function GigNotebook({
             const balance = balanceFromFees(totalFee, couple.retainer)
             patch({ totalFee, balance }, { totalFee, balance })
           }}
-          onPaid={(totalPaid) => patch({ totalPaid }, { totalPaid })}
         />
         <MoneyRow
           id={`retainer-${couple.token}`}
@@ -260,12 +257,9 @@ export default function GigNotebook({
           onPaid={(balancePaid) => patch({ balancePaid }, { balancePaid })}
         />
         <p className="pipeline-note">Performers come from Your team.</p>
-        {Object.entries(performers).map(([name, row]) =>
-          isAnders(name) ? (
-            <div className="pipeline-pay" key={name}>
-              <span>{name}</span>
-            </div>
-          ) : (
+        {Object.entries(performers)
+          .filter(([name]) => !isAnders(name))
+          .map(([name, row]) => (
             <div className="pipeline-pay" key={name}>
               <span>{name}</span>
               <input
@@ -299,8 +293,7 @@ export default function GigNotebook({
                 }}
               />
             </div>
-          ),
-        )}
+          ))}
         {couple.services.photobooth && (
           <div className="pipeline-pay">
             <input
@@ -340,7 +333,7 @@ export default function GigNotebook({
         )}
       </Section>
 
-      <Section title="Your team" tag="shared with planner" defaultOpen>
+      <Section title="Your team" tag="shared with planner" summary={teamSummary(couple.team)} defaultOpen>
         <textarea
           rows={4}
           value={couple.team}
@@ -353,20 +346,10 @@ export default function GigNotebook({
         />
       </Section>
 
-      <Section title="Notes" tag="shared with planner" defaultOpen>
-        <label htmlFor={`shared-notes-${couple.token}`}>Notes</label>
-        <textarea
-          id={`shared-notes-${couple.token}`}
-          rows={4}
-          value={fields.Notes ?? ''}
-          onChange={(event) => onChange({ ...couple, fields: { ...fields, Notes: event.target.value } })}
-          onBlur={(event) => saveField('Notes', event.target.value)}
-        />
-        <label htmlFor={`private-${couple.token}`}>
-          Private notes <span className="pipeline-tag">pipeline only</span>
-        </label>
+      <Section title="Private notes" tag="pipeline only" summary={writtenSummary(couple.privateNotes)} defaultOpen={false}>
         <textarea
           id={`private-${couple.token}`}
+          aria-label="Private notes"
           rows={3}
           value={couple.privateNotes ?? ''}
           onChange={(event) => onChange({ ...couple, privateNotes: event.target.value })}
@@ -374,7 +357,18 @@ export default function GigNotebook({
         />
       </Section>
 
-      <Section title="Songs to learn" tag="shared with planner" defaultOpen>
+      <Section title="Additional Notes" tag="shared with planner" summary={writtenSummary(fields.Notes)} defaultOpen={false}>
+        <textarea
+          id={`shared-notes-${couple.token}`}
+          aria-label="Additional Notes"
+          rows={4}
+          value={fields.Notes ?? ''}
+          onChange={(event) => onChange({ ...couple, fields: { ...fields, Notes: event.target.value } })}
+          onBlur={(event) => saveField('Notes', event.target.value)}
+        />
+      </Section>
+
+      <Section title="Songs to learn" tag="shared with planner" summary={learnSongSummary(fields['Songs to learn'])} defaultOpen={false}>
         <textarea
           rows={4}
           value={fields['Songs to learn'] ?? ''}
@@ -383,7 +377,7 @@ export default function GigNotebook({
         />
       </Section>
 
-      <Section title="Timeline" tag="shared with planner" defaultOpen>
+      <Section title="Timeline" tag="shared with planner" summary={timelineSummary(fields)} defaultOpen={false}>
         {pdfNote && <p className="pipeline-note">{pdfNote}</p>}
         <textarea
           rows={6}
@@ -394,7 +388,7 @@ export default function GigNotebook({
       </Section>
 
       {couple.services.photobooth && (
-        <Section title="Photo booth" tag="from planner" defaultOpen={startOpen}>
+        <Section title="Photo booth" tag="from planner" summary={photoBoothSummary(couple)} defaultOpen={startOpen}>
           <div className="pipeline-pair">
             <div>
               <label htmlFor={`booth-start-${couple.token}`}>
@@ -424,16 +418,16 @@ export default function GigNotebook({
       )}
 
       {wedding && (
-        <Section title="Ceremony songs" tag="from planner" defaultOpen={startOpen}>
+        <Section title="Ceremony songs" tag="from planner" summary={ceremonySummary(couple)} defaultOpen={startOpen}>
           <SongMoments rows={ceremonyRows(couple)} empty="No ceremony songs yet." />
         </Section>
       )}
       {wedding && (
-        <Section title="Special dances" tag="from planner" defaultOpen={startOpen}>
+        <Section title="Special dances" tag="from planner" summary={danceSummary(couple)} defaultOpen={startOpen}>
           <SongMoments rows={danceRows(couple)} empty="No special dances yet." />
         </Section>
       )}
-      <Section title="Other details" tag="from planner" defaultOpen={startOpen}>
+      <Section title="Other details" tag="from planner" summary={otherDetailSummary(couple)} defaultOpen={startOpen}>
         <ReadRows rows={otherDetailRows(fields, couple.gigType)} empty="Nothing else from the planner yet." />
       </Section>
       <Section title="Booking tasks" tag="pipeline only" summary={`${tasks.done}/${tasks.total}`} defaultOpen={startOpen}>
@@ -523,6 +517,8 @@ function MoneyRow({
   label,
   amount,
   paid,
+  showPaid = true,
+  aside = '',
   onAmount,
   onCommit,
   onPaid,
@@ -531,9 +527,11 @@ function MoneyRow({
   label: string
   amount: string
   paid: boolean
+  showPaid?: boolean
+  aside?: string
   onAmount: (value: string) => void
   onCommit: (value: string) => void
-  onPaid: (paid: boolean) => void
+  onPaid?: (paid: boolean) => void
 }) {
   return (
     <div className="pipeline-pay">
@@ -545,7 +543,8 @@ function MoneyRow({
         onChange={(event) => onAmount(event.target.value)}
         onBlur={(event) => onCommit(event.target.value)}
       />
-      <Tick checked={paid} label="Paid" onChange={onPaid} />
+      {showPaid && onPaid && <Tick checked={paid} label="Paid" onChange={onPaid} />}
+      {aside && <span className="pipeline-paid-note">{aside}</span>}
     </div>
   )
 }
