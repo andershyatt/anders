@@ -186,8 +186,11 @@
     display: none;
   }
 
-  .planner-top__brand--short {
+  .planner-top__brand.planner-top__brand--short {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    white-space: normal;
   }
 }
 

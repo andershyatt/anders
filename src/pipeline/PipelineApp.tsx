@@ -896,21 +896,32 @@ function CoupleCard({
     key === 'photobooth' ? 'PB' : label,
   )
 
+  const coupleRef = useRef(couple)
+  coupleRef.current = couple
+
   async function save(patch: NotebookPatch) {
     const { plannerFields, services, ...rest } = patch
+    const current = coupleRef.current
     const next: PipelineCouple = {
-      ...couple,
+      ...current,
       ...rest,
-      services: services ? { ...couple.services, live: services.live ?? couple.services.live, dj: services.dj ?? couple.services.dj, photobooth: services.photobooth ?? couple.services.photobooth } : couple.services,
-      fields: plannerFields ? { ...(couple.fields ?? {}), ...plannerFields } : couple.fields,
+      services: services
+        ? {
+            ...current.services,
+            live: services.live ?? current.services.live,
+            dj: services.dj ?? current.services.dj,
+            photobooth: services.photobooth ?? current.services.photobooth,
+          }
+        : current.services,
+      fields: plannerFields ? { ...(current.fields ?? {}), ...plannerFields } : current.fields,
     }
-    if (adminKey === 'fixture') {
-      onChange(next)
-      return
-    }
+    coupleRef.current = next
+    onChange(next)
+    if (adminKey === 'fixture') return
     await adminSetStatus(adminKey, couple.token, patch)
-    const notesOnly = Object.keys(patch).every((key) => key === 'privateNotes')
-    onChange(notesOnly ? next : { ...next, updatedBy: 'Anders' })
+    const stamped = { ...coupleRef.current, updatedBy: 'Anders' as const }
+    coupleRef.current = stamped
+    onChange(stamped)
   }
 
   async function storeDoc(kind: 'info sheet' | 'cheat sheet') {
@@ -1029,10 +1040,7 @@ function CoupleCard({
         {collapsed ? (
           <>
             <p className="pipeline-card__line">
-              <span className="pipeline-card__names">
-                {couple.gigType === 'Wedding' ? couple.names || 'Untitled couple' : cardHeading(couple, formatCardDate(couple.date))}
-              </span>
-              {couple.gigType === 'Wedding' && <span>{formatCardDate(couple.date)}</span>}
+              <span className="pipeline-card__names">{cardHeading(couple, formatCardDate(couple.date))}</span>
               <span>{bookedCollapsed.join(' + ') || 'None'}</span>
             </p>
             {updatedLine && <p className="pipeline-updated">{updatedLineFor({ ...couple, lastSections: '' })}</p>}
@@ -1070,7 +1078,7 @@ function CoupleCard({
               <span className={`pipeline-lock${locked ? ' is-locked' : ' is-open'}`}>{locked ? 'Locked' : 'Unlocked'}</span>
               <a
                 className="pipeline-open"
-                href={plannerLink(couple.token, standalone)}
+                href={plannerLink(couple.token, true)}
                 {...(standalone ? {} : { target: '_blank', rel: 'noopener' })}
               >
                 Open
@@ -1080,7 +1088,7 @@ function CoupleCard({
         ) : (
           <>
             <div className="pipeline-name">
-              <h2>{couple.gigType === 'Wedding' ? couple.names || 'Untitled couple' : cardHeading(couple, formatCardDate(couple.date))}</h2>
+              <h2>{cardHeading(couple, formatCardDate(couple.date))}</h2>
             </div>
             <div className="pipeline-status">
               <button
@@ -1143,7 +1151,7 @@ function CoupleCard({
         <div className="pipeline-actions">
           <a
             className="pipeline-open"
-            href={plannerLink(couple.token, standalone)}
+            href={plannerLink(couple.token, true)}
             {...(standalone ? {} : { target: '_blank', rel: 'noopener' })}
           >
             Open planner

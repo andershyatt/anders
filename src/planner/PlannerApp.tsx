@@ -406,6 +406,7 @@ function FieldControl({
   repertoireOnly = false,
   pickerMode = 'dj',
   sectionNote = '',
+  sampleTimeline = true,
   onChange,
 }: {
   field: PlannerField
@@ -415,6 +416,7 @@ function FieldControl({
   repertoireOnly?: boolean
   pickerMode?: 'live' | 'dj' | 'mix'
   sectionNote?: string
+  sampleTimeline?: boolean
   onChange: (next: string) => void
 }) {
   const id = `field-${field.key.replace(/[^a-z0-9]+/gi, '-')}`
@@ -653,7 +655,7 @@ function FieldControl({
     return (
       <label className="planner-field" htmlFor={id}>
         <span className={field.hideLabel ? 'sr-only' : undefined}>
-          {field.key === 'Timeline' ? (
+          {field.key === 'Timeline' && sampleTimeline ? (
             <>
               Timeline
               <span className="planner-field__aside"> — sample timeline below, edit as needed</span>
@@ -702,9 +704,9 @@ function FieldControl({
 
 function plannerView(result: PlannerLoadSuccess, preview: BookedServices | null) {
   const next = coerceFields(plannerFieldKeys, result.fields)
-  const strippedTimeline = stripOldTimelineHeader(next.Timeline)
   const timelineEmpty = next.Timeline.trim() === ''
-  next.Timeline = timelineEmpty ? TIMELINE_PREFILL : strippedTimeline
+  const weddingPlan = (result.gigType ?? 'Wedding') === 'Wedding'
+  next.Timeline = timelineEmpty && weddingPlan ? TIMELINE_PREFILL : stripOldTimelineHeader(next.Timeline)
   const services = preview ?? result.services
   const musicChoices = cocktailMusicChoices(services)
   if (musicChoices.length === 1) next['Cocktail hour music type'] = musicChoices[0]
@@ -1340,7 +1342,7 @@ export default function PlannerApp() {
                       ),
                     )}
                   {section.id === 'basics' && (
-                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} showTeam={isWeddingGig(gigType)} adminEditing={adminEditing} />
+                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} adminEditing={adminEditing} />
                   )}
                   {section.id === 'photo-booth' && (
                     <PhotoBoothPanel
@@ -1573,6 +1575,7 @@ export default function PlannerApp() {
                                 : songListMode(field.key, fields)
                           }
                           sectionNote={fields[SECTION_NOTE_FIELD[field.key] ?? ''] ?? ''}
+                          sampleTimeline={isWeddingGig(gigType)}
                           onChange={(value) => {
                             updateField(field.key, value)
                             if (

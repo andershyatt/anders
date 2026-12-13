@@ -80,9 +80,15 @@ export function lockDaysFor(couple: Pick<PipelineCouple, 'gigType' | 'lockDays'>
   return resolvedLockDays(couple.gigType, couple.lockDays)
 }
 
+export function isAnders(name: string): boolean {
+  const text = name.trim().toLowerCase()
+  return text === 'anders' || text.startsWith('anders ')
+}
+
 export function cardHeading(couple: Pick<PipelineCouple, 'gigType' | 'names' | 'date'>, dateLabel: string): string {
-  if (couple.gigType === 'Wedding') return couple.names || 'Untitled couple'
-  return [couple.names || 'Untitled client', gigTypeLabel(couple.gigType), dateLabel].filter(Boolean).join(', ')
+  const name = couple.names.trim() || (couple.gigType === 'Wedding' ? 'Untitled couple' : 'Untitled client')
+  const parts = couple.gigType === 'Wedding' ? [name, dateLabel] : [name, gigTypeLabel(couple.gigType), dateLabel]
+  return parts.filter(Boolean).join(' - ')
 }
 
 export function emptyPay(): PipelineCouple['teamPay'][string] {

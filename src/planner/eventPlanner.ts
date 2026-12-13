@@ -18,24 +18,10 @@ export function eventPlannerSections(photobooth: boolean): PlannerSection[] {
   const sections: PlannerSection[] = [
     { id: 'basics', title: 'Basics', blurb: '', fields: [] },
     {
-      id: 'your-team',
-      title: 'Your team',
-      blurb: '',
-      fields: [
-        {
-          key: 'Who did you book?',
-          label: 'Your team',
-          kind: 'textarea',
-          rows: 4,
-          placeholder: 'Names, one per line',
-        },
-      ],
-    },
-    {
       id: 'timeline',
       title: 'Timeline',
       blurb: EVENT_TIMELINE_BLURB,
-      fields: [{ key: 'Timeline', label: 'Timeline', kind: 'textarea' }],
+      fields: [{ key: 'Timeline', label: 'Timeline', kind: 'textarea', placeholder: '' }],
     },
     {
       id: 'musical-preferences',
@@ -82,5 +68,11 @@ export function eventPlannerSections(photobooth: boolean): PlannerSection[] {
   if (photobooth) {
     sections.push({ id: 'photo-booth', title: 'Photo Booth', blurb: '', fields: [] })
   }
+  sections.push({
+    id: 'notes',
+    title: 'Additional Notes',
+    blurb: '',
+    fields: [{ key: 'Notes', label: 'Anything else Anders should know?', kind: 'textarea' }],
+  })
   return sections
 }

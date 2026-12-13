@@ -1210,7 +1210,7 @@ export function sectionProgress(
   answers: Record<string, string>,
   knownVenue = false,
 ): ProgressCount {
-  if (section.id === 'notes' || section.id === 'basics' || section.id === 'your-team') return { answered: 0, total: 0, percent: 0, omit: true }
+  if (section.id === 'notes' || section.id === 'basics') return { answered: 0, total: 0, percent: 0, omit: true }
   if (section.id === 'photo-booth') return photoBoothProgress(answers, knownVenue)
   if (section.id === 'timeline') {
     const notes = (answers.Timeline ?? '').trim()
@@ -1665,7 +1665,6 @@ export function fieldsForSave(
   return Object.fromEntries(
     Object.entries(normalized).filter(([key]) => {
       if (key === 'Event music notes' || key === 'Event songs') return gigType !== 'Wedding'
-      if (key === BOOKED_FIELD) return gigType !== 'Wedding'
       if (key === 'Learn live requests') return gigType === 'Wedding'
       return (
         key !== COUPLE_PHOTO_FIELD &&
