@@ -30,6 +30,11 @@ export interface PipelineCouple {
   leadSource: string
   /** Blank uses 7 days for weddings and 3 for party or corporate. */
   lockDays: string
+  contractLink: string
+  /** yyyy-mm-dd. Blank until Anders records when the gig was booked. */
+  dateBooked: string
+  clientEmail: string
+  clientPhone: string
   startTime: string
   length: string
   guestCount: string

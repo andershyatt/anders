@@ -13,6 +13,7 @@ import {
   ceremonySummary,
   danceRows,
   danceSummary,
+  contractUrl,
   isAnders,
   learnSongSummary,
   lockDaysFor,
@@ -82,6 +83,8 @@ export default function GigNotebook({
   const tasks = taskCounts(couple.bookingTasks)
   const savedTasks = normalizeBookingTasks(couple.bookingTasks)
   const performers = paysForTeam(couple.team, couple.teamPay)
+  const otherPerformers = Object.entries(performers).filter(([name]) => !isAnders(name))
+  const contractHref = contractUrl(couple.contractLink)
   const payValues = Object.entries(performers)
     .filter(([name]) => !isAnders(name))
     .map(([, row]) => row.pay)
@@ -216,6 +219,61 @@ export default function GigNotebook({
       </Section>
 
       <Section title="Booking details" tag="pipeline only" summary={bookingPaySummary(couple)} defaultOpen={startOpen}>
+        <label htmlFor={`contract-${couple.token}`}>Contract link</label>
+        <input
+          id={`contract-${couple.token}`}
+          type="url"
+          inputMode="url"
+          value={couple.contractLink}
+          placeholder="https://"
+          onChange={(event) => onChange({ ...couple, contractLink: event.target.value })}
+          onBlur={(event) => onSave({ contractLink: event.target.value.trim() })}
+        />
+        {contractHref && (
+          <p className="pipeline-contract-link">
+            <a href={contractHref} target="_blank" rel="noopener noreferrer">
+              {couple.contractLink.trim()}
+            </a>
+          </p>
+        )}
+        <label htmlFor={`booked-${couple.token}`}>Date booked</label>
+        <input
+          id={`booked-${couple.token}`}
+          type="date"
+          value={/^\d{4}-\d{2}-\d{2}$/.test(couple.dateBooked) ? couple.dateBooked : ''}
+          onChange={(event) => {
+            const dateBooked = event.target.value
+            onChange({ ...couple, dateBooked })
+            onSave({ dateBooked })
+          }}
+        />
+        <p className="pipeline-note">Client contact info</p>
+        <div className="pipeline-pair">
+          <div>
+            <label htmlFor={`email-${couple.token}`}>Client email</label>
+            <input
+              id={`email-${couple.token}`}
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              value={couple.clientEmail}
+              onChange={(event) => onChange({ ...couple, clientEmail: event.target.value })}
+              onBlur={(event) => onSave({ clientEmail: event.target.value.trim() })}
+            />
+          </div>
+          <div>
+            <label htmlFor={`phone-${couple.token}`}>Client phone</label>
+            <input
+              id={`phone-${couple.token}`}
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              value={couple.clientPhone}
+              onChange={(event) => onChange({ ...couple, clientPhone: event.target.value })}
+              onBlur={(event) => onSave({ clientPhone: event.target.value.trim() })}
+            />
+          </div>
+        </div>
         <MoneyRow
           id={`total-${couple.token}`}
           label="Total fee"
@@ -256,10 +314,8 @@ export default function GigNotebook({
           onCommit={(balance) => patch({ balance }, { balance })}
           onPaid={(balancePaid) => patch({ balancePaid }, { balancePaid })}
         />
-        <p className="pipeline-note">Performers come from Your team.</p>
-        {Object.entries(performers)
-          .filter(([name]) => !isAnders(name))
-          .map(([name, row]) => (
+        {otherPerformers.length > 0 && <p className="pipeline-note">Performers come from Your team.</p>}
+        {otherPerformers.map(([name, row]) => (
             <div className="pipeline-pay" key={name}>
               <span>{name}</span>
               <input

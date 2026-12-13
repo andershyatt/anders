@@ -173,6 +173,10 @@ function coupleOf(value: unknown): PipelineCouple | null {
     moreInfo: text(record.moreInfo),
     leadSource: text(record.leadSource),
     lockDays: text(record.lockDays),
+    contractLink: text(record.contractLink),
+    dateBooked: text(record.dateBooked),
+    clientEmail: text(record.clientEmail),
+    clientPhone: text(record.clientPhone),
     totalFee: text(record.totalFee),
     totalPaid: flag(record.totalPaid),
     retainer: text(record.retainer),
@@ -270,6 +274,10 @@ export interface NotebookPatch {
   startTime?: string
   length?: string
   lockDays?: string
+  contractLink?: string
+  dateBooked?: string
+  clientEmail?: string
+  clientPhone?: string
   totalFee?: string
   totalPaid?: boolean
   retainer?: string
