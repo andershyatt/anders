@@ -1,4 +1,3 @@
-import { visibleSections } from '../planner/fields'
 import { defaultLockDays, gigTypeLabel, gigTypeOf, resolvedLockDays, type GigType } from '../planner/gigType'
 import { ceremonyMomentRows, songTitleArtist, specialDanceRows, type SongMomentRow } from '../planner/songLine'
 import { EMPTY_ATTENDANT, type PipelineCouple } from './types'
@@ -302,38 +301,15 @@ export function danceSummary(couple: PipelineCouple): string {
   return momentSummary(danceRows(couple), false)
 }
 
-/** Leftover planner questions, the ones this card does not show in their own section. */
+/** How many leftover planner answers are actually filled. No denominator. */
 export function otherDetailSummary(couple: PipelineCouple): string {
   const fields = couple.fields ?? {}
-  const keys = new Set<string>()
-  const sections = visibleSections(
-    {
-      live: couple.services.live,
-      dj: couple.services.dj,
-      photobooth: couple.services.photobooth,
-      knownVenue: couple.knownVenue,
-      venueQuestions: !couple.knownVenue,
-    },
-    fields,
-    couple.genderNeutral,
-    couple.gigType,
-  )
-  for (const section of sections) {
-    for (const field of section.fields) {
-      if (!field.key || field.kind === 'fold') continue
-      if (SKIP_OTHER.has(field.key) || field.key.startsWith('Photo Booth:')) continue
-      keys.add(field.key)
-    }
-  }
-  if (keys.size === 0) {
-    const filled = otherDetailRows(fields, couple.gigType).length
-    return filled === 0 ? 'None' : `${filled} filled`
-  }
   let filled = 0
-  for (const key of keys) {
-    if (displayValue(fields[key] ?? '')) filled += 1
+  for (const [key, raw] of Object.entries(fields)) {
+    if (SKIP_OTHER.has(key) || key.startsWith('Photo Booth:')) continue
+    if (displayValue(raw)) filled += 1
   }
-  return `${filled} of ${keys.size} filled`
+  return filled === 0 ? 'Empty' : `${filled} filled`
 }
 
 export function ensureCouple(couple: PipelineCouple): PipelineCouple {
