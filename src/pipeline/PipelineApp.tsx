@@ -18,7 +18,7 @@ import {
   storedAdminKey,
   type NewCoupleInput,
 } from './api'
-import { coupleProgress } from './progress'
+import { completionTone, coupleProgress } from './progress'
 import { clearPipelineCache, coupleLocallyEdited, readPipelineCache, writePipelineCache } from './listCache'
 import { couplePlaylistName, playlistChoices } from './songs'
 import type { PendingPlaylist, SpotifyPlaylistResult } from './spotify'
@@ -1083,6 +1083,11 @@ function CoupleCard({
               >
                 Open
               </a>
+              {progress !== null && (
+                <span className={`pipeline-complete-pill is-${completionTone(progress)}`} aria-label={`Planner ${progress} percent complete`}>
+                  {progress}%
+                </span>
+              )}
             </div>
           </>
         ) : (

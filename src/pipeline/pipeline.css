@@ -257,14 +257,22 @@ body {
 }
 
 .pipeline-notebook__title {
-  margin-right: auto;
+  margin-right: 0;
 }
 
 .pipeline-notebook__count {
+  margin-left: auto;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background: #eceae4;
   color: #5d626b;
+  font-size: 11px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
+  line-height: 1.35;
   text-transform: none;
+  white-space: nowrap;
 }
 
 .pipeline-tag {
@@ -498,9 +506,18 @@ body {
   width: 100%;
 }
 
+.pipeline-pair--date {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: end;
+}
+
 .pipeline-pair > div {
   min-width: 0;
   max-width: 100%;
+}
+
+.pipeline-pair--date > div {
+  overflow: hidden;
 }
 
 .pipeline-pair input,
@@ -510,6 +527,44 @@ body {
   width: 100%;
   min-width: 0;
   max-width: 100%;
+}
+
+/*
+  iOS Safari date inputs keep a native control with its own minimum width and
+  height. width and min-width are ignored until appearance is turned off, so
+  the date box was painting over Guest count. Chromium honors width without this.
+*/
+.pipeline input[type='date'] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-inline-size: 0;
+  height: 2.75rem;
+  margin: 0;
+  padding: 0.55rem 0.65rem;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.pipeline-pair--date input {
+  box-sizing: border-box;
+  height: 2.75rem;
+  margin: 0;
+  line-height: 1.2;
+}
+
+.pipeline input[type='date']::-webkit-date-and-time-value {
+  min-height: 1.2em;
+  text-align: left;
+}
+
+.pipeline input[type='date']::-webkit-datetime-edit {
+  padding: 0;
+  text-align: left;
 }
 
 .pipeline-shortlink {
@@ -723,6 +778,12 @@ body {
   background: #3d6b34;
   border-color: #2c4e26;
   color: #fffdf8;
+}
+
+.pipeline-paid-note {
+  color: #5d626b;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .pipeline-lock {

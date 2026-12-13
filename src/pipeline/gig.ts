@@ -222,6 +222,96 @@ export function timelineNote(fields: Record<string, string> | undefined): string
   return pdf ? 'A timeline PDF was added.' : ''
 }
 
+function filledText(value: string | undefined): boolean {
+  return Boolean(value?.trim())
+}
+
+/** Basic info inputs, not the lock or the service toggles. Party and corporate include More info. */
+export function basicInfoSummary(couple: PipelineCouple): string {
+  const values = [
+    couple.names,
+    ...(couple.gigType === 'Wedding' ? [] : [couple.moreInfo]),
+    couple.date,
+    couple.guestCount,
+    couple.venue,
+    couple.venueAddress,
+    couple.startTime,
+    couple.length,
+    couple.leadSource,
+  ]
+  const filled = values.filter((value) => filledText(value)).length
+  return `${filled} of ${values.length} filled`
+}
+
+/** Total is paid when both retainer and balance are checked. */
+export function bookingPaySummary(couple: Pick<PipelineCouple, 'retainerPaid' | 'balancePaid'>): string {
+  if (couple.retainerPaid && couple.balancePaid) return 'Paid in full'
+  if (couple.retainerPaid) return 'Retainer paid'
+  if (couple.balancePaid) return 'Balance paid'
+  return 'Unpaid'
+}
+
+export function teamSummary(team: string): string {
+  const count = performerNames(team).length
+  if (count === 0) return 'None'
+  return count === 1 ? '1 person' : `${count} people`
+}
+
+export function writtenSummary(value: string | undefined): string {
+  return filledText(value) ? 'Written' : 'Empty'
+}
+
+export function learnSongSummary(value: string | undefined): string {
+  const count = (value ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean).length
+  if (count === 0) return 'None'
+  return count === 1 ? '1 song' : `${count} songs`
+}
+
+export function timelineSummary(fields: Record<string, string> | undefined): string {
+  if ((fields?.['Timeline PDF'] ?? '').trim()) return 'PDF added'
+  if ((fields?.Timeline ?? '').trim()) return 'Added'
+  return 'Empty'
+}
+
+export function photoBoothSummary(couple: PipelineCouple): string {
+  const fields = couple.fields ?? {}
+  const values = [
+    couple.boothStart,
+    couple.boothEnd,
+    ...PHOTO_BOOTH_ROWS.map((row) => row.keys.map((key) => displayValue(fields[key] ?? '')).find((item) => item.trim()) ?? ''),
+  ]
+  const filled = values.filter((value) => filledText(value)).length
+  return `${filled} of ${values.length} filled`
+}
+
+function momentSummary(rows: SongMomentRow[], withSongs: boolean): string {
+  if (rows.length === 0) return 'None'
+  const filled = rows.filter((row) => row.song.trim()).length
+  return withSongs ? `${filled} of ${rows.length} songs` : `${filled} of ${rows.length}`
+}
+
+export function ceremonySummary(couple: PipelineCouple): string {
+  return momentSummary(ceremonyRows(couple), true)
+}
+
+export function danceSummary(couple: PipelineCouple): string {
+  return momentSummary(danceRows(couple), false)
+}
+
+/** How many leftover planner answers are actually filled. No denominator. */
+export function otherDetailSummary(couple: PipelineCouple): string {
+  const fields = couple.fields ?? {}
+  let filled = 0
+  for (const [key, raw] of Object.entries(fields)) {
+    if (SKIP_OTHER.has(key) || key.startsWith('Photo Booth:')) continue
+    if (displayValue(raw)) filled += 1
+  }
+  return filled === 0 ? 'Empty' : `${filled} filled`
+}
+
 export function ensureCouple(couple: PipelineCouple): PipelineCouple {
   return {
     ...couple,
