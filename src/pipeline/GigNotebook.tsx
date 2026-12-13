@@ -490,8 +490,11 @@ function LockDaysField({
   onSave: (patch: NotebookPatch) => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
+  const stored = couple.lockDays.trim()
+  const neverSet = stored === ''
+  const unlocked = stored === '0'
   const fallback = String(lockDaysFor({ ...couple, lockDays: '' }))
-  const shown = draft ?? (couple.lockDays.trim() || fallback)
+  const shown = draft !== null ? draft : neverSet ? fallback : unlocked ? '' : stored
   return (
     <>
       <label htmlFor={`lock-${couple.token}`}>Planner locks (days before event)</label>
@@ -499,16 +502,18 @@ function LockDaysField({
         id={`lock-${couple.token}`}
         inputMode="numeric"
         value={shown}
-        onFocus={() => setDraft(couple.lockDays.trim() || fallback)}
+        onFocus={() => setDraft(neverSet ? fallback : unlocked ? '' : stored)}
         onChange={(event) => setDraft(event.target.value.replace(/[^\d]/g, ''))}
         onBlur={() => {
-          const digits = (draft ?? '').replace(/[^\d]/g, '')
-          const next = digits || fallback
+          const digits = (draft ?? shown).replace(/[^\d]/g, '')
+          const next = digits === '' || digits === '0' ? '0' : String(Math.min(Number.parseInt(digits, 10), 365))
           setDraft(null)
+          if (next === stored) return
           onChange({ ...couple, lockDays: next })
           onSave({ lockDays: next })
         }}
       />
+      {unlocked && draft === null && <p className="pipeline-lock is-open">No lock</p>}
     </>
   )
 }

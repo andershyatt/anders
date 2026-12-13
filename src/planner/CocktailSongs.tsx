@@ -11,6 +11,9 @@ import { importPlaylist } from './api'
 import RepertoireBrowser from './RepertoireBrowser'
 import { useSongCatalog } from '../lib/songCatalog'
 import { matchLiveRepertoireSong, repertoireMatch } from './repertoire'
+import LearnLivePrompt from './LearnLiveOffer'
+import { useLearnLive } from './learnLiveContext'
+import { requestForTrack } from './learnLive'
 import { searchSongs, type SongMatch } from './songSearch'
 import SuggestionPlaylists from './SuggestionPlaylists'
 import type { SuggestionPlaylist, SuggestedSong } from './suggestions'
@@ -75,7 +78,7 @@ export default function CocktailSongs({
   allowNotes = true,
 }: CocktailSongsProps) {
   const listId = useId()
-  const { songs } = useSongCatalog()
+  const { songs, status: catalogStatus } = useSongCatalog()
   const [rows, setRows] = useState<CocktailRow[]>(() => rowsFromValue(value, maxSongs))
   const [source, setSource] = useState(value)
   if (value !== source) {
@@ -88,6 +91,7 @@ export default function CocktailSongs({
   const [loading, setLoading] = useState(false)
   const [activeIndex, setActiveIndex] = useState(0)
   const [message, setMessage] = useState('')
+  const [liveMiss, setLiveMiss] = useState('')
   const [openNotes, setOpenNotes] = useState<Record<string, boolean>>({})
   const [screen, setScreen] = useState(false)
   const [importUrl, setImportUrl] = useState('')
@@ -105,6 +109,8 @@ export default function CocktailSongs({
   const full = rows.length >= maxSongs
   const mustPlays = rows.filter((song) => song.mustPlay).length
   const showMustPlay = maxMustPlays > 0
+  const searchingLive = repertoireOnly || pickerMode === 'live' || (pickerMode === 'mix' && mixView === 'live')
+  const learn = useLearnLive()
 
   useEffect(() => {
     if (!picker) return
@@ -135,11 +141,12 @@ export default function CocktailSongs({
 
   useEffect(() => {
     if (!open || query.trim().length < MIN_QUERY) return
+    if (searchingLive && catalogStatus === 'loading') return
     const controller = new AbortController()
     const seq = ++requestSeq.current
     const timer = window.setTimeout(() => {
       setLoading(true)
-      const search = repertoireOnly
+      const search = searchingLive
         ? Promise.resolve(repertoireMatch(query.trim()))
         : searchSongs(query.trim(), controller.signal)
       search
@@ -148,7 +155,13 @@ export default function CocktailSongs({
           setResults(matches)
           setActiveIndex(0)
           setLoading(false)
-          if (matches.length === 0) setOpen(false)
+          if (matches.length === 0) {
+            setOpen(false)
+            if (searchingLive) setLiveMiss(query.trim())
+            else setLiveMiss('')
+          } else {
+            setLiveMiss('')
+          }
         })
         .catch((error: unknown) => {
           if (seq !== requestSeq.current || (error instanceof DOMException && error.name === 'AbortError')) return
@@ -162,7 +175,7 @@ export default function CocktailSongs({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [open, query, repertoireOnly, songs])
+  }, [open, query, searchingLive, songs, catalogStatus])
 
   useLayoutEffect(() => {
     if (!retainFocus.current) return
@@ -315,7 +328,7 @@ export default function CocktailSongs({
         })
         return
       }
-      if (!repertoireOnly && typed) addSong(typed)
+      if (!searchingLive && typed) addSong(typed)
     }
   }
 
@@ -332,7 +345,7 @@ export default function CocktailSongs({
     >
       <div className="planner-songlist__heading">
         <p className="planner-dance__label" id={`${listId}-label`}>
-          {picker && !repertoireOnly ? "DJ'ed songs" : label}
+          {picker && !searchingLive ? "DJ'ed songs" : label}
         </p>
         <p className="planner-songlist__count">
           {countLabel}
@@ -346,7 +359,7 @@ export default function CocktailSongs({
           aria-expanded={showList}
           aria-controls={`${listId}-results`}
           aria-autocomplete="list"
-          placeholder={full ? 'Song list is full' : repertoireOnly ? "Search Anders's repertoire" : 'Search Apple Music or type a song'}
+          placeholder={full ? 'Song list is full' : searchingLive ? "Search Anders's repertoire" : 'Search Apple Music or type a song'}
           ref={searchRef}
           value={query}
           disabled={full}
@@ -400,13 +413,40 @@ export default function CocktailSongs({
           </ul>
         )}
       </div>
+      {searchingLive && (
+        <LearnLivePrompt
+          momentKey={pickerKey}
+          query={query}
+          missed={
+            liveMiss === query.trim() &&
+            query.trim().length >= MIN_QUERY &&
+            !loading &&
+            catalogStatus !== 'loading'
+          }
+          showRequested={false}
+          onPicked={(song) => {
+            addSong({
+              title: song.title,
+              artist: song.artist,
+              artwork: song.artwork,
+              mustPlay: false,
+              note: '',
+            })
+            setQuery('')
+            setLiveMiss('')
+            setOpen(false)
+            setResults([])
+          }}
+        />
+      )}
       {justAdded ? (
         <button type="button" className="planner-songlist__add is-added" disabled>
           Added ✓
         </button>
       ) : (
         typed &&
-        !full && (
+        !full &&
+        !searchingLive && (
           <button type="button" className="planner-songlist__add" onClick={() => addSong(typed)}>
             Add “{typed.title}
             {typed.artist ? ` – ${typed.artist}` : ''}” as typed
@@ -435,6 +475,9 @@ export default function CocktailSongs({
                     {song.title}
                     {song.artist ? ` – ${song.artist}` : ''}
                   </span>
+                  {learn && requestForTrack(learn.requests, pickerKey, song.title, song.artist) && (
+                    <span className="planner-song__requested">Requested</span>
+                  )}
                 </span>
                 <div className="planner-songlist__actions">
                   {showMustPlay && (

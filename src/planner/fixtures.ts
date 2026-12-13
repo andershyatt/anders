@@ -5,7 +5,7 @@ import { defaultLockDays } from './gigType'
 export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): PlannerLoadSuccess {
   const gigType: GigType = kind === 'party' ? 'Party' : kind === 'corporate' ? 'Corporate' : 'Wedding'
   const wedding = gigType === 'Wedding'
-  return {
+  const data: PlannerLoadSuccess = {
     ok: true,
     couple: { names: wedding ? 'Jordan & Sam' : kind === 'party' ? 'Avery Chen' : 'Northwind', date: '2027-05-15', venue: 'The Example Barn' },
     basics: {
@@ -60,4 +60,23 @@ export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): Planner
     lockDays: defaultLockDays(gigType),
     lastUpdated: '2026-12-01T15:00:00',
   }
+  if (typeof window !== 'undefined') {
+    const demo = new URLSearchParams(window.location.search).get('learnDemo')
+    if (demo === 'limit') {
+      data.fields['Learn live requests'] = JSON.stringify([
+        { key: 'demo::One::Artist A', song: 'One - Artist A', title: 'One', artist: 'Artist A', trackViewUrl: 'https://music.apple.com/song/1' },
+        { key: 'demo::Two::Artist B', song: 'Two - Artist B', title: 'Two', artist: 'Artist B', trackViewUrl: 'https://music.apple.com/song/2' },
+        { key: 'demo::Three::Artist C', song: 'Three - Artist C', title: 'Three', artist: 'Artist C', trackViewUrl: 'https://music.apple.com/song/3' },
+      ])
+      data.fields['Songs to learn'] = 'Learn live: One - Artist A\nLearn live: Two - Artist B\nLearn live: Three - Artist C'
+    }
+    if (demo === 'soon' && data.basics && data.couple) {
+      const soon = new Date()
+      soon.setDate(soon.getDate() + 10)
+      const iso = `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, '0')}-${String(soon.getDate()).padStart(2, '0')}`
+      data.couple.date = iso
+      data.basics.date = iso
+    }
+  }
+  return data
 }

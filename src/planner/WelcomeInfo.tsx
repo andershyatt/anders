@@ -73,11 +73,18 @@ export default function WelcomeInfo({ live, dj, lockDays = 7 }: WelcomeInfoProps
           )}
 
           <h2>Lockout date</h2>
-          <p>
-            Your planner locks {lockDays} {lockDays === 1 ? 'day' : 'days'} before the wedding, so Anders can start preparing without a last-minute
-            change slipping through. You are always welcome to email last-minute changes to{' '}
-            <a href={`mailto:${EMAIL}`}>{EMAIL}</a>.
-          </p>
+          {lockDays <= 0 ? (
+            <p>
+              Your planner does not lock before the wedding. You are always welcome to email last-minute changes to{' '}
+              <a href={`mailto:${EMAIL}`}>{EMAIL}</a>.
+            </p>
+          ) : (
+            <p>
+              Your planner locks {lockDays} {lockDays === 1 ? 'day' : 'days'} before the wedding, so Anders can start preparing without a last-minute
+              change slipping through. You are always welcome to email last-minute changes to{' '}
+              <a href={`mailto:${EMAIL}`}>{EMAIL}</a>.
+            </p>
+          )}
 
           <h2>Planning calls</h2>
           <p>

@@ -107,8 +107,9 @@ import {
 } from './repertoire'
 import SongField from './SongField'
 import WelcomeInfo from './WelcomeInfo'
-import LearnLiveOffer from './LearnLiveOffer'
-import { LEARN_LIVE_FIELD, LEARN_LIVE_SONG_KEYS, parseLearnLive, serializeLearnLive, syncLearnLiveNotes } from './learnLive'
+import { LearnLiveProvider } from './LearnLiveOffer'
+import { type LearnLivePick } from './learnLiveContext'
+import { LEARN_LIVE_FIELD, LEARN_LIVE_LIMIT, learnRequestsClosed, parseLearnLive, requestForMoment, serializeLearnLive, syncLearnLiveNotes } from './learnLive'
 import { collapsedCeremonySongs, collapsedSubsectionSongs } from './songLine'
 import { EVENT_MUSIC_POLICY, LIVE_SONG_LIST_URL } from './eventPlanner'
 import { isWeddingGig, type GigType } from './gigType'
@@ -301,15 +302,17 @@ function BasicsCard({
     { label: 'Status', value: status, tone: status === 'Booked' ? 'booked' : status === 'Not booked' ? 'pending' : status === 'Completed' ? 'done' : '' },
     {
       label: 'Lockout',
-      value: lockoutDate(eventDate, lockDays)
-        ? `${formatCoupleDate(lockoutDate(eventDate, lockDays))} · ${
-            plannerLocked(eventDate, undefined, lockOverride, lockDays)
-              ? adminEditing
-                ? '🔒 Locked for the couple · you can edit'
-                : '🔒 Locked'
-              : '🔓 Unlocked'
-          }`
-        : '',
+      value: lockDays <= 0
+        ? 'No lock'
+        : lockoutDate(eventDate, lockDays)
+          ? `${formatCoupleDate(lockoutDate(eventDate, lockDays))} · ${
+              plannerLocked(eventDate, undefined, lockOverride, lockDays)
+                ? adminEditing
+                  ? '🔒 Locked for the couple · you can edit'
+                  : '🔒 Locked'
+                : '🔓 Unlocked'
+            }`
+          : '',
     },
   ].filter((row) => row.value.trim() !== '')
 
@@ -642,6 +645,7 @@ function FieldControl({
         suggestions={repertoireOnly ? [] : suggestedSongs(suggestions)}
         suggestionTitle={repertoireOnly ? undefined : suggestionBrowseTitle(suggestions)}
         repertoireOnly={repertoireOnly}
+        momentKey={field.key}
         value={value}
         multiline={field.song === 'list'}
         placeholder={field.placeholder}
@@ -879,8 +883,12 @@ export default function PlannerApp() {
 
   const updateField = useCallback((key: string, value: string) => {
     const songKey = LIVE_SONG_CONTROLS[key] ?? ''
-    const resolution: LiveSongResolution | null =
+    let resolution: LiveSongResolution | null =
       songKey && isLivePerformance(value) ? resolveLiveSong(fieldsRef.current[songKey] ?? '') : null
+    if (songKey && resolution?.kind === 'remove') {
+      const song = fieldsRef.current[songKey] ?? ''
+      if (requestForMoment(parseLearnLive(fieldsRef.current[LEARN_LIVE_FIELD]), songKey, song)) resolution = { kind: 'already' }
+    }
     setFields((current) => {
       const next = { ...current, [key]: value }
       const fold = SECTION_FOLD[key]
@@ -921,6 +929,56 @@ export default function PlannerApp() {
     updateField(key, '')
     setSongNotices((current) => ({ ...current, [key]: { kind: 'text', text: LIVE_SONG_REMOVED } }))
   }, [updateField])
+
+  const saveLearnRequest = useCallback((pick: LearnLivePick) => {
+    setFields((current) => {
+      if (learnRequestsClosed(basics.date)) return current
+      const label = pick.artist ? `${pick.title} - ${pick.artist}` : pick.title
+      const key = `${pick.momentKey}::${pick.title}::${pick.artist}`
+      let requests = parseLearnLive(current[LEARN_LIVE_FIELD])
+      if (pick.replaceMoment) {
+        requests = requests.filter((item) => item.key !== pick.momentKey && !item.key.startsWith(`${pick.momentKey}::`))
+      } else {
+        requests = requests.filter((item) => item.key !== key)
+      }
+      if (requests.length >= LEARN_LIVE_LIMIT) return current
+      const nextRequests = [
+        ...requests,
+        {
+          key,
+          song: label,
+          title: pick.title,
+          artist: pick.artist,
+          ...(pick.trackViewUrl ? { trackViewUrl: pick.trackViewUrl } : {}),
+        },
+      ]
+      const next = {
+        ...current,
+        ...(pick.songKey ? { [pick.songKey]: label } : {}),
+        [LEARN_LIVE_FIELD]: serializeLearnLive(nextRequests),
+        'Songs to learn': syncLearnLiveNotes(current['Songs to learn'] ?? '', nextRequests),
+      }
+      fieldsRef.current = next
+      return next
+    })
+    setSaveFailed(false)
+    setSaveMessage('')
+  }, [basics.date])
+
+  const removeLearnRequest = useCallback((key: string) => {
+    setFields((current) => {
+      const nextRequests = parseLearnLive(current[LEARN_LIVE_FIELD]).filter((item) => item.key !== key)
+      const next = {
+        ...current,
+        [LEARN_LIVE_FIELD]: serializeLearnLive(nextRequests),
+        'Songs to learn': syncLearnLiveNotes(current['Songs to learn'] ?? '', nextRequests),
+      }
+      fieldsRef.current = next
+      return next
+    })
+    setSaveFailed(false)
+    setSaveMessage('')
+  }, [])
 
   const onFloorPlan = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
@@ -1177,6 +1235,7 @@ export default function PlannerApp() {
   }
 
   return (
+    <LearnLiveProvider eventDate={basics.date} requests={parseLearnLive(fields[LEARN_LIVE_FIELD])} save={saveLearnRequest} remove={removeLearnRequest}>
     <div className="planner">
       <PullToRefresh pull={pull} />
       <header className="planner-top">
@@ -1623,27 +1682,6 @@ export default function PlannerApp() {
                             </div>
                           )
                         })()}
-                        {showField &&
-                          isWeddingGig(gigType) &&
-                          (LEARN_LIVE_SONG_KEYS as readonly string[]).includes(field.key) &&
-                          (fields[field.key] ?? '').trim() && (
-                          <LearnLiveOffer
-                            songKey={field.key}
-                            song={fields[field.key] ?? ''}
-                            requests={parseLearnLive(fields[LEARN_LIVE_FIELD])}
-                            services={services}
-                            fields={fields}
-                            onToggle={(key, song, on) => {
-                              const current = parseLearnLive(fieldsRef.current[LEARN_LIVE_FIELD])
-                              const next = on
-                                ? [...current.filter((item) => item.key !== key), { key, song }].slice(0, 3)
-                                : current.filter((item) => item.key !== key)
-                              const notes = syncLearnLiveNotes(fieldsRef.current['Songs to learn'] ?? '', next)
-                              updateField(LEARN_LIVE_FIELD, serializeLearnLive(next))
-                              updateField('Songs to learn', notes)
-                            }}
-                          />
-                        )}
                         {field.key === 'IG handle' && (
                           <p className="planner-ig-link">
                             <a
@@ -1780,5 +1818,6 @@ export default function PlannerApp() {
         )}
       </main>
     </div>
+    </LearnLiveProvider>
   )
 }

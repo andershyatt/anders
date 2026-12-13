@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
+import LearnLivePrompt from './LearnLiveOffer'
 import { replaceSongSegment, searchSongs, songSegment, type SongMatch } from './songSearch'
 import { useSongCatalog } from '../lib/songCatalog'
 import { repertoireChoices, repertoireMatch } from './repertoire'
@@ -18,6 +19,8 @@ interface SongFieldProps {
   /** Playlist name shown on the browse screen. The field label is used when this is omitted. */
   suggestionTitle?: string
   repertoireOnly?: boolean
+  /** Planner field key. Live moments use it to store a learn-it-live request. */
+  momentKey?: string
   value: string
   multiline: boolean
   placeholder?: string
@@ -33,6 +36,7 @@ export default function SongField({
   suggestions = [],
   suggestionTitle,
   repertoireOnly = false,
+  momentKey = '',
   value,
   multiline,
   placeholder,
@@ -48,6 +52,7 @@ export default function SongField({
   const [activeIndex, setActiveIndex] = useState(0)
   const [loading, setLoading] = useState(false)
   const [picked, setPicked] = useState(false)
+  const [liveMiss, setLiveMiss] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
   const fieldRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
   const setFieldRef = useCallback((node: HTMLInputElement | HTMLTextAreaElement | null) => {
@@ -61,7 +66,7 @@ export default function SongField({
   const requestSeq = useRef(0)
   const pickResult = useRef<(index: number) => void>(() => {})
   const suggestionTap = useSuggestionTap((index) => pickResult.current(index))
-  const { songs } = useSongCatalog()
+  const { songs, status: catalogStatus } = useSongCatalog()
 
   useEffect(() => {
     valueRef.current = value
@@ -116,6 +121,7 @@ export default function SongField({
       setOpen(false)
       setResults([])
       setLoading(false)
+      setLiveMiss('')
       return
     }
     setOpen(true)
@@ -125,6 +131,7 @@ export default function SongField({
 
   useEffect(() => {
     if (!open || query.length < MIN_QUERY) return
+    if (repertoireOnly && catalogStatus === 'loading') return
     if (resultsQuery === query && results.length > 0) return
 
     const controller = new AbortController()
@@ -141,8 +148,10 @@ export default function SongField({
             setResults([])
             setResultsQuery(query)
             setOpen(false)
+            if (repertoireOnly) setLiveMiss(query)
             return
           }
+          setLiveMiss('')
           setResults(matches)
           setResultsQuery(query)
           setActiveIndex(0)
@@ -159,7 +168,7 @@ export default function SongField({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [open, query, repertoireOnly, results.length, resultsQuery, songs])
+  }, [open, query, repertoireOnly, results.length, resultsQuery, songs, catalogStatus])
 
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
@@ -351,6 +360,30 @@ export default function SongField({
           </ul>
         )}
       </div>
+      {momentKey && repertoireOnly && (
+        <LearnLivePrompt
+          momentKey={momentKey}
+          query={query}
+          missed={liveMiss === query && query.length >= MIN_QUERY && !loading && catalogStatus !== 'loading'}
+          songValue={multiline ? '' : value}
+          showRequested={!multiline}
+          onPicked={(song) => {
+            if (multiline) {
+              const label = song.artist ? `${song.title} - ${song.artist}` : song.title
+              const { start, end } = segmentRef.current
+              const next = replaceSongSegment(valueRef.current, start, end, label)
+              caretAfterPick.current = next.caret
+              valueRef.current = next.value
+              onChange(next.value)
+            }
+            setQuery('')
+            setLiveMiss('')
+            setOpen(false)
+            setResults([])
+            setResultsQuery('')
+          }}
+        />
+      )}
       {(repertoireOnly || suggestions.length > 0) && !multiline && (
         <button type="button" className="planner-browse" onClick={openBrowse}>
           Browse suggestions

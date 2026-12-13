@@ -21,12 +21,16 @@ export function defaultLockDays(gig: GigType): number {
   return gig === 'Wedding' ? 7 : 3
 }
 
-/** Blank uses the gig default. A saved number is that gig's lock, capped at a year. */
+/** Blank means the card has never set a lock, so the gig default applies. 0 means deliberately unlocked. */
 export function resolvedLockDays(gig: GigType, raw: string | number | undefined): number {
-  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) return Math.min(Math.floor(raw), 365)
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    if (raw <= 0) return 0
+    return Math.min(Math.floor(raw), 365)
+  }
   const text = String(raw ?? '').trim()
   if (!text) return defaultLockDays(gig)
   const parsed = Number.parseInt(text, 10)
   if (!Number.isFinite(parsed) || parsed < 0) return defaultLockDays(gig)
+  if (parsed === 0) return 0
   return Math.min(parsed, 365)
 }
