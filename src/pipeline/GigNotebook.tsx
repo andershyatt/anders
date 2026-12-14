@@ -97,10 +97,6 @@ export default function GigNotebook({
     onSave(save)
   }
 
-  function saveField(key: string, value: string) {
-    patch({ fields: { ...fields, [key]: value } }, { plannerFields: { [key]: value } })
-  }
-
   return (
     <div
       className="pipeline-notebooks"
@@ -114,7 +110,6 @@ export default function GigNotebook({
           id={`names-${couple.token}`}
           value={couple.names}
           onChange={(event) => onChange({ ...couple, names: event.target.value })}
-          onBlur={(event) => onSave({ names: event.target.value })}
         />
         {!wedding && (
           <>
@@ -124,7 +119,6 @@ export default function GigNotebook({
               value={couple.moreInfo}
               placeholder="Company, or the reason for the party"
               onChange={(event) => onChange({ ...couple, moreInfo: event.target.value })}
-              onBlur={(event) => onSave({ moreInfo: event.target.value })}
             />
           </>
         )}
@@ -135,11 +129,7 @@ export default function GigNotebook({
               id={`date-${couple.token}`}
               type="date"
               value={/^\d{4}-\d{2}-\d{2}$/.test(couple.date) ? couple.date : ''}
-              onChange={(event) => {
-                const date = event.target.value
-                onChange({ ...couple, date })
-                if (date) onSave({ date })
-              }}
+              onChange={(event) => onChange({ ...couple, date: event.target.value })}
             />
           </div>
           <div>
@@ -148,7 +138,6 @@ export default function GigNotebook({
               id={`guests-${couple.token}`}
               value={couple.guestCount}
               onChange={(event) => onChange({ ...couple, guestCount: event.target.value })}
-              onBlur={(event) => onSave({ guestCount: event.target.value })}
             />
           </div>
         </div>
@@ -163,7 +152,6 @@ export default function GigNotebook({
           id={`address-${couple.token}`}
           value={couple.venueAddress}
           onChange={(event) => onChange({ ...couple, venueAddress: event.target.value })}
-          onBlur={(event) => onSave({ venueAddress: event.target.value })}
         />
         <div className="pipeline-pair">
           <div>
@@ -172,7 +160,6 @@ export default function GigNotebook({
               id={`start-${couple.token}`}
               value={couple.startTime}
               onChange={(event) => onChange({ ...couple, startTime: event.target.value })}
-              onBlur={(event) => onSave({ startTime: event.target.value })}
             />
           </div>
           <div>
@@ -181,7 +168,6 @@ export default function GigNotebook({
               id={`length-${couple.token}`}
               value={couple.length}
               onChange={(event) => onChange({ ...couple, length: event.target.value })}
-              onBlur={(event) => onSave({ length: event.target.value })}
             />
           </div>
         </div>
@@ -190,9 +176,9 @@ export default function GigNotebook({
           id={`lead-${couple.token}`}
           value={couple.leadSource}
           options={leadSources}
-          onChange={(leadSource) => patch({ leadSource }, { leadSource })}
+          onChange={(leadSource) => onChange({ ...couple, leadSource })}
         />
-        <LockDaysField couple={couple} onChange={onChange} onSave={onSave} />
+        <LockDaysField couple={couple} onChange={onChange} />
         <p className="pipeline-note">Services booked</p>
         <div className="pipeline-service-toggles" role="group" aria-label="Services booked">
           {(
@@ -227,7 +213,6 @@ export default function GigNotebook({
           value={couple.contractLink}
           placeholder="https://"
           onChange={(event) => onChange({ ...couple, contractLink: event.target.value })}
-          onBlur={(event) => onSave({ contractLink: event.target.value.trim() })}
         />
         {contractHref && (
           <p className="pipeline-contract-link">
@@ -242,9 +227,7 @@ export default function GigNotebook({
           type="date"
           value={/^\d{4}-\d{2}-\d{2}$/.test(couple.dateBooked) ? couple.dateBooked : ''}
           onChange={(event) => {
-            const dateBooked = event.target.value
-            onChange({ ...couple, dateBooked })
-            onSave({ dateBooked })
+            onChange({ ...couple, dateBooked: event.target.value })
           }}
         />
         <p className="pipeline-note">Client contact info</p>
@@ -258,7 +241,6 @@ export default function GigNotebook({
               autoComplete="email"
               value={couple.clientEmail}
               onChange={(event) => onChange({ ...couple, clientEmail: event.target.value })}
-              onBlur={(event) => onSave({ clientEmail: event.target.value.trim() })}
             />
           </div>
           <div>
@@ -270,7 +252,6 @@ export default function GigNotebook({
               autoComplete="tel"
               value={couple.clientPhone}
               onChange={(event) => onChange({ ...couple, clientPhone: event.target.value })}
-              onBlur={(event) => onSave({ clientPhone: event.target.value.trim() })}
             />
           </div>
         </div>
@@ -285,10 +266,6 @@ export default function GigNotebook({
             const balance = balanceFromFees(totalFee, couple.retainer)
             onChange({ ...couple, totalFee, balance })
           }}
-          onCommit={(totalFee) => {
-            const balance = balanceFromFees(totalFee, couple.retainer)
-            patch({ totalFee, balance }, { totalFee, balance })
-          }}
         />
         <MoneyRow
           id={`retainer-${couple.token}`}
@@ -299,10 +276,6 @@ export default function GigNotebook({
             const balance = balanceFromFees(couple.totalFee, retainer)
             onChange({ ...couple, retainer, balance })
           }}
-          onCommit={(retainer) => {
-            const balance = balanceFromFees(couple.totalFee, retainer)
-            patch({ retainer, balance }, { retainer, balance })
-          }}
           onPaid={(retainerPaid) => patch({ retainerPaid }, { retainerPaid })}
         />
         <MoneyRow
@@ -311,7 +284,6 @@ export default function GigNotebook({
           amount={couple.balance}
           paid={couple.balancePaid}
           onAmount={(balance) => onChange({ ...couple, balance })}
-          onCommit={(balance) => patch({ balance }, { balance })}
           onPaid={(balancePaid) => patch({ balancePaid }, { balancePaid })}
         />
         {otherPerformers.length > 0 && <p className="pipeline-note">Performers come from Your team.</p>}
@@ -326,10 +298,6 @@ export default function GigNotebook({
                 onChange={(event) => {
                   const teamPay = { ...performers, [name]: { ...row, pay: event.target.value } }
                   onChange({ ...couple, teamPay })
-                }}
-                onBlur={(event) => {
-                  const teamPay = { ...performers, [name]: { ...row, pay: event.target.value } }
-                  onSave({ teamPay })
                 }}
               />
               <Tick
@@ -357,7 +325,6 @@ export default function GigNotebook({
               value={couple.attendant.name}
               placeholder="Attendant name"
               onChange={(event) => onChange({ ...couple, attendant: { ...couple.attendant, name: event.target.value } })}
-              onBlur={(event) => onSave({ attendant: { ...couple.attendant, name: event.target.value } })}
             />
             <input
               aria-label="Attendant pay"
@@ -365,7 +332,6 @@ export default function GigNotebook({
               value={couple.attendant.pay}
               placeholder="Pay"
               onChange={(event) => onChange({ ...couple, attendant: { ...couple.attendant, pay: event.target.value } })}
-              onBlur={(event) => onSave({ attendant: { ...couple.attendant, pay: event.target.value } })}
             />
             <Tick
               checked={couple.attendant.paid}
@@ -394,11 +360,6 @@ export default function GigNotebook({
           rows={4}
           value={couple.team}
           onChange={(event) => onChange({ ...couple, team: event.target.value, teamPay: paysForTeam(event.target.value, couple.teamPay) })}
-          onBlur={(event) => {
-            const team = event.target.value
-            const teamPay = paysForTeam(team, couple.teamPay)
-            patch({ team, teamPay }, { team, teamPay })
-          }}
         />
       </Section>
 
@@ -409,7 +370,6 @@ export default function GigNotebook({
           rows={3}
           value={couple.privateNotes ?? ''}
           onChange={(event) => onChange({ ...couple, privateNotes: event.target.value })}
-          onBlur={(event) => onSave({ privateNotes: event.target.value })}
         />
       </Section>
 
@@ -420,7 +380,6 @@ export default function GigNotebook({
           rows={4}
           value={fields.Notes ?? ''}
           onChange={(event) => onChange({ ...couple, fields: { ...fields, Notes: event.target.value } })}
-          onBlur={(event) => saveField('Notes', event.target.value)}
         />
       </Section>
 
@@ -429,7 +388,6 @@ export default function GigNotebook({
           rows={4}
           value={fields['Songs to learn'] ?? ''}
           onChange={(event) => onChange({ ...couple, fields: { ...fields, 'Songs to learn': event.target.value } })}
-          onBlur={(event) => saveField('Songs to learn', event.target.value)}
         />
       </Section>
 
@@ -439,7 +397,6 @@ export default function GigNotebook({
           rows={6}
           value={fields.Timeline ?? ''}
           onChange={(event) => onChange({ ...couple, fields: { ...fields, Timeline: event.target.value } })}
-          onBlur={(event) => saveField('Timeline', event.target.value)}
         />
       </Section>
 
@@ -454,7 +411,6 @@ export default function GigNotebook({
                 id={`booth-start-${couple.token}`}
                 value={couple.boothStart}
                 onChange={(event) => onChange({ ...couple, boothStart: event.target.value })}
-                onBlur={(event) => onSave({ boothStart: event.target.value })}
               />
             </div>
             <div>
@@ -465,7 +421,6 @@ export default function GigNotebook({
                 id={`booth-end-${couple.token}`}
                 value={couple.boothEnd}
                 onChange={(event) => onChange({ ...couple, boothEnd: event.target.value })}
-                onBlur={(event) => onSave({ boothEnd: event.target.value })}
               />
             </div>
           </div>
@@ -533,11 +488,9 @@ function Tick({
 function LockDaysField({
   couple,
   onChange,
-  onSave,
 }: {
   couple: PipelineCouple
   onChange: (next: PipelineCouple) => void
-  onSave: (patch: NotebookPatch) => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
   const stored = couple.lockDays.trim()
@@ -553,14 +506,18 @@ function LockDaysField({
         inputMode="numeric"
         value={shown}
         onFocus={() => setDraft(neverSet ? fallback : unlocked ? '' : stored)}
-        onChange={(event) => setDraft(event.target.value.replace(/[^\d]/g, ''))}
+        onChange={(event) => {
+          const digits = event.target.value.replace(/[^\d]/g, '')
+          setDraft(digits)
+          const next = digits === '' || digits === '0' ? '0' : String(Math.min(Number.parseInt(digits, 10), 365))
+          onChange({ ...couple, lockDays: next })
+        }}
         onBlur={() => {
           const digits = (draft ?? shown).replace(/[^\d]/g, '')
           const next = digits === '' || digits === '0' ? '0' : String(Math.min(Number.parseInt(digits, 10), 365))
           setDraft(null)
           if (next === stored) return
           onChange({ ...couple, lockDays: next })
-          onSave({ lockDays: next })
         }}
       />
       {unlocked && draft === null && <p className="pipeline-lock is-open">No lock</p>}
@@ -576,7 +533,6 @@ function MoneyRow({
   showPaid = true,
   aside = '',
   onAmount,
-  onCommit,
   onPaid,
 }: {
   id: string
@@ -586,19 +542,12 @@ function MoneyRow({
   showPaid?: boolean
   aside?: string
   onAmount: (value: string) => void
-  onCommit: (value: string) => void
   onPaid?: (paid: boolean) => void
 }) {
   return (
     <div className="pipeline-pay">
       <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        inputMode="decimal"
-        value={amount}
-        onChange={(event) => onAmount(event.target.value)}
-        onBlur={(event) => onCommit(event.target.value)}
-      />
+      <input id={id} inputMode="decimal" value={amount} onChange={(event) => onAmount(event.target.value)} />
       {showPaid && onPaid && <Tick checked={paid} label="Paid" onChange={onPaid} />}
       {aside && <span className="pipeline-paid-note">{aside}</span>}
     </div>

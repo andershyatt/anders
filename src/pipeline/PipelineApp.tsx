@@ -25,6 +25,7 @@ import type { PendingPlaylist, SpotifyPlaylistResult } from './spotify'
 import { stageOf, type BookingStage, type PipelineCouple, type PipelineDetail } from './types'
 import { useStandalone } from '../standalone'
 import GigNotebook from './GigNotebook'
+import { applyCardPatch, deferredEdits, hasEdits } from './cardEdits'
 import { cardHeading } from './gig'
 import { gigTypeLabel, resolvedLockDays } from '../planner/gigType'
 import LeadSourceSelect from './LeadSourceSelect'
@@ -93,7 +94,7 @@ function updatedLineFor(couple: PipelineCouple): string {
 function cardControl(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
-    Boolean(target.closest('button, a, input, textarea, select, label, summary, details, .pipeline-notebooks, .pipeline-dialog-backdrop'))
+    Boolean(target.closest('button, a, input, textarea, select, label, summary, details, .pipeline-notebooks, .pipeline-dialog-backdrop, .pipeline-save-row'))
   )
 }
 
@@ -193,6 +194,7 @@ export default function PipelineApp() {
   const [refreshing, setRefreshing] = useState(false)
   async function refreshPipeline() {
     if (!key || refreshing) return
+    if (!confirmLeave()) return
     setRefreshing(true)
     try {
       await load(key)
@@ -205,6 +207,7 @@ export default function PipelineApp() {
   const [draftKey, setDraftKey] = useState('')
   const cachedCouples = useMemo(() => (fixture ? FIXTURE_COUPLES : readPipelineCache()), [fixture])
   const serverList = useRef<PipelineCouple[]>(cachedCouples ?? [])
+  const cardGuards = useRef(new Map<string, { dirty: boolean; revert: () => void }>())
   const [couples, setCouples] = useState<PipelineCouple[]>(cachedCouples ?? [])
   const [leadSources, setLeadSources] = useState<string[]>(fixture ? FIXTURE_SOURCES : [])
   const [activeStage, setActiveStage] = useState<BookingStage>(readStoredStage)
@@ -370,6 +373,26 @@ export default function PipelineApp() {
 
   const loadRef = useRef(load)
   loadRef.current = load
+  function confirmLeave() {
+    const dirty = [...cardGuards.current.values()].filter((guard) => guard.dirty)
+    if (dirty.length === 0) return true
+    if (!window.confirm('You have unsaved changes. Leave without saving?')) return false
+    for (const guard of dirty) guard.revert()
+    return true
+  }
+  function registerGuard(token: string, guard: { dirty: boolean; revert: () => void } | null) {
+    if (!guard) cardGuards.current.delete(token)
+    else cardGuards.current.set(token, guard)
+  }
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (![...cardGuards.current.values()].some((guard) => guard.dirty)) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [])
   useEffect(() => {
     if (!key) return
     let awayAt = 0
@@ -380,7 +403,7 @@ export default function PipelineApp() {
       if (!awayAt) return
       const elapsed = Date.now() - awayAt
       awayAt = 0
-      if (elapsed > 60 * 60 * 1000) void loadRef.current(key)
+      if (elapsed > 60 * 60 * 1000 && confirmLeave()) void loadRef.current(key)
     }
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') markAway()
@@ -479,6 +502,7 @@ export default function PipelineApp() {
             <button
               type="button"
               onClick={() => {
+                if (!confirmLeave()) return
                 clearAdminKey()
                 setKey('')
                 setCouples([])
@@ -499,7 +523,11 @@ export default function PipelineApp() {
                 type="button"
                 className={`${activeStage === stage ? 'is-on' : ''} ${stage === 'Booked' ? 'booked' : stage === 'Completed' ? 'done' : 'pending'}`}
                 aria-pressed={activeStage === stage}
-                onClick={() => setActiveStage(stage)}
+                onClick={() => {
+                  if (stage === activeStage) return
+                  if (!confirmLeave()) return
+                  setActiveStage(stage)
+                }}
               >
                 {stage} ({stageCounts[stage]})
               </button>
@@ -781,6 +809,7 @@ export default function PipelineApp() {
                   collapsed={!expandedCards.has(couple.token)}
                   leadSources={leadSources}
                   notebookOpen={fixture?.card === 'wedding-open'}
+                  onGuard={registerGuard}
                   onToggle={() =>
                     setExpandedCards((current) => {
                       const next = new Set(current)
@@ -858,6 +887,7 @@ function CoupleCard({
   leadSources,
   notebookOpen,
   onToggle,
+  onGuard,
 }: {
   couple: PipelineCouple
   adminKey: string
@@ -873,6 +903,7 @@ function CoupleCard({
   leadSources: string[]
   notebookOpen: boolean
   onToggle: () => void
+  onGuard: (token: string, guard: { dirty: boolean; revert: () => void } | null) => void
 }) {
   const [menu, setMenu] = useState<'playlist' | ''>('')
   const [detail, setDetail] = useState<PipelineDetail | null>(null)
@@ -898,30 +929,79 @@ function CoupleCard({
 
   const coupleRef = useRef(couple)
   coupleRef.current = couple
+  const savedRef = useRef(couple)
+  const editing = useRef(false)
+  if (!editing.current) savedRef.current = couple
+  const dirty = hasEdits(deferredEdits(savedRef.current, couple))
+  if (!dirty) editing.current = false
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
 
-  async function save(patch: NotebookPatch) {
-    const { plannerFields, services, ...rest } = patch
-    const current = coupleRef.current
-    const next: PipelineCouple = {
-      ...current,
-      ...rest,
-      services: services
-        ? {
-            ...current.services,
-            live: services.live ?? current.services.live,
-            dj: services.dj ?? current.services.dj,
-            photobooth: services.photobooth ?? current.services.photobooth,
-          }
-        : current.services,
-      fields: plannerFields ? { ...(current.fields ?? {}), ...plannerFields } : current.fields,
-    }
+  function edit(next: PipelineCouple) {
+    if (hasEdits(deferredEdits(coupleRef.current, next))) editing.current = true
     coupleRef.current = next
     onChange(next)
-    if (adminKey === 'fixture') return
+  }
+
+  function revert() {
+    editing.current = false
+    setSaveState('idle')
+    coupleRef.current = savedRef.current
+    onChange(savedRef.current)
+  }
+
+  function requestToggle() {
+    if (!collapsed && dirty) {
+      if (!window.confirm('This card has unsaved changes. Leave without saving?')) return
+      revert()
+    }
+    onToggle()
+  }
+
+  const revertRef = useRef(revert)
+  revertRef.current = revert
+  const onGuardRef = useRef(onGuard)
+  onGuardRef.current = onGuard
+  useEffect(() => {
+    onGuardRef.current(couple.token, { dirty, revert: () => revertRef.current() })
+    return () => onGuardRef.current(couple.token, null)
+  }, [dirty, couple.token])
+
+  async function save(patch: NotebookPatch) {
+    const next = applyCardPatch(coupleRef.current, patch)
+    coupleRef.current = next
+    onChange(next)
+    if (adminKey === 'fixture') {
+      savedRef.current = applyCardPatch(savedRef.current, patch)
+      return
+    }
     await adminSetStatus(adminKey, couple.token, patch)
+    savedRef.current = applyCardPatch(savedRef.current, patch)
     const stamped = { ...coupleRef.current, updatedBy: 'Anders' as const }
     coupleRef.current = stamped
     onChange(stamped)
+  }
+
+  async function saveCard() {
+    const patch = deferredEdits(savedRef.current, coupleRef.current)
+    if (!hasEdits(patch)) return
+    setSaveState('saving')
+    const next = applyCardPatch(coupleRef.current, patch)
+    coupleRef.current = next
+    onChange(next)
+    try {
+      if (adminKey !== 'fixture') await adminSetStatus(adminKey, couple.token, patch)
+      savedRef.current = applyCardPatch(savedRef.current, patch)
+      const stillDirty = hasEdits(deferredEdits(savedRef.current, coupleRef.current))
+      if (!stillDirty) editing.current = false
+      if (adminKey !== 'fixture') {
+        const stamped = { ...coupleRef.current, updatedBy: 'Anders' as const }
+        coupleRef.current = stamped
+        onChange(stamped)
+      }
+      setSaveState(stillDirty ? 'idle' : 'saved')
+    } catch {
+      setSaveState('error')
+    }
   }
 
   async function storeDoc(kind: 'info sheet' | 'cheat sheet') {
@@ -1027,13 +1107,13 @@ function CoupleCard({
         const start = cardPointer.current
         cardPointer.current = null
         if (!start || event.pointerId !== start.id || cardMoved.current || cardControl(event.target)) return
-        onToggle()
+        requestToggle()
       }}
       onKeyDown={(event) => {
         if (cardControl(event.target)) return
         if (event.key !== 'Enter' && event.key !== ' ') return
         event.preventDefault()
-        onToggle()
+        requestToggle()
       }}
     >
       <div className="pipeline-card__summary">
@@ -1144,7 +1224,7 @@ function CoupleCard({
           couple={couple}
           leadSources={leadSources}
           startOpen={notebookOpen}
-          onChange={onChange}
+          onChange={edit}
           onSave={(patch) => {
             void save(patch).catch((reason: unknown) => onError(messageFor(reason)))
           }}
@@ -1402,6 +1482,16 @@ function CoupleCard({
             </div>
           </div>
         )}
+        <div className="pipeline-save-row">
+          <button type="button" className="gold" disabled={!dirty || saveState === 'saving'} onClick={() => void saveCard()}>
+            Save
+          </button>
+          {saveState === 'saving' && <p role="status">Saving…</p>}
+          {saveState === 'saved' && !dirty && <p role="status">Saved</p>}
+          {saveState === 'error' && (
+            <p role="alert">Couldn't save, try again</p>
+          )}
+        </div>
       </div>
       </>
       )}
