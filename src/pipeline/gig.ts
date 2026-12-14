@@ -5,21 +5,26 @@ import { EMPTY_ATTENDANT, type PipelineCouple } from './types'
 export const PSK_LEAD_SOURCE = 'PSK (Pat & Sean Kelly)'
 
 export const BOOKING_TASKS = [
-  'Contract signed',
+  'Contract signed & linked to card',
   'Retainer received',
   'Added to calendar',
   'Added to gig log',
   'Lead tracking sheet updated',
   'Team confirmed',
-  'Planner sent',
+  'Reminders created',
+  'Post email booking & planner sent',
+  'Archive reminder email',
+  'Move contract file',
   'Booking processed',
 ] as const
 
 export type BookingTask = (typeof BOOKING_TASKS)[number]
 
-/** Older cards used a longer name for the calendar task. Dropped tasks are ignored. */
+/** Older cards stored checks under previous labels. Dropped tasks are ignored. */
 const TASK_ALIASES: Record<string, BookingTask> = {
   'Date added to the calendar': 'Added to calendar',
+  'Contract signed': 'Contract signed & linked to card',
+  'Planner sent': 'Post email booking & planner sent',
 }
 
 const BOOKING_TASK_SET = new Set<string>(BOOKING_TASKS)
