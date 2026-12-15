@@ -18,16 +18,23 @@ function tagButtonOrder(tags: readonly string[]): string[] {
 
 interface RepertoireBrowserProps {
   onAdd: (song: { title: string; artist: string }) => void
+  onUseTyped?: (text: string) => void
   isAdded?: (song: { title: string; artist: string }) => boolean
 }
 
 /** Live repertoire browser. Filters match the Build Playlist page. */
-export default function RepertoireBrowser({ onAdd, isAdded }: RepertoireBrowserProps) {
+export default function RepertoireBrowser({ onAdd, onUseTyped, isAdded }: RepertoireBrowserProps) {
   const { songs, status } = useSongCatalog()
   const choices = useMemo(() => songFilterChoices(songs), [songs])
   const [filters, setFilters] = useState<SongFilters>(EMPTY_SONG_FILTERS)
   const filtered = useMemo(() => filterSongs(songs, filters), [songs, filters])
   const set = (patch: Partial<SongFilters>) => setFilters((current) => ({ ...current, ...patch }))
+  const typed = filters.query.trim()
+  const useTyped = () => {
+    if (!typed) return
+    onUseTyped?.(typed)
+    set({ query: '' })
+  }
 
   return (
     <div className="planner-repertoire">
@@ -37,6 +44,16 @@ export default function RepertoireBrowser({ onAdd, isAdded }: RepertoireBrowserP
         value={filters.query}
         placeholder="Search by title or artist…"
         onChange={(event) => set({ query: event.target.value })}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return
+          event.preventDefault()
+          useTyped()
+        }}
+        onBlur={(event) => {
+          const root = event.currentTarget.closest('.planner-repertoire')
+          if (event.relatedTarget instanceof Node && root?.contains(event.relatedTarget)) return
+          useTyped()
+        }}
       />
       <div className="planner-repertoire__filters">
         <label>
@@ -114,6 +131,18 @@ export default function RepertoireBrowser({ onAdd, isAdded }: RepertoireBrowserP
         {status === 'loading' ? 'Loading songs…' : `Showing ${filtered.length} of ${songs.length} songs`}
       </p>
       <ul className="planner-suggest planner-repertoire__list">
+        {typed && (
+          <li>
+            <span>Use "{typed}"</span>
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={useTyped}
+            >
+              Use
+            </button>
+          </li>
+        )}
         {filtered.map((song) => (
           <li key={song.id}>
             <span>
@@ -124,6 +153,7 @@ export default function RepertoireBrowser({ onAdd, isAdded }: RepertoireBrowserP
               type="button"
               className={isAdded?.({ title: song.title, artist: song.artist }) ? 'is-added' : undefined}
               disabled={isAdded?.({ title: song.title, artist: song.artist })}
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => onAdd({ title: song.title, artist: song.artist })}
             >
               {isAdded?.({ title: song.title, artist: song.artist }) ? 'Added ✓' : 'Add'}

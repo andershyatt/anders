@@ -1837,6 +1837,32 @@
   font-size: 13px;
 }
 
+.planner-songlist__sort {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.35rem 0 0.15rem;
+  color: #5d626b;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.planner-songlist__sort select {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.planner-import__summary {
+  margin-top: 0.45rem;
+  font-size: 14px;
+}
+
+.planner-import__summary ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+}
+
 .planner-songlist__add {
   margin-top: 0.45rem;
   padding: 0;

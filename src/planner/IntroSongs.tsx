@@ -91,6 +91,7 @@ export default function IntroSongs({ label, value, onChange, suggestions = [] }:
   const pickResult = useRef<(index: number) => void>(() => {})
   const suggestionTap = useSuggestionTap((index) => pickResult.current(index))
   const retainFocus = useRef(false)
+  const picking = useRef(false)
   const requestSeq = useRef(0)
   const full = rows.length >= MAX_SONGS
 
@@ -130,7 +131,6 @@ export default function IntroSongs({ label, value, onChange, suggestions = [] }:
           setResults(matches)
           setActiveIndex(0)
           setLoading(false)
-          if (matches.length === 0) setOpen(false)
         })
         .catch((error: unknown) => {
           if (seq !== requestSeq.current || (error instanceof DOMException && error.name === 'AbortError')) return
@@ -185,10 +185,21 @@ export default function IntroSongs({ label, value, onChange, suggestions = [] }:
     return id
   }
 
-  const showList = open && query.trim().length >= MIN_QUERY && !full && (loading || results.length > 0)
+  const trimmedQuery = query.trim()
+  const showList = open && trimmedQuery.length > 0 && !full
+  const optionCount = 1 + results.length
+  const acceptTyped = (raw: string) => {
+    const song = typedSong(raw)
+    setOpen(false)
+    if (song) addSong(song)
+  }
   useEffect(() => {
     pickResult.current = (index) => {
-      const song = results[index]
+      if (index === 0) {
+        acceptTyped(query)
+        return
+      }
+      const song = results[index - 1]
       if (!song) return
       addSong({ title: song.title, artist: song.artist, artwork: song.artwork, who: '' })
     }
@@ -196,16 +207,11 @@ export default function IntroSongs({ label, value, onChange, suggestions = [] }:
   const typed = typedSong(query)
 
   const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'ArrowDown' && results.length > 0) {
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && showList) {
       event.preventDefault()
       setOpen(true)
-      setActiveIndex((current) => (current + 1) % results.length)
-      return
-    }
-    if (event.key === 'ArrowUp' && results.length > 0) {
-      event.preventDefault()
-      setOpen(true)
-      setActiveIndex((current) => (current - 1 + results.length) % results.length)
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      setActiveIndex((current) => (current + delta + optionCount) % optionCount)
       return
     }
     if (event.key === 'Escape') {
@@ -214,11 +220,7 @@ export default function IntroSongs({ label, value, onChange, suggestions = [] }:
     }
     if (event.key === 'Enter') {
       event.preventDefault()
-      if (showList && results[activeIndex]) {
-        addSong({ title: results[activeIndex].title, artist: results[activeIndex].artist, artwork: results[activeIndex].artwork, who: '' })
-        return
-      }
-      if (typed) addSong(typed)
+      if (typed) acceptTyped(query)
     }
   }
 
@@ -265,32 +267,63 @@ export default function IntroSongs({ label, value, onChange, suggestions = [] }:
             retainFocus.current = true
             setQuery(event.target.value)
             setJustAdded(false)
-            setOpen(true)
+            setOpen(event.target.value.trim().length > 0)
             setMessage('')
             if (event.target.value.trim().length < MIN_QUERY) setResults([])
           }}
           onFocus={() => {
             retainFocus.current = true
-            if (query.trim().length >= MIN_QUERY) setOpen(true)
+            if (query.trim()) setOpen(true)
             window.setTimeout(() => searchRef.current?.scrollIntoView({ block: 'center', inline: 'nearest' }), 300)
           }}
           onBlur={() => {
             retainFocus.current = false
+            const raw = query
+            window.setTimeout(() => {
+              if (retainFocus.current || picking.current) {
+                picking.current = false
+                return
+              }
+              acceptTyped(raw)
+            }, 0)
           }}
           onKeyDown={onSearchKeyDown}
         />
         {showList && (
-          <ul className="planner-venue__list" id={`${listId}-results`} role="listbox" {...suggestionTap}>
-            {loading && results.length === 0 && <li className="planner-venue__status">Searching songs…</li>}
+          <ul
+            className="planner-venue__list"
+            id={`${listId}-results`}
+            role="listbox"
+            {...suggestionTap}
+            onPointerDown={(event) => {
+              picking.current = true
+              suggestionTap.onPointerDown(event)
+            }}
+          >
+            <li role="presentation">
+              <button
+                type="button"
+                role="option"
+                data-option-index={0}
+                aria-selected={activeIndex === 0}
+                className={`planner-venue__option${activeIndex === 0 ? ' is-active' : ''}`}
+                onMouseEnter={() => setActiveIndex(0)}
+              >
+                Use "{trimmedQuery}"
+              </button>
+            </li>
+            {loading && results.length === 0 && trimmedQuery.length >= MIN_QUERY && (
+              <li className="planner-venue__status">Searching songs…</li>
+            )}
             {results.map((song, index) => (
               <li key={song.id} role="presentation">
                 <button
                   type="button"
                   role="option"
-                  data-option-index={index}
-                  aria-selected={index === activeIndex}
-                  className={`planner-venue__option planner-song__option${index === activeIndex ? ' is-active' : ''}`}
-                  onMouseEnter={() => setActiveIndex(index)}
+                  data-option-index={index + 1}
+                  aria-selected={index + 1 === activeIndex}
+                  className={`planner-venue__option planner-song__option${index + 1 === activeIndex ? ' is-active' : ''}`}
+                  onMouseEnter={() => setActiveIndex(index + 1)}
                 >
                   {song.artwork ? <img className="planner-song__art" src={song.artwork} alt="" loading="lazy" decoding="async" /> : <span className="planner-song__art" />}
                   <span className="planner-song__text">

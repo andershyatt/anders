@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import LearnLivePrompt from './LearnLiveOffer'
 import { replaceSongSegment, searchSongs, songSegment, type SongMatch } from './songSearch'
 import { useSongCatalog } from '../lib/songCatalog'
-import { repertoireChoices, repertoireMatch } from './repertoire'
+import { repertoireChoices, repertoireMatch, songInRepertoire } from './repertoire'
 import SuggestionBrowser from './SuggestionBrowser'
 import type { SuggestedSong } from './suggestions'
 import { useSuggestionTap } from './useSuggestionTap'
@@ -117,7 +117,7 @@ export default function SongField({
   }
 
   const armSearch = (nextQuery: string) => {
-    if (nextQuery.length < MIN_QUERY) {
+    if (!nextQuery.trim()) {
       setOpen(false)
       setResults([])
       setLoading(false)
@@ -125,8 +125,18 @@ export default function SongField({
       return
     }
     setOpen(true)
+    if (nextQuery.length < MIN_QUERY) {
+      setResults([])
+      setLoading(false)
+      return
+    }
     if (resultsQuery === nextQuery && results.length > 0) return
     setLoading(true)
+  }
+
+  const keepTyped = () => {
+    setOpen(false)
+    if (repertoireOnly && query.trim() && !songInRepertoire(query)) setLiveMiss(query.trim())
   }
 
   useEffect(() => {
@@ -147,7 +157,6 @@ export default function SongField({
           if (matches.length === 0) {
             setResults([])
             setResultsQuery(query)
-            setOpen(false)
             if (repertoireOnly) setLiveMiss(query)
             return
           }
@@ -198,7 +207,7 @@ export default function SongField({
   }, [value])
 
   const freshResults = resultsQuery === query ? results : []
-  const showList = open && query.length >= MIN_QUERY && (loading || freshResults.length > 0)
+  const showList = open && query.trim().length > 0
 
   useEffect(() => {
     if (!showList || freshResults.length === 0) return
@@ -232,7 +241,11 @@ export default function SongField({
 
   useEffect(() => {
     pickResult.current = (index) => {
-      const song = freshResults[index]
+      if (index === 0) {
+        keepTyped()
+        return
+      }
+      const song = freshResults[index - 1]
       if (song) choose(song)
     }
   })
@@ -254,15 +267,16 @@ export default function SongField({
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && freshResults.length > 0) {
+    const optionCount = 1 + freshResults.length
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && showList) {
       event.preventDefault()
       if (!open) {
         setOpen(true)
-        setActiveIndex(event.key === 'ArrowUp' ? freshResults.length - 1 : 0)
+        setActiveIndex(0)
         return
       }
       const delta = event.key === 'ArrowDown' ? 1 : -1
-      setActiveIndex((current) => (current + delta + freshResults.length) % freshResults.length)
+      setActiveIndex((current) => (current + delta + optionCount) % optionCount)
       return
     }
     if (event.key === 'Escape') {
@@ -271,9 +285,9 @@ export default function SongField({
       setOpen(false)
       return
     }
-    if (event.key === 'Enter' && showList) {
-      if (!multiline || (!loading && freshResults[activeIndex])) event.preventDefault()
-      if (!loading && freshResults[activeIndex]) choose(freshResults[activeIndex])
+    if (event.key === 'Enter' && query.trim()) {
+      event.preventDefault()
+      keepTyped()
     }
   }
 
@@ -286,7 +300,7 @@ export default function SongField({
     'aria-expanded': showList,
     'aria-controls': listId,
     'aria-autocomplete': 'list' as const,
-    'aria-activedescendant': showList && freshResults[activeIndex] ? `${listId}-${activeIndex}` : undefined,
+    'aria-activedescendant': showList ? `${listId}-${activeIndex}` : undefined,
     onFocus: () => {
       retainFocus.current = true
       if (query.length >= MIN_QUERY) armSearch(query)
@@ -295,6 +309,10 @@ export default function SongField({
     onBlur: () => {
       // Leaving the field for a touch-scroll must not dismiss the suggestions.
       retainFocus.current = false
+      window.setTimeout(() => {
+        if (retainFocus.current) return
+        keepTyped()
+      }, 0)
     },
     onKeyDown,
     onSelect,
@@ -326,17 +344,32 @@ export default function SongField({
         )}
         {showList && (
           <ul className="planner-venue__list" id={listId} role="listbox" {...suggestionTap}>
-            {loading && freshResults.length === 0 && <li className="planner-venue__status">Searching songs…</li>}
+            <li role="presentation">
+              <button
+                type="button"
+                id={`${listId}-0`}
+                role="option"
+                data-option-index={0}
+                aria-selected={activeIndex === 0}
+                className={`planner-venue__option${activeIndex === 0 ? ' is-active' : ''}`}
+                onMouseEnter={() => setActiveIndex(0)}
+              >
+                Use "{query.trim()}"
+              </button>
+            </li>
+            {loading && freshResults.length === 0 && query.trim().length >= MIN_QUERY && (
+              <li className="planner-venue__status">Searching songs…</li>
+            )}
             {freshResults.map((song, index) => (
               <li key={song.id} role="presentation">
                 <button
                   type="button"
-                  id={`${listId}-${index}`}
+                  id={`${listId}-${index + 1}`}
                   role="option"
-                  data-option-index={index}
-                  aria-selected={index === activeIndex}
-                  className={`planner-venue__option planner-song__option${index === activeIndex ? ' is-active' : ''}`}
-                  onMouseEnter={() => setActiveIndex(index)}
+                  data-option-index={index + 1}
+                  aria-selected={index + 1 === activeIndex}
+                  className={`planner-venue__option planner-song__option${index + 1 === activeIndex ? ' is-active' : ''}`}
+                  onMouseEnter={() => setActiveIndex(index + 1)}
                 >
                   {song.artwork ? (
                     <img loading="lazy" decoding="async"
