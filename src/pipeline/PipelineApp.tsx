@@ -20,6 +20,7 @@ import {
 } from './api'
 import { completionTone, coupleProgress } from './progress'
 import { clearPipelineCache, coupleLocallyEdited, readPipelineCache, writePipelineCache } from './listCache'
+import { prefetchBookedPlanners } from './prefetchPlanners'
 import { couplePlaylistName, playlistChoices } from './songs'
 import type { PendingPlaylist, SpotifyPlaylistResult } from './spotify'
 import { stageOf, type BookingStage, type PipelineCouple, type PipelineDetail } from './types'
@@ -280,6 +281,7 @@ export default function PipelineApp() {
       setLeadSources(result.leadSources)
       setCopy('live')
       setStatus('ready')
+      prefetchBookedPlanners(nextKey, result.couples)
     } catch (reason) {
       if (reason instanceof Error && (reason.message === 'unauthorized' || reason.message === 'forbidden')) {
         clearAdminKey()
@@ -348,6 +350,7 @@ export default function PipelineApp() {
         setLeadSources(result.leadSources)
         setCopy('live')
         setStatus('ready')
+        prefetchBookedPlanners(saved, result.couples)
       })
       .catch((reason: unknown) => {
         if (cancelled) return
@@ -938,6 +941,7 @@ function CoupleCard({
   const [docNote, setDocNote] = useState('')
   const [docUrl, setDocUrl] = useState('')
   const tone = stageOf(couple.bookingStatus)
+  const notesOnly = tone === 'Completed' && !held
   const toneClass = tone === 'Booked' ? 'booked' : tone === 'Completed' ? 'done' : 'pending'
   const progress = coupleProgress(couple)
   const progressLook = progress === null ? '' : progress <= 0 ? 'empty' : progress >= 100 ? 'complete' : 'partial'
@@ -985,6 +989,7 @@ function CoupleCard({
 
   async function save(patch: NotebookPatch) {
     if (held) return
+    if (notesOnly && patch.privateNotes == null) return
     const next = applyCardPatch(coupleRef.current, patch)
     coupleRef.current = next
     onChange(next)
@@ -1001,7 +1006,8 @@ function CoupleCard({
 
   async function saveCard() {
     if (held) return
-    const patch = deferredEdits(savedRef.current, coupleRef.current)
+    const edits = deferredEdits(savedRef.current, coupleRef.current)
+    const patch = notesOnly ? (edits.privateNotes != null ? { privateNotes: edits.privateNotes } : {}) : edits
     if (!hasEdits(patch)) return
     setSaveState('saving')
     const next = applyCardPatch(coupleRef.current, patch)
@@ -1108,7 +1114,7 @@ function CoupleCard({
 
   return (
     <article
-      className={`pipeline-card${collapsed ? ' is-collapsed' : ''}${couple.photo ? ' has-photo' : ''}`}
+      className={`pipeline-card${collapsed ? ' is-collapsed' : ''}${couple.photo ? ' has-photo' : ''}${notesOnly ? ' is-completed' : ''}`}
       role="button"
       tabIndex={0}
       aria-expanded={!collapsed}
@@ -1168,6 +1174,7 @@ function CoupleCard({
               <button
                 type="button"
                 className={`pipeline-pill ${toneClass}`}
+                disabled={notesOnly}
                 aria-expanded={statusOpen}
                 aria-haspopup="menu"
                 onClick={() => setStatusOpen((current) => !current)}

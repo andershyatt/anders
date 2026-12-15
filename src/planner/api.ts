@@ -135,7 +135,7 @@ function parseLoadedPhoto(value: unknown): { dataUrl: string } | null {
   return dataUrl ? { dataUrl } : null
 }
 
-function parseLoad(value: unknown): PlannerLoadResult | null {
+export function parsePlannerLoad(value: unknown): PlannerLoadResult | null {
   const record = asRecord(value)
   if (!record || typeof record.ok !== 'boolean') return null
   if (!record.ok) {
@@ -170,6 +170,8 @@ function parseLoad(value: unknown): PlannerLoadResult | null {
       typeof lastUpdated === 'string' || typeof lastUpdated === 'number' ? lastUpdated : undefined,
   }
 }
+
+const parseLoad = parsePlannerLoad
 
 function parseSave(value: unknown): PlannerSaveResult | null {
   const record = asRecord(value)

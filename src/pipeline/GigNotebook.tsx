@@ -40,17 +40,19 @@ function Section({
   tag,
   summary,
   defaultOpen,
+  className,
   children,
 }: {
   title: string
   tag?: string
   summary?: string
   defaultOpen: boolean
+  className?: string
   children: ReactNode
 }) {
   const [open, setOpen] = useState(defaultOpen)
   return (
-    <details className="pipeline-notebook" data-section={title} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className={className ? `pipeline-notebook ${className}` : 'pipeline-notebook'} data-section={title} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         <span className="pipeline-notebook__title">{title}</span>
         {tag && <span className="pipeline-tag">{tag}</span>}
@@ -394,7 +396,7 @@ export default function GigNotebook({
         />
       </Section>
 
-      <Section title="Private notes" tag="pipeline only" summary={writtenSummary(couple.privateNotes)} defaultOpen={false}>
+      <Section title="Private notes" tag="pipeline only" summary={writtenSummary(couple.privateNotes)} defaultOpen={false} className="pipeline-notes-only">
         <textarea
           id={`private-${couple.token}`}
           aria-label="Private notes"

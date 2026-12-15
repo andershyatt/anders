@@ -1014,6 +1014,15 @@ body {
   gap: 0.35rem;
 }
 
+.pipeline-card.is-completed .pipeline-card__body :is(input, textarea, select, button) {
+  pointer-events: none;
+}
+
+.pipeline-card.is-completed .pipeline-notes-only :is(input, textarea),
+.pipeline-card.is-completed .pipeline-save-row button {
+  pointer-events: auto;
+}
+
 .pipeline-hold {
   min-width: 0;
   margin: 0;

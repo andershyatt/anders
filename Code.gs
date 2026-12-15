@@ -399,7 +399,7 @@ function doPost(e) {
     if (body.action === 'load') return loadResponse_(body.c);
     if (body.action === 'importPlaylist') return importPlaylist_(body);
     if (body.action === 'searchSongs') return searchSongs_(body);
-    if (body.action === 'adminList' || body.action === 'adminCouple' || body.action === 'adminAddCouple' || body.action === 'adminSetStatus' || body.action === 'adminDeleteCouple' || body.action === 'makeClientDoc') {
+    if (body.action === 'adminList' || body.action === 'adminCouple' || body.action === 'adminAddCouple' || body.action === 'adminSetStatus' || body.action === 'adminDeleteCouple' || body.action === 'makeClientDoc' || body.action === 'plannersBatch') {
       return adminDispatch_(body);
     }
 
@@ -1800,7 +1800,137 @@ function adminDispatch_(body) {
   if (body.action === 'adminSetStatus') return adminSetStatus_(body);
   if (body.action === 'adminDeleteCouple') return adminDeleteCouple_(body);
   if (body.action === 'makeClientDoc') return makeClientDoc_(body);
+  if (body.action === 'plannersBatch') return plannersBatch_(body);
   return json_({ ok: false, error: 'unknown_action' });
+}
+
+/** Changed booked planners only. Photos are left out so a full list stays small. */
+function plannersBatch_(body) {
+  var list = body.planners;
+  if (!list || !list.length) return json_({ ok: true, planners: [] });
+  if (list.length > 80) list = list.slice(0, 80);
+  var wanted = {};
+  for (var n = 0; n < list.length; n++) {
+    var item = list[n] || {};
+    var asked = norm_(item.token);
+    if (!asked) continue;
+    wanted[asked] = String(item.lastUpdated == null ? '' : item.lastUpdated).trim();
+  }
+  var sh = couplesSheet_();
+  var headers = headerRow_(sh);
+  var couples = [];
+  if (sh.getLastRow() >= 2) {
+    var count = sh.getLastRow() - 1;
+    var values = sh.getRange(2, 1, count, headers.length).getValues();
+    var display = sh.getRange(2, 1, count, headers.length).getDisplayValues();
+    for (var r = 0; r < values.length; r++) {
+      var token = norm_(values[r][0]);
+      if (!wanted.hasOwnProperty(token)) continue;
+      if (norm_(batchCell_(headers, values[r], 'Status')) === 'closed') continue;
+      if (bookingStage_(batchCell_(headers, values[r], 'Booking status')) !== 'Booked') continue;
+      couples.push({ token: String(values[r][0] || '').trim(), key: token, values: values[r], display: display[r] });
+    }
+  }
+  var psh = ensureHeaders_(sheet_(PLANNER_SHEET, PLANNER_HEADERS), PLANNER_HEADERS);
+  var pHeaders = headerRow_(psh);
+  var plannerRows = {};
+  if (psh.getLastRow() >= 2) {
+    var pCount = psh.getLastRow() - 1;
+    var pValues = psh.getRange(2, 1, pCount, pHeaders.length).getValues();
+    var pDisplay = psh.getRange(2, 1, pCount, pHeaders.length).getDisplayValues();
+    for (var p = 0; p < pValues.length; p++) {
+      var pToken = norm_(pValues[p][0]);
+      if (!wanted.hasOwnProperty(pToken)) continue;
+      plannerRows[pToken] = { values: pValues[p], display: pDisplay[p] };
+    }
+  }
+  var planners = [];
+  for (var i = 0; i < couples.length; i++) {
+    var row = couples[i];
+    var hit = plannerRows[row.key];
+    var lastUpdated = hit ? cellOut_(hit.values[1]) : '';
+    if (wanted[row.key] && String(wanted[row.key]) === String(lastUpdated)) continue;
+    planners.push(batchPlanner_(headers, row, hit, pHeaders, lastUpdated));
+  }
+  return json_({ ok: true, planners: planners });
+}
+
+function batchCell_(headers, row, name) {
+  var index = headers.indexOf(name);
+  return index === -1 ? '' : row[index];
+}
+
+function batchText_(headers, display, name) {
+  var index = headers.indexOf(name);
+  return index === -1 ? '' : String(display[index] == null ? '' : display[index]).trim();
+}
+
+function batchLink_(url, name) {
+  url = String(url || '').trim();
+  return url ? { name: name, url: url } : null;
+}
+
+function batchPlanner_(headers, row, hit, pHeaders, lastUpdated) {
+  var values = row.values;
+  var display = row.display;
+  var get = function (name) { return batchCell_(headers, values, name); };
+  var txt = function (name) { return batchText_(headers, display, name); };
+  var dateIndex = headers.indexOf('Event Date');
+  var date = dayOf_(get('Event Date'), dateIndex === -1 ? '' : display[dateIndex]);
+  var gigType = gigTypeOf_(get('Gig type') || txt('Event Type'));
+  var basics = {
+    names: String(get('Couple Names') || '').trim(),
+    eventType: txt('Event Type'),
+    date: date,
+    venue: String(get('Venue') || '').trim(),
+    venueAddress: txt('Venue Address'),
+    startTime: plannerTime_(txt('Start Time')),
+    length: txt('Length of Service'),
+    guestCount: txt('Guest Count'),
+    booked: txt('Who did you book?')
+  };
+  var fields = {};
+  PLANNER_FIELDS.forEach(function (field) { fields[field] = ''; });
+  if (hit) {
+    pHeaders.forEach(function (header, index) {
+      if (fields.hasOwnProperty(header)) fields[header] = fieldOut_(header, hit.values[index]);
+    });
+    var eventDate = pHeaders.indexOf('Event date');
+    if (eventDate >= 0) fields['Event date'] = dayOf_(hit.values[eventDate], hit.display[eventDate]);
+  } else {
+    fields['Names'] = basics.names;
+    fields['Event date'] = date;
+    fields['Venue'] = basics.venue;
+  }
+  Object.keys(LOCKED_FIELDS).forEach(function (field) {
+    var value = basics[LOCKED_FIELDS[field]];
+    if (value) fields[field] = value;
+  });
+  var knownNo = norm_(get('Known venue')) === 'no' || norm_(get('Known venue')) === 'n' || norm_(get('Known venue')) === 'false';
+  return {
+    ok: true,
+    token: row.token,
+    basics: basics,
+    lockedFields: Object.keys(LOCKED_FIELDS),
+    couple: { names: basics.names, date: date, venue: basics.venue },
+    fields: fields,
+    photo: null,
+    floorPlan: batchLink_(fields[FLOORPLAN_FIELD], 'Floor plan.pdf'),
+    timelinePdf: batchLink_(fields[TIMELINE_FIELD], 'Timeline.pdf'),
+    services: {
+      live: booked_(get('Live music')),
+      dj: booked_(get('DJ')),
+      photobooth: booked_(get('Photo booth')),
+      venueQuestions: knownNo
+    },
+    genderNeutral: norm_(get('Gender neutral')) === 'yes',
+    bookingStatus: bookingStage_(get('Booking status')),
+    knownVenue: !knownNo,
+    lockOverride: norm_(get('Lock override')) === 'unlocked' ? 'Unlocked' : '',
+    gigType: gigType,
+    lockDays: lockDaysOf_(get('Planner lock days'), gigType),
+    lastUpdated: lastUpdated
+  };
 }
 
 

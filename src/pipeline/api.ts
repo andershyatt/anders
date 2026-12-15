@@ -62,7 +62,7 @@ export function clearAdminKey() {
   clearCookie()
 }
 
-async function postAdmin(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+export async function postAdmin(body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const response = await fetch(PLANNER_API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
