@@ -243,6 +243,11 @@ body {
   background: #fffdf8;
 }
 
+.pipeline-notebook[data-section='Booking details']:not([open]) {
+  background: #e4efd4;
+  border-color: #c5d4ae;
+}
+
 .pipeline-notebook summary {
   display: flex;
   flex-wrap: wrap;
@@ -471,7 +476,17 @@ body {
 }
 
 .pipeline-card__names {
+  display: block;
+  width: 100%;
   font-weight: 800;
+}
+
+.pipeline-card__services {
+  margin-left: auto;
+  min-width: 0;
+  color: #5d626b;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .pipeline-card.is-collapsed .pipeline-card__summary {
@@ -818,6 +833,26 @@ body {
   color: #292929;
   font-size: 12px;
   font-weight: 700;
+}
+
+.pipeline-basics-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: start;
+}
+
+.pipeline-basics-row input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.pipeline-tasks-heading {
+  margin: 0.85rem 0 0.35rem;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .pipeline-service-toggles {

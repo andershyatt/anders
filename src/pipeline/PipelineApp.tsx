@@ -923,9 +923,7 @@ function CoupleCard({
   const progress = coupleProgress(couple)
   const progressLook = progress === null ? '' : progress <= 0 ? 'empty' : progress >= 100 ? 'complete' : 'partial'
   const locked = plannerLocked(couple.date, undefined, couple.lockOverride ?? '', resolvedLockDays(couple.gigType, couple.lockDays))
-  const bookedCollapsed = SERVICE_TOGGLES.filter(([key]) => couple.services[key]).map(([key, label]) =>
-    key === 'photobooth' ? 'PB' : label,
-  )
+  const bookedCollapsed = SERVICE_TOGGLES.filter(([key]) => couple.services[key]).map(([, label]) => label)
 
   const coupleRef = useRef(couple)
   coupleRef.current = couple
@@ -1120,41 +1118,10 @@ function CoupleCard({
         {collapsed ? (
           <>
             <p className="pipeline-card__line">
-              <span className="pipeline-card__names">{cardHeading(couple, formatCardDate(couple.date))}</span>
-              <span>{bookedCollapsed.join(' + ') || 'None'}</span>
+              <span className="pipeline-card__names">{cardHeading(couple, formatCardDate(couple.date), true)}</span>
             </p>
             {updatedLine && <p className="pipeline-updated">{updatedLineFor({ ...couple, lastSections: '' })}</p>}
             <div className="pipeline-card__actions">
-              <div className="pipeline-status">
-                <button
-                  type="button"
-                  className={`pipeline-pill ${toneClass}`}
-                  aria-expanded={statusOpen}
-                  aria-haspopup="menu"
-                  onClick={() => setStatusOpen((current) => !current)}
-                >
-                  {tone}
-                </button>
-                {statusOpen && (
-                  <div className="pipeline-pill-menu" role="menu">
-                    {STAGES.map((stage) => (
-                      <button
-                        key={stage}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setStatusOpen(false)
-                          if (stage === tone) return
-                          onChange({ ...couple, bookingStatus: stage })
-                          void save({ bookingStatus: stage }).catch((reason: unknown) => onError(messageFor(reason)))
-                        }}
-                      >
-                        {stage}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
               <span className={`pipeline-lock${locked ? ' is-locked' : ' is-open'}`}>{locked ? 'Locked' : 'Unlocked'}</span>
               <a
                 className="pipeline-open"
@@ -1168,6 +1135,7 @@ function CoupleCard({
                   {progress}%
                 </span>
               )}
+              <span className="pipeline-card__services">{bookedCollapsed.join(' + ') || 'None'}</span>
             </div>
           </>
         ) : (
