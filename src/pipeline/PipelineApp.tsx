@@ -192,23 +192,16 @@ function messageFor(error: unknown): string {
 
 export default function PipelineApp() {
   const standalone = useStandalone()
-  const [refreshing, setRefreshing] = useState(false)
-  async function refreshPipeline() {
-    if (!key || refreshing) return
-    if (!confirmLeave()) return
-    setRefreshing(true)
-    try {
-      await load(key)
-    } finally {
-      setRefreshing(false)
-    }
-  }
   const fixture = useMemo(() => fixtureMode(), [])
   const [key, setKey] = useState(fixture ? 'fixture' : storedAdminKey)
   const [draftKey, setDraftKey] = useState('')
   const cachedCouples = useMemo(() => (fixture ? FIXTURE_COUPLES : readPipelineCache()), [fixture])
   const serverList = useRef<PipelineCouple[]>(cachedCouples ?? [])
-  const cardGuards = useRef(new Map<string, { dirty: boolean; revert: () => void }>())
+  const cardGuards = useRef(new Map<string, { dirty: boolean; saving: boolean; revert: () => void }>())
+  const loadInFlight = useRef(false)
+  const lastLoadAt = useRef(0)
+  const refreshQueued = useRef(false)
+  const listReady = useRef(false)
   const [couples, setCouples] = useState<PipelineCouple[]>(cachedCouples ?? [])
   const [leadSources, setLeadSources] = useState<string[]>(fixture ? FIXTURE_SOURCES : [])
   const [activeStage, setActiveStage] = useState<BookingStage>(readStoredStage)
@@ -270,7 +263,13 @@ export default function PipelineApp() {
     writePipelineCache(list)
   }
 
+  function cardsBusy() {
+    return [...cardGuards.current.values()].some((guard) => guard.dirty || guard.saving)
+  }
+
   async function load(nextKey: string) {
+    if (!nextKey || nextKey === 'fixture' || loadInFlight.current) return
+    loadInFlight.current = true
     if (couples.length === 0) setStatus('loading')
     setError('')
     try {
@@ -281,6 +280,9 @@ export default function PipelineApp() {
       setLeadSources(result.leadSources)
       setCopy('live')
       setStatus('ready')
+      lastLoadAt.current = Date.now()
+      listReady.current = true
+      refreshQueued.current = false
       prefetchBookedPlanners(nextKey, result.couples)
     } catch (reason) {
       if (reason instanceof Error && (reason.message === 'unauthorized' || reason.message === 'forbidden')) {
@@ -296,7 +298,10 @@ export default function PipelineApp() {
       } else {
         setCopy('offline')
         setStatus('ready')
+        listReady.current = true
       }
+    } finally {
+      loadInFlight.current = false
     }
   }
 
@@ -350,6 +355,8 @@ export default function PipelineApp() {
         setLeadSources(result.leadSources)
         setCopy('live')
         setStatus('ready')
+        lastLoadAt.current = Date.now()
+        listReady.current = true
         prefetchBookedPlanners(saved, result.couples)
       })
       .catch((reason: unknown) => {
@@ -371,6 +378,7 @@ export default function PipelineApp() {
         }
         setCopy('offline')
         setStatus('ready')
+        listReady.current = true
       })
     return () => {
       cancelled = true
@@ -390,6 +398,10 @@ export default function PipelineApp() {
 
   const loadRef = useRef(load)
   loadRef.current = load
+  const keyRef = useRef(key)
+  keyRef.current = key
+  const refreshRef = useRef(refreshFromForeground)
+  refreshRef.current = refreshFromForeground
   function confirmLeave() {
     const dirty = [...cardGuards.current.values()].filter((guard) => guard.dirty)
     if (dirty.length === 0) return true
@@ -397,9 +409,25 @@ export default function PipelineApp() {
     for (const guard of dirty) guard.revert()
     return true
   }
-  function registerGuard(token: string, guard: { dirty: boolean; revert: () => void } | null) {
+  function registerGuard(token: string, guard: { dirty: boolean; saving: boolean; revert: () => void } | null) {
     if (!guard) cardGuards.current.delete(token)
     else cardGuards.current.set(token, guard)
+    if (refreshQueued.current) refreshFromForeground()
+  }
+  function refreshFromForeground() {
+    const adminKey = keyRef.current
+    if (!adminKey || adminKey === 'fixture' || !listReady.current) return
+    if (loadInFlight.current) return
+    if (Date.now() - lastLoadAt.current < 30_000) {
+      refreshQueued.current = false
+      return
+    }
+    if (cardsBusy()) {
+      refreshQueued.current = true
+      return
+    }
+    refreshQueued.current = false
+    void loadRef.current(adminKey)
   }
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -411,30 +439,26 @@ export default function PipelineApp() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [])
   useEffect(() => {
-    if (!key) return
-    let awayAt = 0
-    const markAway = () => {
-      if (!awayAt) awayAt = Date.now()
-    }
-    const markBack = () => {
-      if (!awayAt) return
-      const elapsed = Date.now() - awayAt
-      awayAt = 0
-      if (elapsed > 60 * 60 * 1000 && confirmLeave()) void loadRef.current(key)
+    if (!key || key === 'fixture') return
+    let timer = 0
+    const schedule = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => refreshRef.current(), 80)
     }
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') markAway()
-      else markBack()
+      if (document.visibilityState === 'visible') schedule()
     }
-    const onBlur = () => markAway()
-    const onFocus = () => markBack()
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) schedule()
+    }
     document.addEventListener('visibilitychange', onVisibility)
-    window.addEventListener('blur', onBlur)
-    window.addEventListener('focus', onFocus)
+    window.addEventListener('focus', schedule)
+    window.addEventListener('pageshow', onPageShow)
     return () => {
+      window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('blur', onBlur)
-      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('focus', schedule)
+      window.removeEventListener('pageshow', onPageShow)
     }
   }, [key])
 
@@ -497,12 +521,6 @@ export default function PipelineApp() {
           )}
         </div>
       )}
-      {refreshing && (
-        <div className="pipeline-refreshing" role="status">
-          <span className="pipeline-spinner" aria-hidden="true" />
-          Refreshing…
-        </div>
-      )}
       <div className="pipeline-pin">
       <header className="pipeline-top">
         <div className="pipeline-brand">
@@ -510,11 +528,6 @@ export default function PipelineApp() {
           <p>AH Music</p>
         </div>
         <div className="pipeline-top__actions">
-          {standalone && (
-            <button type="button" className="app-refresh" disabled={refreshing} onClick={() => void refreshPipeline()}>
-              {refreshing ? 'Refreshing…' : 'Refresh'}
-            </button>
-          )}
           {status === 'ready' && (
             <button
               type="button"
@@ -924,7 +937,7 @@ function CoupleCard({
   leadSources: string[]
   notebookOpen: boolean
   onToggle: () => void
-  onGuard: (token: string, guard: { dirty: boolean; revert: () => void } | null) => void
+  onGuard: (token: string, guard: { dirty: boolean; saving: boolean; revert: () => void } | null) => void
   held: boolean
 }) {
   const [menu, setMenu] = useState<'playlist' | ''>('')
@@ -983,9 +996,9 @@ function CoupleCard({
   const onGuardRef = useRef(onGuard)
   onGuardRef.current = onGuard
   useEffect(() => {
-    onGuardRef.current(couple.token, { dirty, revert: () => revertRef.current() })
+    onGuardRef.current(couple.token, { dirty, saving: saveState === 'saving', revert: () => revertRef.current() })
     return () => onGuardRef.current(couple.token, null)
-  }, [dirty, couple.token])
+  }, [dirty, couple.token, saveState])
 
   async function save(patch: NotebookPatch) {
     if (held) return
