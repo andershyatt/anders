@@ -17,7 +17,6 @@ import {
   isAnders,
   learnSongSummary,
   lockDaysFor,
-  moneyLabel,
   normalizeBookingTasks,
   otherDetailRows,
   otherDetailSummary,
@@ -357,7 +356,7 @@ export default function GigNotebook({
         )}
         {couple.leadSource === PSK_LEAD_SOURCE && (
           <div className="pipeline-pay">
-            <span>PSK referral fee {referral ? moneyLabel(referral) : ''}</span>
+            <span>PSK referral fee {referral ? wholeDollars(referral) : ''}</span>
             <Tick
               checked={couple.pskPaid}
               label="Paid"
