@@ -27,12 +27,6 @@ export default function WelcomeInfo({ live, dj, lockDays = 7 }: WelcomeInfoProps
       </button>
       {open && (
         <div className="planner-welcome-info__body">
-          <h2>Make it yours</h2>
-          <p>
-            This flow is based on what we most commonly see, and every wedding is unique. It's fully
-            customizable. Reach out if you'd like to add, remove, change, or rearrange anything.
-          </p>
-
           <h2>Song choices</h2>
           {dj && !live ? (
             <p>
@@ -64,13 +58,16 @@ export default function WelcomeInfo({ live, dj, lockDays = 7 }: WelcomeInfoProps
             <>
               <h2>Songs we'd learn</h2>
               <p>
-                For a must-play song that isn't in the repertoire, we're typically willing to learn up to three
-                new songs at no extra charge. Not every song is within our capabilities, but most are. Email
-                those requests to <a href={`mailto:${EMAIL}`}>{EMAIL}</a> at least one month before the wedding
-                so there's time to learn them.
+                For a must-play song that isn't in the repertoire, we're typically willing to learn up to three new songs at no extra charge. Not every song is within our capabilities, but most are. When you add a song that isn't on the song list, the planner will ask whether you'd like us to learn it. Requests must be made at least 30 days before the wedding so there's time to learn them.
               </p>
             </>
           )}
+
+          <h2>Make it yours</h2>
+          <p>
+            This flow is based on what we most commonly see, and every wedding is unique. It's fully
+            customizable. Reach out if you'd like to add, remove, change, or rearrange anything.
+          </p>
 
           <h2>Lockout date</h2>
           {lockDays <= 0 ? (

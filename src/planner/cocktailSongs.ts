@@ -49,6 +49,61 @@ export function serializeCocktailSongs(songs: CocktailSong[]): string {
   )
 }
 
+export interface ImportSkip {
+  title: string
+  artist: string
+  reason: string
+}
+
+/** Reasons the importer already uses: Apple drops a repeated title, live matching leaves ambiguous songs out, and the list stops at its maximum. */
+export function planPlaylistImport(
+  tracks: Array<{ title: string; artist: string }>,
+  existing: Array<{ title: string; artist: string }>,
+  maxSongs: number,
+  match: (title: string, artist: string) => { title: string; artist: string } | null,
+  spotify: boolean,
+): { added: Array<{ title: string; artist: string }>; skipped: ImportSkip[] } {
+  const added: Array<{ title: string; artist: string }> = []
+  const skipped: ImportSkip[] = []
+  const seen = new Set<string>()
+  const have = new Set(existing.map((song) => songKey(song)))
+  for (const track of tracks) {
+    const title = track.title.trim()
+    const artist = track.artist.trim()
+    if (!title) continue
+    const label = { title, artist }
+    const matched = match(title, artist)
+    if (!matched) {
+      skipped.push({ ...label, reason: "couldn't be matched" })
+      continue
+    }
+    const key = songKey(matched)
+    if (seen.has(key)) {
+      skipped.push({
+        ...label,
+        reason: spotify ? 'duplicate in the Spotify playlist' : 'duplicate in the playlist',
+      })
+      continue
+    }
+    seen.add(key)
+    if (have.has(key)) {
+      skipped.push({ ...label, reason: 'already in your list' })
+      continue
+    }
+    if (existing.length + added.length >= maxSongs) {
+      skipped.push({ ...label, reason: 'list maximum reached' })
+      continue
+    }
+    added.push(matched)
+    have.add(key)
+  }
+  return { added, skipped }
+}
+
+function songKey(song: { title: string; artist: string }): string {
+  return `${song.title.trim().toLowerCase()}\n${song.artist.trim().toLowerCase()}`
+}
+
 export function typedCocktailSong(query: string): CocktailSong | null {
   const trimmed = query.trim()
   if (!trimmed) return null

@@ -3,14 +3,16 @@ import {
   MAX_COCKTAIL_MUST_PLAYS,
   MAX_COCKTAIL_SONGS,
   parseCocktailSongs,
+  planPlaylistImport,
   serializeCocktailSongs,
   typedCocktailSong,
   type CocktailSong,
+  type ImportSkip,
 } from './cocktailSongs'
 import { importPlaylist } from './api'
 import RepertoireBrowser from './RepertoireBrowser'
 import { useSongCatalog } from '../lib/songCatalog'
-import { matchLiveRepertoireSong, repertoireMatch } from './repertoire'
+import { matchLiveRepertoireSong, repertoireMatch, songInRepertoire } from './repertoire'
 import LearnLivePrompt from './LearnLiveOffer'
 import { useLearnLive } from './learnLiveContext'
 import { requestForTrack } from './learnLive'
@@ -96,14 +98,17 @@ export default function CocktailSongs({
   const [screen, setScreen] = useState(false)
   const [importUrl, setImportUrl] = useState('')
   const [importMessage, setImportMessage] = useState('')
+  const [importSummary, setImportSummary] = useState<{ added: number; total: number; skipped: ImportSkip[] } | null>(null)
+  const [sortBy, setSortBy] = useState<'custom' | 'title' | 'artist'>('custom')
+  const [heldLearn, setHeldLearn] = useState('')
   const [importing, setImporting] = useState(false)
   const [mixView, setMixView] = useState<'live' | 'dj'>('live')
-  const [justAdded, setJustAdded] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const pickResult = useRef<(index: number) => void>(() => {})
   const suggestionTap = useSuggestionTap((index) => pickResult.current(index))
   const retainFocus = useRef(false)
+  const picking = useRef(false)
   const requestSeq = useRef(0)
   const backRef = useRef<HTMLButtonElement>(null)
   const full = rows.length >= maxSongs
@@ -155,13 +160,9 @@ export default function CocktailSongs({
           setResults(matches)
           setActiveIndex(0)
           setLoading(false)
-          if (matches.length === 0) {
-            setOpen(false)
-            if (searchingLive) setLiveMiss(query.trim())
-            else setLiveMiss('')
-          } else {
-            setLiveMiss('')
-          }
+          setOpen(true)
+          if (matches.length === 0 && searchingLive) setLiveMiss(query.trim())
+          else setLiveMiss('')
         })
         .catch((error: unknown) => {
           if (seq !== requestSeq.current || (error instanceof DOMException && error.name === 'AbortError')) return
@@ -220,25 +221,16 @@ export default function CocktailSongs({
     setResults([])
     setOpen(false)
     setMessage('')
-    setJustAdded(true)
   }
 
   const addTracks = (tracks: SuggestedSong[]) => {
-    const next = rows.slice()
-    for (const track of tracks) {
-      if (next.length >= maxSongs) break
-      const song = { title: track.title, artist: track.artist, artwork: '', mustPlay: false, note: '' }
-      if (next.some((row) => sameSong(row, song))) continue
-      next.push({ ...song, id: songId() })
-    }
-    if (next.length === rows.length) {
+    const plan = planPlaylistImport(tracks, rows, maxSongs, (title, artist) => ({ title, artist }), false)
+    if (plan.added.length === 0) {
       setImportMessage(full ? `This list already has ${maxSongs} songs.` : 'Those songs are already on the list.')
       return
     }
-    commit(next)
-    setImportMessage(
-      next.length >= maxSongs ? `Added songs up to the ${maxSongs} song limit.` : 'Added those songs.',
-    )
+    commit([...rows, ...plan.added.map((song) => ({ ...song, id: songId(), artwork: '', mustPlay: false, note: '' }))])
+    setImportMessage(plan.added.length + rows.length >= maxSongs ? `Added songs up to the ${maxSongs} song limit.` : 'Added those songs.')
   }
 
   const loadPlaylist = async () => {
@@ -246,6 +238,7 @@ export default function CocktailSongs({
     if (!link || !token) return
     setImporting(true)
     setImportMessage('')
+    setImportSummary(null)
     const result = await importPlaylist(token, link)
     setImporting(false)
     if (!result.ok) {
@@ -260,33 +253,43 @@ export default function CocktailSongs({
       )
       return
     }
-    if (!repertoireOnly) {
-      addTracks(result.tracks)
-      return
+    const spotify = /spotify\.com/i.test(link)
+    const plan = planPlaylistImport(
+      result.tracks,
+      rows,
+      maxSongs,
+      repertoireOnly ? matchLiveRepertoireSong : (title, artist) => ({ title, artist }),
+      spotify,
+    )
+    if (plan.added.length > 0) {
+      commit([
+        ...rows,
+        ...plan.added.map((song) => ({ ...song, id: songId(), artwork: '', mustPlay: false, note: '' })),
+      ])
     }
-    const matched = result.tracks.flatMap((track) => {
-      const song = matchLiveRepertoireSong(track.title, track.artist)
-      return song ? [song] : []
-    })
-    const missed = result.tracks.length - matched.length
-    if (matched.length === 0) {
-      setImportMessage('None of those songs are in the live repertoire.')
-      return
-    }
-    addTracks(matched)
-    if (missed > 0) {
-      setImportMessage((current) =>
-        [current, `${missed} ${missed === 1 ? 'song is' : 'songs are'} not in the live repertoire, so ${missed === 1 ? 'it was' : 'they were'} left off.`]
-          .filter(Boolean)
-          .join(' '),
-      )
-    }
+    setImportSummary({ added: plan.added.length, total: result.tracks.length, skipped: plan.skipped })
   }
 
-  const showList = open && query.trim().length >= MIN_QUERY && !full && (loading || results.length > 0)
+  const trimmedQuery = query.trim()
+  const showList = open && trimmedQuery.length > 0 && !full
+  const optionCount = 1 + results.length
+  const acceptTyped = (raw: string) => {
+    const song = typedCocktailSong(raw)
+    setOpen(false)
+    if (!song || rows.length >= maxSongs) return
+    addSong(song)
+    if (searchingLive && !songInRepertoire(raw.trim())) {
+      setHeldLearn(raw.trim())
+      setLiveMiss(raw.trim())
+    }
+  }
   useEffect(() => {
     pickResult.current = (index) => {
-      const song = results[index]
+      if (index === 0) {
+        acceptTyped(query)
+        return
+      }
+      const song = results[index - 1]
       if (!song) return
       addSong({
         title: song.title,
@@ -300,16 +303,11 @@ export default function CocktailSongs({
   const typed = typedCocktailSong(query)
 
   const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'ArrowDown' && results.length > 0) {
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && showList) {
       event.preventDefault()
       setOpen(true)
-      setActiveIndex((current) => (current + 1) % results.length)
-      return
-    }
-    if (event.key === 'ArrowUp' && results.length > 0) {
-      event.preventDefault()
-      setOpen(true)
-      setActiveIndex((current) => (current - 1 + results.length) % results.length)
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      setActiveIndex((current) => (current + delta + optionCount) % optionCount)
       return
     }
     if (event.key === 'Escape') {
@@ -318,17 +316,7 @@ export default function CocktailSongs({
     }
     if (event.key === 'Enter') {
       event.preventDefault()
-      if (showList && results[activeIndex]) {
-        addSong({
-          title: results[activeIndex].title,
-          artist: results[activeIndex].artist,
-          artwork: results[activeIndex].artwork,
-          mustPlay: false,
-          note: '',
-        })
-        return
-      }
-      if (!searchingLive && typed) addSong(typed)
+      if (typed) acceptTyped(query)
     }
   }
 
@@ -366,34 +354,65 @@ export default function CocktailSongs({
           autoComplete="off"
           onChange={(event) => {
             retainFocus.current = true
+            setHeldLearn('')
             setQuery(event.target.value)
-            setJustAdded(false)
-            setOpen(true)
+            setOpen(event.target.value.trim().length > 0)
             setMessage('')
             if (event.target.value.trim().length < MIN_QUERY) setResults([])
           }}
           onFocus={() => {
             retainFocus.current = true
-            if (query.trim().length >= MIN_QUERY) setOpen(true)
+            if (query.trim()) setOpen(true)
             window.setTimeout(() => searchRef.current?.scrollIntoView({ block: 'center', inline: 'nearest' }), 300)
           }}
           onBlur={() => {
             retainFocus.current = false
+            const raw = query
+            window.setTimeout(() => {
+              if (retainFocus.current || picking.current) {
+                picking.current = false
+                return
+              }
+              acceptTyped(raw)
+            }, 0)
           }}
           onKeyDown={onSearchKeyDown}
         />
         {showList && (
-          <ul className="planner-venue__list" id={`${listId}-results`} role="listbox" {...suggestionTap}>
-            {loading && results.length === 0 && <li className="planner-venue__status">Searching songs…</li>}
+          <ul
+            className="planner-venue__list"
+            id={`${listId}-results`}
+            role="listbox"
+            {...suggestionTap}
+            onPointerDown={(event) => {
+              picking.current = true
+              suggestionTap.onPointerDown(event)
+            }}
+          >
+            <li role="presentation">
+              <button
+                type="button"
+                role="option"
+                data-option-index={0}
+                aria-selected={activeIndex === 0}
+                className={`planner-venue__option${activeIndex === 0 ? ' is-active' : ''}`}
+                onMouseEnter={() => setActiveIndex(0)}
+              >
+                Use "{trimmedQuery}"
+              </button>
+            </li>
+            {loading && results.length === 0 && trimmedQuery.length >= MIN_QUERY && (
+              <li className="planner-venue__status">Searching songs…</li>
+            )}
             {results.map((song, index) => (
               <li key={song.id} role="presentation">
                 <button
                   type="button"
                   role="option"
-                  data-option-index={index}
-                  aria-selected={index === activeIndex}
-                  className={`planner-venue__option planner-song__option${index === activeIndex ? ' is-active' : ''}`}
-                  onMouseEnter={() => setActiveIndex(index)}
+                  data-option-index={index + 1}
+                  aria-selected={index + 1 === activeIndex}
+                  className={`planner-venue__option planner-song__option${index + 1 === activeIndex ? ' is-active' : ''}`}
+                  onMouseEnter={() => setActiveIndex(index + 1)}
                 >
                   {song.artwork ? (
                     <img className="planner-song__art" src={song.artwork} alt="" loading="lazy" decoding="async" />
@@ -416,10 +435,10 @@ export default function CocktailSongs({
       {searchingLive && (
         <LearnLivePrompt
           momentKey={pickerKey}
-          query={query}
+          query={heldLearn || query}
           missed={
-            liveMiss === query.trim() &&
-            query.trim().length >= MIN_QUERY &&
+            (heldLearn ? liveMiss === heldLearn : liveMiss === query.trim()) &&
+            (heldLearn || query).trim().length >= MIN_QUERY &&
             !loading &&
             catalogStatus !== 'loading'
           }
@@ -432,26 +451,13 @@ export default function CocktailSongs({
               mustPlay: false,
               note: '',
             })
+            setHeldLearn('')
             setQuery('')
             setLiveMiss('')
             setOpen(false)
             setResults([])
           }}
         />
-      )}
-      {justAdded ? (
-        <button type="button" className="planner-songlist__add is-added" disabled>
-          Added ✓
-        </button>
-      ) : (
-        typed &&
-        !full &&
-        !searchingLive && (
-          <button type="button" className="planner-songlist__add" onClick={() => addSong(typed)}>
-            Add “{typed.title}
-            {typed.artist ? ` – ${typed.artist}` : ''}” as typed
-          </button>
-        )
       )}
       {full && <p className="planner-songlist__message">You can add up to {maxSongs} songs.</p>}
       {message && (
@@ -460,8 +466,24 @@ export default function CocktailSongs({
         </p>
       )}
       {rows.length > 0 && (
+        <>
+        <label className="planner-songlist__sort">
+          Sort
+          <select value={sortBy} onChange={(event) => setSortBy(event.target.value as 'custom' | 'title' | 'artist')}>
+            <option value="custom">Custom order</option>
+            <option value="title">Title</option>
+            <option value="artist">Artist</option>
+          </select>
+        </label>
         <ol className="planner-songlist__rows">
-          {rows.map((song, index) => {
+          {(sortBy === 'custom'
+            ? rows
+            : [...rows].sort((left, right) => {
+                const key = sortBy === 'title' ? 'title' : 'artist'
+                return left[key].localeCompare(right[key], undefined, { sensitivity: 'base' }) || left.title.localeCompare(right.title)
+              })
+          ).map((song) => {
+            const index = rows.findIndex((row) => row.id === song.id)
             const noteOpen = allowNotes && (openNotes[song.id] ?? song.note.trim() !== '')
             return (
               <li key={song.id} className="planner-songlist__row">
@@ -506,7 +528,7 @@ export default function CocktailSongs({
                       {noteOpen ? 'Hide note' : 'Note'}
                     </button>
                   )}
-                  <button
+                  {sortBy === 'custom' && <button
                     type="button"
                     aria-label={`Move ${song.title} up`}
                     disabled={index === 0}
@@ -518,8 +540,8 @@ export default function CocktailSongs({
                     }}
                   >
                     Up
-                  </button>
-                  <button
+                  </button>}
+                  {sortBy === 'custom' && <button
                     type="button"
                     aria-label={`Move ${song.title} down`}
                     disabled={index === rows.length - 1}
@@ -531,7 +553,7 @@ export default function CocktailSongs({
                     }}
                   >
                     Down
-                  </button>
+                  </button>}
                   <button
                     type="button"
                     aria-label={`Remove ${song.title}`}
@@ -560,6 +582,7 @@ export default function CocktailSongs({
             )
           })}
         </ol>
+        </>
       )}
     </div>
   )
@@ -616,6 +639,7 @@ export default function CocktailSongs({
           <RepertoireBrowser
             isAdded={(song) => rows.some((row) => sameSong(row, song))}
             onAdd={(song) => addTracks([song])}
+            onUseTyped={(text) => acceptTyped(text)}
           />
         )}
         {allowImport && (
@@ -635,6 +659,26 @@ export default function CocktailSongs({
               </button>
             </div>
             {importMessage && <p>{importMessage}</p>}
+            {importSummary && (
+              <div className="planner-import__summary" role="status">
+                <p>
+                  Added {importSummary.added} of {importSummary.total} {importSummary.total === 1 ? 'song' : 'songs'}.
+                </p>
+                {importSummary.skipped.length > 0 && (
+                  <>
+                    <p>Not added:</p>
+                    <ul>
+                      {importSummary.skipped.map((item, index) => (
+                        <li key={`${item.title}-${item.artist}-${index}`}>
+                          {item.title}
+                          {item.artist ? ` – ${item.artist}` : ''} — {item.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         )}
         {(pickerMode === 'dj' || (pickerMode === 'mix' && mixView === 'dj')) && (
