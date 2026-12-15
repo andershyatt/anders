@@ -216,6 +216,7 @@ export default function PipelineApp() {
     if (!storedAdminKey()) return 'gate'
     return cachedCouples ? 'ready' : 'loading'
   })
+  const [copy, setCopy] = useState<'updating' | 'live' | 'offline'>(() => (fixture || !cachedCouples ? 'live' : 'updating'))
   const [notice, setNotice] = useState('')
   const [noticeHref, setNoticeHref] = useState('')
   function showNotice(value: string, href = '') {
@@ -277,6 +278,7 @@ export default function PipelineApp() {
       setKey(nextKey)
       applyFresh(result.couples)
       setLeadSources(result.leadSources)
+      setCopy('live')
       setStatus('ready')
     } catch (reason) {
       if (reason instanceof Error && (reason.message === 'unauthorized' || reason.message === 'forbidden')) {
@@ -284,11 +286,15 @@ export default function PipelineApp() {
         setKey('')
         setCouples([])
         clearPipelineCache()
+        setCopy('live')
         setStatus('gate')
-      } else if (couples.length === 0) {
+      } else if (couples.length === 0 && serverList.current.length === 0) {
         setStatus(storedAdminKey() ? 'error' : 'gate')
+        setError(messageFor(reason))
+      } else {
+        setCopy('offline')
+        setStatus('ready')
       }
-      setError(messageFor(reason))
     }
   }
 
@@ -340,6 +346,7 @@ export default function PipelineApp() {
         if (cancelled) return
         applyFresh(result.couples)
         setLeadSources(result.leadSources)
+        setCopy('live')
         setStatus('ready')
       })
       .catch((reason: unknown) => {
@@ -349,11 +356,18 @@ export default function PipelineApp() {
           setKey('')
           setCouples([])
           clearPipelineCache()
+          setCopy('live')
           setStatus('gate')
-        } else if (serverList.current.length === 0) {
-          setStatus('error')
+          setError(messageFor(reason))
+          return
         }
-        setError(messageFor(reason))
+        if (serverList.current.length === 0) {
+          setStatus('error')
+          setError(messageFor(reason))
+          return
+        }
+        setCopy('offline')
+        setStatus('ready')
       })
     return () => {
       cancelled = true
@@ -591,6 +605,8 @@ export default function PipelineApp() {
                 )}
               </p>
             )}
+            {copy === 'updating' && <p className="pipeline-note">Updating…</p>}
+            {copy === 'offline' && <p className="pipeline-note">Offline, showing saved copy</p>}
             {error && <p className="pipeline-error">{error}</p>}
             {adding && (
               <form
@@ -810,6 +826,7 @@ export default function PipelineApp() {
                   leadSources={leadSources}
                   notebookOpen={fixture?.card === 'wedding-open'}
                   onGuard={registerGuard}
+                  held={copy !== 'live'}
                   onToggle={() =>
                     setExpandedCards((current) => {
                       const next = new Set(current)
@@ -888,6 +905,7 @@ function CoupleCard({
   notebookOpen,
   onToggle,
   onGuard,
+  held,
 }: {
   couple: PipelineCouple
   adminKey: string
@@ -904,6 +922,7 @@ function CoupleCard({
   notebookOpen: boolean
   onToggle: () => void
   onGuard: (token: string, guard: { dirty: boolean; revert: () => void } | null) => void
+  held: boolean
 }) {
   const [menu, setMenu] = useState<'playlist' | ''>('')
   const [detail, setDetail] = useState<PipelineDetail | null>(null)
@@ -965,6 +984,7 @@ function CoupleCard({
   }, [dirty, couple.token])
 
   async function save(patch: NotebookPatch) {
+    if (held) return
     const next = applyCardPatch(coupleRef.current, patch)
     coupleRef.current = next
     onChange(next)
@@ -980,6 +1000,7 @@ function CoupleCard({
   }
 
   async function saveCard() {
+    if (held) return
     const patch = deferredEdits(savedRef.current, coupleRef.current)
     if (!hasEdits(patch)) return
     setSaveState('saving')
@@ -1181,6 +1202,7 @@ function CoupleCard({
       <>
       {couple.photo ? <img src={couple.photo} alt="" loading="lazy" decoding="async" /> : null}
       <div className="pipeline-card__body">
+        <fieldset disabled={held} className="pipeline-hold">
         {updatedLine && <p className="pipeline-updated">{updatedLine}</p>}
         {progress !== null && (
           <div className={`pipeline-progress is-${progressLook}`} aria-label={`Planner progress ${progress} percent`}>
@@ -1451,7 +1473,7 @@ function CoupleCard({
           </div>
         )}
         <div className="pipeline-save-row">
-          <button type="button" className="gold" disabled={!dirty || saveState === 'saving'} onClick={() => void saveCard()}>
+          <button type="button" className="gold" disabled={held || !dirty || saveState === 'saving'} onClick={() => void saveCard()}>
             Save
           </button>
           {saveState === 'saving' && <p role="status">Saving…</p>}
@@ -1460,6 +1482,7 @@ function CoupleCard({
             <p role="alert">Couldn't save, try again</p>
           )}
         </div>
+        </fieldset>
       </div>
       </>
       )}

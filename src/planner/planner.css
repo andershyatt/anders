@@ -1837,6 +1837,17 @@
   font-size: 13px;
 }
 
+.planner-form.is-holding {
+  pointer-events: none;
+}
+
+.planner-hold-note {
+  margin: 0 0 0.75rem;
+  color: #5d626b;
+  font-size: 14px;
+  font-weight: 700;
+}
+
 .planner-songlist__sort {
   display: flex;
   align-items: center;

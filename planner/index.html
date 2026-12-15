@@ -21,6 +21,16 @@
       rel="stylesheet"
     />
     <title>Wedding planner · Anders Hyatt Music</title>
+    <script>
+      try {
+        var token = new URLSearchParams(location.search).get('c')
+        if (token) localStorage.setItem('anders-planner-install-token', token)
+        else if (!location.search) {
+          var saved = localStorage.getItem('anders-planner-install-token')
+          if (saved) location.replace('/planner/?c=' + encodeURIComponent(saved))
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

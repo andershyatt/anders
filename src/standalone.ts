@@ -31,8 +31,17 @@ export function useStandalone(): boolean {
 
 export function registerInstalledApp(): void {
   if (!('serviceWorker' in navigator)) return
-  const worker = new URL('../sw.js', window.location.href)
-  void navigator.serviceWorker.register(worker).catch(() => {})
+  const planner = window.location.pathname.startsWith('/planner')
+  const scope = planner ? '/planner/' : '/pipeline/'
+  void navigator.serviceWorker.register(`${scope}sw.js`, { scope }).catch(() => {})
+  void navigator.serviceWorker.getRegistrations().then((registrations) => {
+    for (const registration of registrations) {
+      const script = registration.active?.scriptURL ?? registration.installing?.scriptURL ?? ''
+      if (script.endsWith('/sw.js') && !script.includes('/pipeline/') && !script.includes('/planner/')) {
+        void registration.unregister()
+      }
+    }
+  })
   void navigator.storage?.persist?.()
 }
 
