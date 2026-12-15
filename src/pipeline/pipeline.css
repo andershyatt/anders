@@ -1014,6 +1014,13 @@ body {
   gap: 0.35rem;
 }
 
+.pipeline-hold {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .pipeline-save-row {
   display: flex;
   flex-wrap: wrap;

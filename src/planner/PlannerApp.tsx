@@ -765,6 +765,7 @@ export default function PlannerApp() {
     return restorePlannerDraft(token, base, String(cachedView.lastUpdated ?? ''), coupleLocked)
   }, [adminEditing, cachedView, token])
   const [status, setStatus] = useState<Status>({ kind: fixtureKind || cachedView ? 'ready' : token ? 'loading' : 'invalid' })
+  const [copy, setCopy] = useState<'updating' | 'live' | 'offline'>(() => (fixtureKind || !cachedView ? 'live' : 'updating'))
   const [services, setServices] = useState<BookedServices>(cachedView?.services ?? previewServices ?? ALL_SERVICES)
   const [genderNeutral, setGenderNeutral] = useState(cachedView?.genderNeutral ?? false)
   const [bookingStatus, setBookingStatus] = useState(cachedView?.bookingStatus ?? '')
@@ -824,10 +825,13 @@ export default function PlannerApp() {
           setStatus({ kind: 'invalid' })
         } else if (!readPlannerCache(token)) {
           setStatus({ kind: 'unavailable' })
+        } else {
+          setCopy('offline')
         }
         return
       }
       writePlannerCache(token, result)
+      setCopy('live')
       const view = plannerView(result, previewServices)
       timelineWasEmpty.current = view.timelineEmpty
       const coupleLocked = plannerLocked(view.basics.date, undefined, view.lockOverride, view.lockDays) && !adminEditing
@@ -882,6 +886,7 @@ export default function PlannerApp() {
   }, [dirty])
 
   const updateField = useCallback((key: string, value: string) => {
+    if (copy !== 'live') return
     const songKey = LIVE_SONG_CONTROLS[key] ?? ''
     let resolution: LiveSongResolution | null =
       songKey && isLivePerformance(value) ? resolveLiveSong(fieldsRef.current[songKey] ?? '') : null
@@ -915,7 +920,7 @@ export default function PlannerApp() {
     }
     setSaveFailed(false)
     setSaveMessage('')
-  }, [])
+  }, [copy])
 
   const chooseLiveSong = useCallback((key: string, value: string) => {
     updateField(key, value)
@@ -1057,7 +1062,7 @@ export default function PlannerApp() {
   )
 
   const onSave = useCallback(async () => {
-    if (!token || saving || locked) return
+    if (!token || saving || locked || copy !== 'live') return
     setSaving(true)
     setSaveFailed(false)
     setSaveMessage('')
@@ -1078,7 +1083,7 @@ export default function PlannerApp() {
     setLastUpdated(savedAt)
     updatePlannerCacheFields(token, fields, savedAt)
     setSaveMessage('Saved')
-  }, [fields, genderNeutral, gigType, locked, saving, services, token])
+  }, [copy, fields, genderNeutral, gigType, locked, saving, services, token])
 
   const sections = useMemo(() => {
     const visible = visibleSections(services, fields, genderNeutral, gigType)
@@ -1311,8 +1316,10 @@ export default function PlannerApp() {
             {isWeddingGig(gigType) && <WelcomeInfo live={services.live} dj={services.dj} lockDays={lockDays} />}
 
 
+            {copy === 'updating' && <p className="planner-hold-note">Updating…</p>}
+            {copy === 'offline' && <p className="planner-hold-note">Offline, showing saved copy</p>}
             <form
-              className={`planner-form${locked ? ' is-locked' : ''}`}
+              className={`planner-form${locked ? ' is-locked' : ''}${copy !== 'live' ? ' is-holding' : ''}`}
               data-suggestions={suggestionsReady ? 'ready' : 'loading'}
               onSubmit={(event) => {
                 event.preventDefault()
@@ -1809,7 +1816,7 @@ export default function PlannerApp() {
                     </p>
                   )}
                 </div>
-                <button type="submit" className="btn" disabled={saving || locked}>
+                <button type="submit" className="btn" disabled={saving || locked || copy !== 'live'}>
                   {saving ? 'Saving…' : 'Save'}
                 </button>
               </div>
