@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import VenueField from '../planner/VenueField'
 import type { VenueMatch } from '../planner/venueSearch'
 import { gigTypeLabel } from '../planner/gigType'
@@ -17,7 +17,6 @@ import {
   isAnders,
   learnSongSummary,
   lockDaysFor,
-  moneyLabel,
   normalizeBookingTasks,
   otherDetailRows,
   otherDetailSummary,
@@ -27,6 +26,7 @@ import {
   pskFee,
   taskCounts,
   teamSummary,
+  wholeDollars,
   timelineNote,
   timelineSummary,
   writtenSummary,
@@ -178,33 +178,42 @@ export default function GigNotebook({
           options={leadSources}
           onChange={(leadSource) => onChange({ ...couple, leadSource })}
         />
-        <LockDaysField couple={couple} onChange={onChange} />
-        <p className="pipeline-note">Services booked</p>
-        <div className="pipeline-service-toggles" role="group" aria-label="Services booked">
-          {(
-            [
-              ['live', 'Live'],
-              ['dj', 'DJ'],
-              ['photobooth', 'Photo booth'],
-            ] as const
-          )
-            .filter(([key]) => wedding || key !== 'dj')
-            .map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={couple.services[key]}
-                className={couple.services[key] ? 'is-on' : ''}
-                onClick={() => onServices({ ...couple.services, [key]: !couple.services[key] })}
-              >
-                {label}
-              </button>
-            ))}
+        <div className="pipeline-basics-row">
+          <LockDaysField couple={couple} onChange={onChange} />
+          <div>
+            <p className="pipeline-note">Services booked</p>
+            <div className="pipeline-service-toggles" role="group" aria-label="Services booked">
+              {(
+                [
+                  ['live', 'Live'],
+                  ['dj', 'DJ'],
+                  ['photobooth', 'Photo booth'],
+                ] as const
+              )
+                .filter(([key]) => wedding || key !== 'dj')
+                .map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={couple.services[key]}
+                    className={couple.services[key] ? 'is-on' : ''}
+                    onClick={() => onServices({ ...couple.services, [key]: !couple.services[key] })}
+                  >
+                    {label}
+                  </button>
+                ))}
+            </div>
+            <p className="pipeline-note">Gig type: {gigTypeLabel(couple.gigType)}</p>
+          </div>
         </div>
-        <p className="pipeline-note">Gig type: {gigTypeLabel(couple.gigType)}</p>
       </Section>
 
-      <Section title="Booking details" tag="pipeline only" summary={bookingPaySummary(couple)} defaultOpen={startOpen}>
+      <Section
+        title="Booking details"
+        tag="pipeline only"
+        summary={`${bookingPaySummary(couple)} · Tasks ${tasks.done}/${tasks.total}`}
+        defaultOpen={startOpen}
+      >
         <label htmlFor={`contract-${couple.token}`}>Contract link</label>
         <input
           id={`contract-${couple.token}`}
@@ -263,8 +272,10 @@ export default function GigNotebook({
           showPaid={false}
           aside={couple.retainerPaid && couple.balancePaid ? 'Paid in full' : ''}
           onAmount={(totalFee) => {
-            const balance = balanceFromFees(totalFee, couple.retainer)
-            onChange({ ...couple, totalFee, balance })
+            onChange({ ...couple, totalFee, balance: balanceFromFees(totalFee, couple.retainer) })
+          }}
+          onCommit={(totalFee) => {
+            onChange({ ...couple, totalFee, balance: wholeDollars(balanceFromFees(totalFee, couple.retainer)) })
           }}
         />
         <MoneyRow
@@ -273,8 +284,10 @@ export default function GigNotebook({
           amount={couple.retainer}
           paid={couple.retainerPaid}
           onAmount={(retainer) => {
-            const balance = balanceFromFees(couple.totalFee, retainer)
-            onChange({ ...couple, retainer, balance })
+            onChange({ ...couple, retainer, balance: balanceFromFees(couple.totalFee, retainer) })
+          }}
+          onCommit={(retainer) => {
+            onChange({ ...couple, retainer, balance: wholeDollars(balanceFromFees(couple.totalFee, retainer)) })
           }}
           onPaid={(retainerPaid) => patch({ retainerPaid }, { retainerPaid })}
         />
@@ -290,13 +303,12 @@ export default function GigNotebook({
         {otherPerformers.map(([name, row]) => (
             <div className="pipeline-pay" key={name}>
               <span>{name}</span>
-              <input
+              <DollarField
                 aria-label={`Pay for ${name}`}
-                inputMode="decimal"
                 value={row.pay}
                 placeholder="Pay"
-                onChange={(event) => {
-                  const teamPay = { ...performers, [name]: { ...row, pay: event.target.value } }
+                onValue={(pay) => {
+                  const teamPay = { ...performers, [name]: { ...row, pay } }
                   onChange({ ...couple, teamPay })
                 }}
               />
@@ -326,12 +338,11 @@ export default function GigNotebook({
               placeholder="Attendant name"
               onChange={(event) => onChange({ ...couple, attendant: { ...couple.attendant, name: event.target.value } })}
             />
-            <input
+            <DollarField
               aria-label="Attendant pay"
-              inputMode="decimal"
               value={couple.attendant.pay}
               placeholder="Pay"
-              onChange={(event) => onChange({ ...couple, attendant: { ...couple.attendant, pay: event.target.value } })}
+              onValue={(pay) => onChange({ ...couple, attendant: { ...couple.attendant, pay } })}
             />
             <Tick
               checked={couple.attendant.paid}
@@ -345,7 +356,7 @@ export default function GigNotebook({
         )}
         {couple.leadSource === PSK_LEAD_SOURCE && (
           <div className="pipeline-pay">
-            <span>PSK referral fee {referral ? moneyLabel(referral) : ''}</span>
+            <span>PSK referral fee {referral ? wholeDollars(referral) : ''}</span>
             <Tick
               checked={couple.pskPaid}
               label="Paid"
@@ -353,9 +364,29 @@ export default function GigNotebook({
             />
           </div>
         )}
+        <h3 className="pipeline-tasks-heading">Tasks</h3>
+        <ul className="pipeline-tasks">
+          {BOOKING_TASKS.map((task) => (
+            <li key={task}>
+              <Tick
+                checked={savedTasks[task] === true}
+                label={task}
+                onChange={(on) => {
+                  const bookingTasks = { ...savedTasks, [task]: on }
+                  patch({ bookingTasks }, { bookingTasks })
+                }}
+              />
+            </li>
+          ))}
+        </ul>
       </Section>
 
-      <Section title="Your team" tag="shared with planner" summary={teamSummary(couple.team)} defaultOpen>
+      <Section
+        title="Your team"
+        tag="shared with planner"
+        summary={teamSummary(couple.team, couple.services.photobooth ? couple.attendant.name : '')}
+        defaultOpen={false}
+      >
         <textarea
           rows={4}
           value={couple.team}
@@ -441,22 +472,6 @@ export default function GigNotebook({
       <Section title="Other details" tag="from planner" summary={otherDetailSummary(couple)} defaultOpen={startOpen}>
         <ReadRows rows={otherDetailRows(fields, couple.gigType)} empty="Nothing else from the planner yet." />
       </Section>
-      <Section title="Booking tasks" tag="pipeline only" summary={`${tasks.done}/${tasks.total}`} defaultOpen={startOpen}>
-        <ul className="pipeline-tasks">
-          {BOOKING_TASKS.map((task) => (
-            <li key={task}>
-              <Tick
-                checked={savedTasks[task] === true}
-                label={task}
-                onChange={(on) => {
-                  const bookingTasks = { ...savedTasks, [task]: on }
-                  patch({ bookingTasks }, { bookingTasks })
-                }}
-              />
-            </li>
-          ))}
-        </ul>
-      </Section>
     </div>
   )
 }
@@ -525,6 +540,34 @@ function LockDaysField({
   )
 }
 
+function DollarField({
+  value,
+  onValue,
+  onCommit,
+  ...rest
+}: {
+  value: string
+  onValue: (value: string) => void
+  onCommit?: (value: string) => void
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onBlur' | 'onFocus'>) {
+  const [focused, setFocused] = useState(false)
+  return (
+    <input
+      {...rest}
+      inputMode="decimal"
+      value={focused ? value : wholeDollars(value) || value}
+      onFocus={() => setFocused(true)}
+      onChange={(event) => onValue(event.target.value)}
+      onBlur={(event) => {
+        setFocused(false)
+        const formatted = wholeDollars(event.target.value)
+        if (onCommit) onCommit(formatted)
+        else onValue(formatted)
+      }}
+    />
+  )
+}
+
 function MoneyRow({
   id,
   label,
@@ -533,6 +576,7 @@ function MoneyRow({
   showPaid = true,
   aside = '',
   onAmount,
+  onCommit,
   onPaid,
 }: {
   id: string
@@ -542,12 +586,13 @@ function MoneyRow({
   showPaid?: boolean
   aside?: string
   onAmount: (value: string) => void
+  onCommit?: (value: string) => void
   onPaid?: (paid: boolean) => void
 }) {
   return (
     <div className="pipeline-pay">
       <label htmlFor={id}>{label}</label>
-      <input id={id} inputMode="decimal" value={amount} onChange={(event) => onAmount(event.target.value)} />
+      <DollarField id={id} value={amount} onValue={onAmount} onCommit={onCommit} />
       {showPaid && onPaid && <Tick checked={paid} label="Paid" onChange={onPaid} />}
       {aside && <span className="pipeline-paid-note">{aside}</span>}
     </div>

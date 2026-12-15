@@ -49,6 +49,18 @@ export function moneyLabel(value: string): string {
   return moneyNumber(value).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 }
 
+/** Whole dollars for booking-detail inputs: 1500 and $1,500.00 both become $1,500. Blank stays blank. */
+export function wholeDollars(value: string): string {
+  if (!value.trim()) return ''
+  const dollars = Math.round(moneyNumber(value))
+  return dollars.toLocaleString('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 0,
+    minimumFractionDigits: 0,
+  })
+}
+
 /** Balance follows total minus retainer unless the field is cleared. */
 export function balanceFromFees(total: string, retainer: string): string {
   if (!total.trim() && !retainer.trim()) return ''
@@ -170,10 +182,26 @@ export function isAnders(name: string): boolean {
   return text === 'anders' || text.startsWith('anders ')
 }
 
-export function cardHeading(couple: Pick<PipelineCouple, 'gigType' | 'names' | 'date'>, dateLabel: string): string {
-  const name = couple.names.trim() || (couple.gigType === 'Wedding' ? 'Untitled couple' : 'Untitled client')
-  const parts = couple.gigType === 'Wedding' ? [name, dateLabel] : [name, gigTypeLabel(couple.gigType), dateLabel]
-  return parts.filter(Boolean).join(' - ')
+/** Party and corporate collapsed cards use a first initial for the last name. A single word is left as-is. */
+export function shortClientName(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length < 2) return name.trim()
+  const last = parts[parts.length - 1].replace(/\./g, '')
+  const initial = last[0]
+  if (!initial) return name.trim()
+  return `${parts.slice(0, -1).join(' ')} ${initial.toUpperCase()}.`
+}
+
+export function cardHeading(
+  couple: Pick<PipelineCouple, 'gigType' | 'names' | 'date'>,
+  dateLabel: string,
+  collapsed = false,
+): string {
+  const raw = couple.names.trim() || (couple.gigType === 'Wedding' ? 'Untitled couple' : 'Untitled client')
+  const name = collapsed && couple.gigType !== 'Wedding' ? shortClientName(raw) : raw
+  if (couple.gigType === 'Wedding') return [name, dateLabel].filter(Boolean).join(' - ')
+  const type = collapsed && couple.gigType === 'Corporate' ? 'Corporate' : gigTypeLabel(couple.gigType)
+  return [name, dateLabel, type].filter(Boolean).join(' - ')
 }
 
 export function emptyPay(): PipelineCouple['teamPay'][string] {
@@ -336,10 +364,20 @@ export function bookingPaySummary(couple: Pick<PipelineCouple, 'retainerPaid' | 
   return 'Unpaid'
 }
 
-export function teamSummary(team: string): string {
-  const count = performerNames(team).length
-  if (count === 0) return 'None'
-  return count === 1 ? '1 person' : `${count} people`
+function isAttendant(performer: string, attendantName: string): boolean {
+  const person = performer.trim().toLowerCase()
+  const booth = attendantName.trim().toLowerCase()
+  if (!person || !booth) return false
+  return person === booth || person.split(/\s+/)[0] === booth
+}
+
+/** Collapsed team line: first names only. A performer who is the booth attendant is listed as "attendant". */
+export function teamSummary(team: string, attendantName = ''): string {
+  const names = performerNames(team)
+  if (names.length === 0) return 'None'
+  return names
+    .map((name) => (isAttendant(name, attendantName) ? 'attendant' : name.split(/\s+/)[0]))
+    .join(', ')
 }
 
 export function writtenSummary(value: string | undefined): string {
