@@ -1525,14 +1525,18 @@ function CoupleCard({
           </div>
         )}
         <div className="pipeline-save-row">
-          <button type="button" className="gold" disabled={held || !dirty || saveState === 'saving'} onClick={() => void saveCard()}>
-            Save
+          <button
+            type="button"
+            className={saveState === 'saved' && !dirty ? 'gold is-saved' : 'gold'}
+            disabled={held || !dirty || saveState === 'saving'}
+            onClick={() => void saveCard()}
+          >
+            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' && !dirty ? 'Saved ✓' : 'Save'}
           </button>
-          {saveState === 'saving' && <p role="status">Saving…</p>}
-          {saveState === 'saved' && !dirty && <p role="status">Saved</p>}
-          {saveState === 'error' && (
-            <p role="alert">Couldn't save, try again</p>
-          )}
+          <p className="sr-only" role="status">
+            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' && !dirty ? 'Saved' : ''}
+          </p>
+          {saveState === 'error' && <p role="alert">Couldn't save, try again</p>}
         </div>
         </fieldset>
       </div>

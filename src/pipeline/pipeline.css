@@ -1029,9 +1029,22 @@ body {
   color: #8a3b32;
 }
 
+.pipeline-save-row button {
+  min-width: 8rem;
+  text-align: center;
+}
+
 .pipeline-save-row button:disabled {
   cursor: default;
   opacity: 0.55;
+}
+
+.pipeline-save-row button.is-saved:disabled,
+.pipeline-save-row button.is-saved:disabled:hover {
+  border-color: #2c4e26;
+  background: #3d6b34;
+  color: #fffdf8;
+  opacity: 1;
 }
 
 .pipeline-actions button,
