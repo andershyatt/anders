@@ -1029,9 +1029,14 @@ body {
   color: #8a3b32;
 }
 
-.pipeline-save-row button {
+.pipeline-save-row button.gold {
   min-width: 8rem;
   text-align: center;
+}
+
+.pipeline-save-conflict {
+  flex-basis: 100%;
+  color: #8a3b32;
 }
 
 .pipeline-save-row button:disabled {

@@ -3,6 +3,7 @@ import { gigTypeOf, type GigType } from '../planner/gigType'
 import { normalizePlannerTime, normalizePlannerTimes } from '../planner/format'
 import { thumbnailDataUrl } from './thumbs'
 import { normalizeBookingTasks } from './gig'
+import { canonicalPayMap } from './payKey'
 import { EMPTY_ATTENDANT, stageOf, type BookingStage, type BoothAttendant, type PerformerPay, type PipelineCouple, type PipelineDetail } from './types'
 
 export { plannerLink }
@@ -119,7 +120,7 @@ function payOf(value: unknown): Record<string, PerformerPay> {
       paid: flag(record?.paid),
     }
   }
-  return pays
+  return canonicalPayMap(pays)
 }
 
 function attendantOf(value: unknown): BoothAttendant {
@@ -291,6 +292,8 @@ export interface NotebookPatch {
   pskPaid?: boolean
   bookingTasks?: Record<string, boolean>
   plannerFields?: Record<string, string>
+  /** Values last loaded from the sheet, for the fields in this save. Older scripts ignore it. */
+  base?: Record<string, unknown>
 }
 
 export async function adminAddCouple(key: string, couple: NewCoupleInput): Promise<{ token: string; link: string }> {
@@ -302,8 +305,15 @@ export async function adminAddCouple(key: string, couple: NewCoupleInput): Promi
   return { token, link }
 }
 
-export async function adminSetStatus(key: string, token: string, patch: NotebookPatch): Promise<void> {
-  await postAdmin({ action: 'adminSetStatus', key, token, ...patch })
+export async function adminSetStatus(
+  key: string,
+  token: string,
+  patch: NotebookPatch,
+): Promise<{ conflict: boolean; fields: string[]; current: Record<string, unknown> }> {
+  const data = await postAdmin({ action: 'adminSetStatus', key, token, ...patch })
+  if (data.conflict !== true) return { conflict: false, fields: [], current: {} }
+  const fields = Array.isArray(data.fields) ? data.fields.flatMap((item) => (typeof item === 'string' ? [item] : [])) : []
+  return { conflict: true, fields, current: asRecord(data.current) ?? {} }
 }
 
 export async function adminDeleteCouple(key: string, token: string): Promise<void> {

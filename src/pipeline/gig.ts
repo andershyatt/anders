@@ -1,5 +1,6 @@
 import { defaultLockDays, gigTypeLabel, gigTypeOf, resolvedLockDays, type GigType } from '../planner/gigType'
 import { ceremonyMomentRows, songTitleArtist, specialDanceRows, type SongMomentRow } from '../planner/songLine'
+import { barePayName, canonicalPayMap, payForName } from './payKey'
 import { EMPTY_ATTENDANT, type PipelineCouple } from './types'
 
 export const PSK_LEAD_SOURCE = 'PSK (Pat & Sean Kelly)'
@@ -204,13 +205,13 @@ export function cardHeading(
   return [name, dateLabel, type].filter(Boolean).join(' - ')
 }
 
-export function emptyPay(): PipelineCouple['teamPay'][string] {
-  return { pay: '', added: false, paid: false }
-}
-
 export function paysForTeam(team: string, saved: PipelineCouple['teamPay']): PipelineCouple['teamPay'] {
   const next: PipelineCouple['teamPay'] = {}
-  for (const name of performerNames(team)) next[name] = saved[name] ?? emptyPay()
+  for (const name of performerNames(team)) {
+    const bare = barePayName(name)
+    if (!bare || next[bare]) continue
+    next[bare] = payForName(saved, name)
+  }
   return next
 }
 
@@ -452,7 +453,7 @@ export function ensureCouple(couple: PipelineCouple): PipelineCouple {
     retainerPaid: couple.retainerPaid === true,
     balance: couple.balance ?? '',
     balancePaid: couple.balancePaid === true,
-    teamPay: couple.teamPay ?? {},
+    teamPay: canonicalPayMap(couple.teamPay),
     boothStart: couple.boothStart ?? '',
     boothEnd: couple.boothEnd ?? '',
     attendant: couple.attendant ?? { ...EMPTY_ATTENDANT },

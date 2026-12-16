@@ -26,7 +26,7 @@ import type { PendingPlaylist, SpotifyPlaylistResult } from './spotify'
 import { stageOf, type BookingStage, type PipelineCouple, type PipelineDetail } from './types'
 import { useStandalone } from '../standalone'
 import GigNotebook from './GigNotebook'
-import { applyCardPatch, deferredEdits, hasEdits } from './cardEdits'
+import { applyCardPatch, deferredEdits, hasEdits, withBase } from './cardEdits'
 import { cardHeading } from './gig'
 import { gigTypeLabel, resolvedLockDays } from '../planner/gigType'
 import LeadSourceSelect from './LeadSourceSelect'
@@ -201,6 +201,7 @@ export default function PipelineApp() {
   const loadInFlight = useRef(false)
   const lastLoadAt = useRef(0)
   const refreshQueued = useRef(false)
+  const refreshNowQueued = useRef(false)
   const listReady = useRef(false)
   const [couples, setCouples] = useState<PipelineCouple[]>(cachedCouples ?? [])
   const [leadSources, setLeadSources] = useState<string[]>(fixture ? FIXTURE_SOURCES : [])
@@ -419,7 +420,27 @@ export default function PipelineApp() {
   function registerGuard(token: string, guard: { dirty: boolean; saving: boolean; revert: () => void } | null) {
     if (!guard) cardGuards.current.delete(token)
     else cardGuards.current.set(token, guard)
+    if (refreshNowQueued.current && ![...cardGuards.current.values()].some((item) => item.saving)) {
+      refreshNow(true)
+      return
+    }
     if (refreshQueued.current) refreshFromForeground()
+  }
+  function refreshNow(confirmed = false) {
+    const adminKey = keyRef.current
+    if (!adminKey || adminKey === 'fixture' || !listReady.current) return
+    if (loadInFlight.current) return
+    const guards = [...cardGuards.current.values()]
+    if (!confirmed && guards.some((guard) => guard.dirty)) {
+      if (!window.confirm('A card has unsaved changes. Refresh the other cards and keep those edits?')) return
+    }
+    if (guards.some((guard) => guard.saving)) {
+      refreshNowQueued.current = true
+      return
+    }
+    refreshNowQueued.current = false
+    if (hasSavedCopy()) setCopy('updating')
+    void loadRef.current(adminKey)
   }
   function refreshFromForeground() {
     const adminKey = keyRef.current
@@ -467,6 +488,15 @@ export default function PipelineApp() {
       window.removeEventListener('focus', schedule)
       window.removeEventListener('pageshow', onPageShow)
     }
+  }, [key])
+
+  useEffect(() => {
+    if (!key || key === 'fixture') return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      refreshRef.current()
+    }, 120_000)
+    return () => window.clearInterval(timer)
   }, [key])
 
   useEffect(() => {
@@ -553,6 +583,11 @@ export default function PipelineApp() {
           <p>AH Music</p>
         </div>
         <div className="pipeline-top__actions">
+          {status === 'ready' && key !== 'fixture' && (
+            <button type="button" onClick={() => refreshNow()} disabled={copy === 'updating'}>
+              Refresh
+            </button>
+          )}
           {status === 'ready' && (
             <button
               type="button"
@@ -864,6 +899,12 @@ export default function PipelineApp() {
                   adminKey={key}
                   spotifyReady={spotifyReady}
                   onChange={(next) => setCouples((current) => current.map((item) => (item.token === next.token ? next : item)))}
+                  onReplace={(next) => {
+                    setCouples((current) => current.map((item) => (item.token === next.token ? next : item)))
+                    serverList.current = serverList.current.map((item) => (item.token === next.token ? next : item))
+                    if (!serverList.current.some((item) => item.token === next.token)) serverList.current = [...serverList.current, next]
+                    writePipelineCache(serverList.current)
+                  }}
                   onRemove={(token) => setCouples((current) => current.filter((item) => item.token !== token))}
                   onNotice={showNotice}
                   onError={setError}
@@ -942,6 +983,7 @@ function CoupleCard({
   adminKey,
   spotifyReady,
   onChange,
+  onReplace,
   onRemove,
   onNotice,
   onError,
@@ -959,6 +1001,7 @@ function CoupleCard({
   adminKey: string
   spotifyReady: boolean
   onChange: (couple: PipelineCouple) => void
+  onReplace: (couple: PipelineCouple) => void
   onRemove: (token: string) => void
   onNotice: (value: string, href?: string) => void
   onError: (value: string) => void
@@ -997,10 +1040,19 @@ function CoupleCard({
   coupleRef.current = couple
   const savedRef = useRef(couple)
   const editing = useRef(false)
-  if (!editing.current) savedRef.current = couple
+  const accepting = useRef(false)
+  if (accepting.current) {
+    savedRef.current = couple
+    editing.current = false
+    accepting.current = false
+  } else if (!editing.current) {
+    savedRef.current = couple
+  }
   const dirty = hasEdits(deferredEdits(savedRef.current, couple))
   if (!dirty) editing.current = false
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [conflict, setConflict] = useState(false)
+  const [refreshingCard, setRefreshingCard] = useState(false)
 
   function edit(next: PipelineCouple) {
     if (hasEdits(deferredEdits(coupleRef.current, next))) editing.current = true
@@ -1011,6 +1063,7 @@ function CoupleCard({
   function revert() {
     editing.current = false
     setSaveState('idle')
+    setConflict(false)
     coupleRef.current = savedRef.current
     onChange(savedRef.current)
   }
@@ -1035,15 +1088,23 @@ function CoupleCard({
   async function save(patch: NotebookPatch) {
     if (held) return
     if (notesOnly && patch.privateNotes == null) return
+    const baseline = savedRef.current
     const next = applyCardPatch(coupleRef.current, patch)
     coupleRef.current = next
     onChange(next)
     if (adminKey === 'fixture') {
-      savedRef.current = applyCardPatch(savedRef.current, patch)
+      savedRef.current = applyCardPatch(baseline, patch)
       return
     }
-    await adminSetStatus(adminKey, couple.token, patch)
-    savedRef.current = applyCardPatch(savedRef.current, patch)
+    const result = await adminSetStatus(adminKey, couple.token, withBase(baseline, patch))
+    if (result.conflict) {
+      savedRef.current = baseline
+      editing.current = true
+      setConflict(true)
+      return
+    }
+    setConflict(false)
+    savedRef.current = applyCardPatch(baseline, patch)
     const stamped = { ...coupleRef.current, updatedBy: 'Anders' as const }
     coupleRef.current = stamped
     onChange(stamped)
@@ -1051,7 +1112,8 @@ function CoupleCard({
 
   async function saveCard() {
     if (held) return
-    const edits = deferredEdits(savedRef.current, coupleRef.current)
+    const baseline = savedRef.current
+    const edits = deferredEdits(baseline, coupleRef.current)
     const patch = notesOnly ? (edits.privateNotes != null ? { privateNotes: edits.privateNotes } : {}) : edits
     if (!hasEdits(patch)) return
     setSaveState('saving')
@@ -1059,8 +1121,18 @@ function CoupleCard({
     coupleRef.current = next
     onChange(next)
     try {
-      if (adminKey !== 'fixture') await adminSetStatus(adminKey, couple.token, patch)
-      savedRef.current = applyCardPatch(savedRef.current, patch)
+      if (adminKey !== 'fixture') {
+        const result = await adminSetStatus(adminKey, couple.token, withBase(baseline, patch))
+        if (result.conflict) {
+          savedRef.current = baseline
+          editing.current = true
+          setConflict(true)
+          setSaveState('idle')
+          return
+        }
+      }
+      setConflict(false)
+      savedRef.current = applyCardPatch(baseline, patch)
       const stillDirty = hasEdits(deferredEdits(savedRef.current, coupleRef.current))
       if (!stillDirty) editing.current = false
       if (adminKey !== 'fixture') {
@@ -1071,6 +1143,22 @@ function CoupleCard({
       setSaveState(stillDirty ? 'idle' : 'saved')
     } catch {
       setSaveState('error')
+    }
+  }
+
+  async function refreshThisCard() {
+    if (refreshingCard || adminKey === 'fixture') return
+    setRefreshingCard(true)
+    try {
+      const detail = await adminCouple(adminKey, couple.token)
+      accepting.current = true
+      onReplace(detail)
+      setConflict(false)
+      setSaveState('idle')
+    } catch (reason) {
+      onError(messageFor(reason))
+    } finally {
+      setRefreshingCard(false)
     }
   }
 
@@ -1537,6 +1625,14 @@ function CoupleCard({
             {saveState === 'saving' ? 'Saving…' : saveState === 'saved' && !dirty ? 'Saved' : ''}
           </p>
           {saveState === 'error' && <p role="alert">Couldn't save, try again</p>}
+          {conflict && (
+            <p className="pipeline-save-conflict" role="alert">
+              This card changed in the sheet since you opened it. Refresh to see the latest, then redo your edit.{' '}
+              <button type="button" className="pipeline-note__retry" onClick={() => void refreshThisCard()} disabled={refreshingCard}>
+                Refresh card
+              </button>
+            </p>
+          )}
         </div>
         </fieldset>
       </div>
