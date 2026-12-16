@@ -1160,6 +1160,17 @@ a.pipeline-open:hover {
   font-size: 14px;
 }
 
+.pipeline-note__retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .pipeline-error {
   color: #8a3b32;
 }

@@ -210,7 +210,10 @@ export default function PipelineApp() {
     if (!storedAdminKey()) return 'gate'
     return cachedCouples ? 'ready' : 'loading'
   })
-  const [copy, setCopy] = useState<'updating' | 'live' | 'offline'>(() => (fixture || !cachedCouples ? 'live' : 'updating'))
+  const [copy, setCopy] = useState<'updating' | 'live' | 'offline' | 'unreachable'>(() =>
+    fixture || !cachedCouples ? 'live' : 'updating',
+  )
+  const loadEpoch = useRef(0)
   const [notice, setNotice] = useState('')
   const [noticeHref, setNoticeHref] = useState('')
   function showNotice(value: string, href = '') {
@@ -267,13 +270,47 @@ export default function PipelineApp() {
     return [...cardGuards.current.values()].some((guard) => guard.dirty || guard.saving)
   }
 
+  function authFailure(reason: unknown) {
+    return reason instanceof Error && (reason.message === 'unauthorized' || reason.message === 'forbidden')
+  }
+
+  function hasSavedCopy() {
+    return serverList.current.length > 0
+  }
+
+  function showStaleCopy() {
+    setCopy(navigator.onLine ? 'unreachable' : 'offline')
+    setStatus('ready')
+    listReady.current = true
+  }
+
+  async function fetchList(nextKey: string, epoch: number) {
+    const delays = [1500, 4000]
+    let last: unknown
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (epoch !== loadEpoch.current) return null
+      try {
+        return await adminList(nextKey)
+      } catch (reason) {
+        if (authFailure(reason)) throw reason
+        last = reason
+        if (attempt >= delays.length || epoch !== loadEpoch.current) break
+        if (hasSavedCopy()) setCopy('updating')
+        await new Promise((resolve) => window.setTimeout(resolve, delays[attempt]))
+      }
+    }
+    throw last
+  }
+
   async function load(nextKey: string) {
     if (!nextKey || nextKey === 'fixture' || loadInFlight.current) return
+    const epoch = ++loadEpoch.current
     loadInFlight.current = true
-    if (couples.length === 0) setStatus('loading')
+    if (couples.length === 0 && !hasSavedCopy()) setStatus('loading')
     setError('')
     try {
-      const result = await adminList(nextKey)
+      const result = await fetchList(nextKey, epoch)
+      if (!result || epoch !== loadEpoch.current) return
       saveAdminKey(nextKey)
       setKey(nextKey)
       applyFresh(result.couples)
@@ -285,23 +322,25 @@ export default function PipelineApp() {
       refreshQueued.current = false
       prefetchBookedPlanners(nextKey, result.couples)
     } catch (reason) {
-      if (reason instanceof Error && (reason.message === 'unauthorized' || reason.message === 'forbidden')) {
+      if (epoch !== loadEpoch.current) return
+      if (authFailure(reason)) {
         clearAdminKey()
         setKey('')
         setCouples([])
         clearPipelineCache()
         setCopy('live')
         setStatus('gate')
-      } else if (couples.length === 0 && serverList.current.length === 0) {
+        setError(messageFor(reason))
+        return
+      }
+      if (!hasSavedCopy()) {
         setStatus(storedAdminKey() ? 'error' : 'gate')
         setError(messageFor(reason))
-      } else {
-        setCopy('offline')
-        setStatus('ready')
-        listReady.current = true
+        return
       }
+      showStaleCopy()
     } finally {
-      loadInFlight.current = false
+      if (epoch === loadEpoch.current) loadInFlight.current = false
     }
   }
 
@@ -344,48 +383,6 @@ export default function PipelineApp() {
   }, [])
 
   useEffect(() => {
-    if (fixture) return
-    const saved = storedAdminKey()
-    if (!saved) return
-    let cancelled = false
-    void adminList(saved)
-      .then((result) => {
-        if (cancelled) return
-        applyFresh(result.couples)
-        setLeadSources(result.leadSources)
-        setCopy('live')
-        setStatus('ready')
-        lastLoadAt.current = Date.now()
-        listReady.current = true
-        prefetchBookedPlanners(saved, result.couples)
-      })
-      .catch((reason: unknown) => {
-        if (cancelled) return
-        if (reason instanceof Error && (reason.message === 'unauthorized' || reason.message === 'forbidden')) {
-          clearAdminKey()
-          setKey('')
-          setCouples([])
-          clearPipelineCache()
-          setCopy('live')
-          setStatus('gate')
-          setError(messageFor(reason))
-          return
-        }
-        if (serverList.current.length === 0) {
-          setStatus('error')
-          setError(messageFor(reason))
-          return
-        }
-        setCopy('offline')
-        setStatus('ready')
-        listReady.current = true
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [fixture])
-
-  useEffect(() => {
     if (!adding) return
     addFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     const timer = window.setTimeout(() => {
@@ -398,6 +395,16 @@ export default function PipelineApp() {
 
   const loadRef = useRef(load)
   loadRef.current = load
+  useEffect(() => {
+    if (fixture) return
+    const saved = storedAdminKey()
+    if (!saved) return
+    void loadRef.current(saved)
+    return () => {
+      loadEpoch.current += 1
+      loadInFlight.current = false
+    }
+  }, [fixture])
   const keyRef = useRef(key)
   keyRef.current = key
   const refreshRef = useRef(refreshFromForeground)
@@ -461,6 +468,24 @@ export default function PipelineApp() {
       window.removeEventListener('pageshow', onPageShow)
     }
   }, [key])
+
+  useEffect(() => {
+    if (copy !== 'offline' && copy !== 'unreachable') return
+    const retry = () => {
+      const adminKey = keyRef.current
+      if (!adminKey || adminKey === 'fixture') return
+      void loadRef.current(adminKey)
+    }
+    const tick = () => {
+      if (document.visibilityState === 'visible') retry()
+    }
+    window.addEventListener('online', retry)
+    const timer = window.setInterval(tick, 20_000)
+    return () => {
+      window.removeEventListener('online', retry)
+      window.clearInterval(timer)
+    }
+  }, [copy])
 
   useEffect(() => {
     const query = venueQuery.trim()
@@ -622,7 +647,14 @@ export default function PipelineApp() {
               </p>
             )}
             {copy === 'updating' && <p className="pipeline-note">Updating…</p>}
-            {copy === 'offline' && <p className="pipeline-note">Offline, showing saved copy</p>}
+            {(copy === 'offline' || copy === 'unreachable') && (
+              <p className="pipeline-note">
+                {copy === 'offline' ? 'Offline, showing saved copy' : "Couldn't reach the server, showing saved copy"}{' '}
+                <button type="button" className="pipeline-note__retry" onClick={() => void load(key)}>
+                  Try again
+                </button>
+              </p>
+            )}
             {error && <p className="pipeline-error">{error}</p>}
             {adding && (
               <form
