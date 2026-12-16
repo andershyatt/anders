@@ -1975,7 +1975,7 @@ function coupleSummary_(get, txt, date) {
     retainerPaid: yesFlag_(get('Retainer paid')),
     balance: txt('Balance'),
     balancePaid: yesFlag_(get('Balance paid')),
-    teamPay: jsonObject_(get('Team pay')),
+    teamPay: canonicalPayObject_(get('Team pay')),
     boothStart: txt('Photo booth start'),
     boothEnd: txt('Photo booth end'),
     attendant: (function () {
@@ -2081,6 +2081,198 @@ function adminAddCouple_(obj) {
   }
 }
 
+function payKey_(name) {
+  return barePayName_(name).toLowerCase();
+}
+
+function barePayName_(name) {
+  var text = String(name == null ? '' : name).trim();
+  var next = text.replace(/\s*\([^()]*\)\s*$/, '').trim();
+  while (next !== text) {
+    text = next;
+    next = text.replace(/\s*\([^()]*\)\s*$/, '').trim();
+  }
+  return text;
+}
+
+function payRow_(row) {
+  row = row && typeof row === 'object' ? row : {};
+  return { pay: String(row.pay == null ? '' : row.pay), added: yesFlag_(row.added), paid: yesFlag_(row.paid) };
+}
+
+/** Bare-name keys only. A full Team line for the same person is dropped. The bare key wins when both exist. */
+function canonicalPayObject_(raw) {
+  var saved = jsonObject_(raw);
+  var chosen = {};
+  Object.keys(saved).forEach(function (stored) {
+    var label = barePayName_(stored);
+    var key = payKey_(stored);
+    if (!label || !key) return;
+    var score = String(stored).trim().toLowerCase() === key ? 2 : 1;
+    var existing = chosen[key];
+    if (existing && existing.score > score) return;
+    chosen[key] = { label: label, score: score, row: payRow_(saved[stored]) };
+  });
+  var next = {};
+  Object.keys(chosen).forEach(function (key) { next[chosen[key].label] = chosen[key].row; });
+  return next;
+}
+
+function normSpace_(value) {
+  return String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+}
+
+function numberKey_(value) {
+  if (typeof value === 'number' && isFinite(value)) return String(Math.round(value * 100) / 100);
+  var text = String(value == null ? '' : value).replace(/[$,\s]/g, '').trim();
+  if (!/^-?\d+(\.\d+)?$/.test(text)) return null;
+  return String(Math.round(Number(text) * 100) / 100);
+}
+
+function dateKey_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) return Utilities.formatDate(value, sheetTz_(), 'yyyy-MM-dd');
+  var text = String(value == null ? '' : value).trim();
+  var iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(text);
+  if (iso) return iso[1] + '-' + ('0' + iso[2]).slice(-2) + '-' + ('0' + iso[3]).slice(-2);
+  var us = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(text);
+  if (!us) return '';
+  var year = us[3].length === 2 ? '20' + us[3] : us[3];
+  return year + '-' + ('0' + us[1]).slice(-2) + '-' + ('0' + us[2]).slice(-2);
+}
+
+function sameTextOrNumber_(current, base) {
+  if (normSpace_(current) === normSpace_(base)) return true;
+  var left = numberKey_(current);
+  var right = numberKey_(base);
+  if (left != null && right != null && left === right) return true;
+  var leftDate = dateKey_(current);
+  var rightDate = dateKey_(base);
+  return !!(leftDate && rightDate && leftDate === rightDate);
+}
+
+function payIndex_(raw) {
+  var map = canonicalPayObject_(raw);
+  var index = {};
+  Object.keys(map).forEach(function (name) { index[name.toLowerCase()] = map[name]; });
+  return index;
+}
+
+function sameTeamPay_(current, base) {
+  var left = payIndex_(current);
+  var right = payIndex_(base);
+  var keys = {};
+  Object.keys(left).forEach(function (name) { keys[name] = true; });
+  Object.keys(right).forEach(function (name) { keys[name] = true; });
+  var names = Object.keys(keys);
+  for (var i = 0; i < names.length; i++) {
+    var a = left[names[i]] || { pay: '', added: false, paid: false };
+    var b = right[names[i]] || { pay: '', added: false, paid: false };
+    if (!sameTextOrNumber_(a.pay, b.pay) || !!a.added !== !!b.added || !!a.paid !== !!b.paid) return false;
+  }
+  return true;
+}
+
+function sameAttendant_(current, base) {
+  var a = current && typeof current === 'object' ? current : {};
+  var b = base && typeof base === 'object' ? base : {};
+  return sameTextOrNumber_(a.name, b.name) && sameTextOrNumber_(a.pay, b.pay) && yesFlag_(a.paid) === yesFlag_(b.paid);
+}
+
+function sameServices_(current, base) {
+  var a = current && typeof current === 'object' ? current : {};
+  var b = base && typeof base === 'object' ? base : {};
+  var keys = Object.keys(b);
+  for (var i = 0; i < keys.length; i++) {
+    if (!!a[keys[i]] !== !!b[keys[i]]) return false;
+  }
+  return true;
+}
+
+var BOOKING_TASKS_ = {
+  'Contract signed & linked to card': true,
+  'Retainer received': true,
+  'Added to calendar': true,
+  'Added to gig log': true,
+  'Lead tracking sheet updated': true,
+  'Team confirmed': true,
+  'Reminders created': true,
+  'Post email booking & planner sent': true,
+  'Archive reminder email': true,
+  'Move contract file': true,
+  'Booking processed': true
+};
+var TASK_ALIASES_ = {
+  'Date added to the calendar': 'Added to calendar',
+  'Contract signed': 'Contract signed & linked to card',
+  'Planner sent': 'Post email booking & planner sent'
+};
+
+function normalizedTasks_(raw) {
+  var next = {};
+  var obj = raw && typeof raw === 'object' ? raw : {};
+  Object.keys(obj).forEach(function (name) {
+    var mapped = TASK_ALIASES_[name] || name;
+    if (!BOOKING_TASKS_[mapped]) return;
+    next[mapped] = next[mapped] === true || yesFlag_(obj[name]);
+  });
+  return next;
+}
+
+function sameTasks_(current, base) {
+  var left = normalizedTasks_(current);
+  var right = normalizedTasks_(base);
+  var keys = {};
+  Object.keys(left).forEach(function (name) { keys[name] = true; });
+  Object.keys(right).forEach(function (name) { keys[name] = true; });
+  var names = Object.keys(keys);
+  for (var i = 0; i < names.length; i++) {
+    if (!!left[names[i]] !== !!right[names[i]]) return false;
+  }
+  return true;
+}
+
+function sameField_(key, current, base) {
+  if (key === 'teamPay') return sameTeamPay_(current, base);
+  if (key === 'attendant') return sameAttendant_(current, base);
+  if (key === 'services') return sameServices_(current, base);
+  if (key === 'bookingTasks') return sameTasks_(current, base);
+  if (key === 'totalPaid' || key === 'retainerPaid' || key === 'balancePaid' || key === 'pskPaid') return !!current === !!base;
+  return sameTextOrNumber_(current, base);
+}
+
+/** Compare each edited field with the base the client last loaded. Missing base means an older client: save as usual. */
+function saveConflict_(body, summary, plannerFields) {
+  var base = body.base;
+  if (!base || typeof base !== 'object' || Array.isArray(base)) return null;
+  var fields = [];
+  var current = {};
+  Object.keys(base).forEach(function (key) {
+    if (key === 'plannerFields') return;
+    if (!Object.prototype.hasOwnProperty.call(body, key) || body[key] == null) return;
+    var now = Object.prototype.hasOwnProperty.call(summary, key) ? summary[key] : '';
+    if (sameField_(key, now, base[key])) return;
+    fields.push(key);
+    current[key] = now;
+  });
+  if (base.plannerFields && typeof base.plannerFields === 'object' && body.plannerFields && typeof body.plannerFields === 'object') {
+    var nowFields = {};
+    var changed = false;
+    Object.keys(base.plannerFields).forEach(function (key) {
+      if (!Object.prototype.hasOwnProperty.call(body.plannerFields, key)) return;
+      var now = plannerFields[key] == null ? '' : String(plannerFields[key]);
+      if (sameTextOrNumber_(now, base.plannerFields[key])) return;
+      changed = true;
+      nowFields[key] = now;
+    });
+    if (changed) {
+      fields.push('plannerFields');
+      current.plannerFields = nowFields;
+    }
+  }
+  if (!fields.length) return null;
+  return { fields: fields, current: current };
+}
+
 function adminSetStatus_(body) {
   var couple = findCouple_(body.token);
   if (!couple) return json_({ ok: false, error: 'missing_couple' });
@@ -2088,6 +2280,11 @@ function adminSetStatus_(body) {
   ensureHeaders_(sh, ['Team', 'Updated by', PRIVATE_NOTES_HEADER]);
   var headers = headerRow_(sh);
   var beforeRow = sh.getRange(couple.row, 1, 1, headers.length).getValues()[0];
+  var displayRow = sh.getRange(couple.row, 1, 1, headers.length).getDisplayValues()[0];
+  var getCell = function (h) { var i = headers.indexOf(h); return i === -1 ? '' : beforeRow[i]; };
+  var txtCell = function (h) { var i = headers.indexOf(h); return i === -1 ? '' : String(displayRow[i] == null ? '' : displayRow[i]).trim(); };
+  var conflict = saveConflict_(body, coupleSummary_(getCell, txtCell, couple.date), plannerFieldsFor_(couple.token));
+  if (conflict) return json_({ ok: true, conflict: true, fields: conflict.fields, current: conflict.current });
   var clean = function (v, max) {
     v = String(v == null ? '' : v).trim().slice(0, max || 2000);
     return /^[=+\-@]/.test(v) ? "'" + v : v;
@@ -2171,7 +2368,7 @@ function adminSetStatus_(body) {
   if (body.retainerPaid != null) putGig_('Retainer paid', body.retainerPaid ? 'Yes' : 'No');
   if (body.balance != null) putGig_('Balance', clean(body.balance, 40));
   if (body.balancePaid != null) putGig_('Balance paid', body.balancePaid ? 'Yes' : 'No');
-  if (body.teamPay != null) putGig_('Team pay', JSON.stringify(body.teamPay));
+  if (body.teamPay != null) putGig_('Team pay', JSON.stringify(canonicalPayObject_(body.teamPay)));
   if (body.attendant != null) putGig_('Photo booth attendant', JSON.stringify(body.attendant));
   if (body.bookingTasks != null) putGig_('Booking tasks', JSON.stringify(body.bookingTasks));
   if (body.pskPaid != null) putGig_('PSK referral paid', body.pskPaid ? 'Yes' : 'No');
