@@ -949,11 +949,41 @@ body {
   text-transform: uppercase;
 }
 
-.pipeline-service-toggles {
+.pipeline-services {
+  position: relative;
+}
+
+.pipeline-services__hit {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
-  margin: 0.25rem 0 0.15rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.pipeline-services__hit:disabled {
+  cursor: default;
+}
+
+.pipeline-service-toggles {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 0.3rem);
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  width: max-content;
+  max-width: 16rem;
+  margin: 0;
+  padding: 0.4rem;
+  border: 1px solid #948c84;
+  border-radius: 10px;
+  background: #fffdf8;
+  box-shadow: 0 8px 20px rgba(28, 25, 22, 0.14);
 }
 
 .pipeline-service-toggles button {

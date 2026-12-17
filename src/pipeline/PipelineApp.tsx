@@ -1035,6 +1035,7 @@ function CoupleCard({
   const [detail, setDetail] = useState<PipelineDetail | null>(null)
   const [busy, setBusy] = useState('')
   const [statusOpen, setStatusOpen] = useState(false)
+  const [servicesOpen, setServicesOpen] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [saveBeforeDelete, setSaveBeforeDelete] = useState(true)
   const [deletePhase, setDeletePhase] = useState<'saving' | 'deleting' | ''>('')
@@ -1303,7 +1304,10 @@ function CoupleCard({
           disabled={notesOnly}
           aria-expanded={statusOpen}
           aria-haspopup="menu"
-          onClick={() => setStatusOpen((current) => !current)}
+          onClick={() => {
+            setServicesOpen(false)
+            setStatusOpen((current) => !current)
+          }}
         >
           {tone}
         </button>
@@ -1328,9 +1332,54 @@ function CoupleCard({
         )}
       </div>
       <span className="pipeline-pill">{couple.gigType}</span>
-      {SERVICE_TOGGLES.filter(([key]) => couple.services[key]).map(([key, label]) => (
-        <span key={key} className="pipeline-pill">{label}</span>
-      ))}
+      <div className="pipeline-services">
+        <button
+          type="button"
+          className="pipeline-services__hit"
+          aria-expanded={servicesOpen}
+          aria-haspopup="true"
+          aria-label="Services booked"
+          disabled={notesOnly || held}
+          onClick={() => {
+            setStatusOpen(false)
+            setServicesOpen((current) => !current)
+          }}
+        >
+          {SERVICE_TOGGLES.some(([key]) => couple.services[key]) ? (
+            SERVICE_TOGGLES.filter(([key]) => couple.services[key]).map(([key, label]) => (
+              <span key={key} className="pipeline-pill">{label}</span>
+            ))
+          ) : (
+            <span className="pipeline-pill">Services</span>
+          )}
+        </button>
+        {servicesOpen && (
+          <div className="pipeline-service-toggles" role="group" aria-label="Services booked">
+            {(
+              [
+                ['live', 'Live'],
+                ['dj', 'DJ'],
+                ['photobooth', 'Photo booth'],
+              ] as const
+            )
+              .filter(([key]) => couple.gigType === 'Wedding' || key !== 'dj')
+              .map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={couple.services[key]}
+                  className={couple.services[key] ? 'is-on' : ''}
+                  onClick={() => {
+                    setServicesOpen(false)
+                    setPendingServices({ ...couple.services, [key]: !couple.services[key] })
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+          </div>
+        )}
+      </div>
       <PlannerLinkButton slug={couple.slug} token={couple.token} />
     </div>
   )
@@ -1425,7 +1474,6 @@ function CoupleCard({
           onVenuePick={(place) => {
             setPendingVenue((current) => (current && current.id === place.id ? { ...current, ...place } : place))
           }}
-          onServices={setPendingServices}
         />
         <div className="pipeline-actions">
           <a
