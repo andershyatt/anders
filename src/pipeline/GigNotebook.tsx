@@ -1,7 +1,6 @@
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import VenueField from '../planner/VenueField'
 import type { VenueMatch } from '../planner/venueSearch'
-import { gigTypeLabel } from '../planner/gigType'
 import type { NotebookPatch } from './api'
 import {
   BOOKING_TASKS,
@@ -72,7 +71,6 @@ export default function GigNotebook({
   onChange,
   onSave,
   onVenuePick,
-  onServices,
 }: {
   couple: PipelineCouple
   leadSources: string[]
@@ -80,7 +78,6 @@ export default function GigNotebook({
   onChange: (next: PipelineCouple) => void
   onSave: (patch: NotebookPatch) => void
   onVenuePick: (place: VenueMatch) => void
-  onServices: (services: PipelineCouple['services']) => void
 }) {
   const fields = couple.fields ?? {}
   const wedding = couple.gigType === 'Wedding'
@@ -182,34 +179,7 @@ export default function GigNotebook({
           options={leadSources}
           onChange={(leadSource) => onChange({ ...couple, leadSource })}
         />
-        <div className="pipeline-basics-row">
-          <LockDaysField couple={couple} onChange={onChange} />
-          <div>
-            <p className="pipeline-note">Services booked</p>
-            <div className="pipeline-service-toggles" role="group" aria-label="Services booked">
-              {(
-                [
-                  ['live', 'Live'],
-                  ['dj', 'DJ'],
-                  ['photobooth', 'Photo booth'],
-                ] as const
-              )
-                .filter(([key]) => wedding || key !== 'dj')
-                .map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={couple.services[key]}
-                    className={couple.services[key] ? 'is-on' : ''}
-                    onClick={() => onServices({ ...couple.services, [key]: !couple.services[key] })}
-                  >
-                    {label}
-                  </button>
-                ))}
-            </div>
-            <p className="pipeline-note">Gig type: {gigTypeLabel(couple.gigType)}</p>
-          </div>
-        </div>
+        <LockDaysField couple={couple} onChange={onChange} />
       </Section>
 
       <Section
