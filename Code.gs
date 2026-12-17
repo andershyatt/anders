@@ -334,6 +334,31 @@ function doGet(e) {
   }
 }
 
+/** Couples-sheet amounts for the planner Basics card. Never written by a planner save. */
+function paymentFor_(couple) {
+  var headers = headerRow_(couple.sheet);
+  var width = Math.max(headers.length, 1);
+  var values = couple.sheet.getRange(couple.row, 1, 1, width).getValues()[0];
+  var display = couple.sheet.getRange(couple.row, 1, 1, width).getDisplayValues()[0];
+  var txt = function (name) {
+    var i = headers.indexOf(name);
+    return i === -1 ? '' : String(display[i] == null ? '' : display[i]).trim();
+  };
+  var raw = function (name) {
+    var i = headers.indexOf(name);
+    return i === -1 ? '' : values[i];
+  };
+  var payment = {
+    total: txt('Total fee'),
+    retainer: txt('Retainer'),
+    balance: txt('Balance'),
+    retainerPaid: headers.indexOf('Retainer paid') !== -1 && yesFlag_(raw('Retainer paid')),
+    balancePaid: headers.indexOf('Balance paid') !== -1 && yesFlag_(raw('Balance paid'))
+  };
+  if (headers.indexOf('Balance due date') !== -1) payment.balanceDueDate = dayOf_(raw('Balance due date'), txt('Balance due date'));
+  return payment;
+}
+
 function loadResponse_(token) {
   try {
     var couple = findCouple_(token);
@@ -362,6 +387,7 @@ function loadResponse_(token) {
     return json_({
       ok: true,
       basics: couple.basics,
+      payment: paymentFor_(couple),
       lockedFields: Object.keys(LOCKED_FIELDS),
       couple: { names: couple.names, date: couple.date, venue: couple.venue },
       fields: fields,

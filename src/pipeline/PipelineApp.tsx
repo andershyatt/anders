@@ -1456,6 +1456,16 @@ function CoupleCard({
           </button>
           <button
             type="button"
+            onClick={() => {
+              const next = locked ? 'Unlocked' : ''
+              onChange({ ...couple, lockOverride: next })
+              void save({ lockOverride: next }).catch((reason: unknown) => onError(messageFor(reason)))
+            }}
+          >
+            {locked ? 'Unlock' : 'Lock'}
+          </button>
+          <button
+            type="button"
             className="pipeline-delete"
             disabled={busy === 'delete'}
             onClick={() => {
