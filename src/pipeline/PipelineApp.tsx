@@ -121,24 +121,22 @@ function closePreview(preview: Window | null) {
   }
 }
 
-function ShortLinkRow({ slug }: { slug?: string }) {
+function PlannerLinkButton({ slug, token }: { slug?: string; token: string }) {
   const [copied, setCopied] = useState(false)
-  if (!slug) return null
+  const link = slug ? shortPlannerUrl(slug) : plannerLink(token, true)
   return (
-    <p className="pipeline-shortlink">
-      <span>andershyattmusic.com/{slug}</span>
-      <button
-        type="button"
-        onClick={() => {
-          void navigator.clipboard.writeText(shortPlannerUrl(slug)).then(() => {
-            setCopied(true)
-            window.setTimeout(() => setCopied(false), 1500)
-          })
-        }}
-      >
-        {copied ? 'Copied' : 'Copy'}
-      </button>
-    </p>
+    <button
+      type="button"
+      className="pipeline-pill pipeline-planner-link"
+      onClick={() => {
+        void navigator.clipboard.writeText(link).then(() => {
+          setCopied(true)
+          window.setTimeout(() => setCopied(false), 1500)
+        })
+      }}
+    >
+      {copied ? 'Copied' : 'PlannerLink'}
+    </button>
   )
 }
 
@@ -211,9 +209,11 @@ export default function PipelineApp() {
     if (!storedAdminKey()) return 'gate'
     return cachedCouples ? 'ready' : 'loading'
   })
-  const [copy, setCopy] = useState<'updating' | 'live' | 'offline' | 'unreachable'>(() =>
-    fixture || !cachedCouples ? 'live' : 'updating',
-  )
+  const [copy, setCopy] = useState<'updating' | 'live' | 'offline' | 'unreachable'>(() => {
+    if (fixture && new URLSearchParams(window.location.search).get('updating') === '1') return 'updating'
+    return fixture || !cachedCouples ? 'live' : 'updating'
+  })
+  const [stageMenu, setStageMenu] = useState(false)
   const loadEpoch = useRef(0)
   const [notice, setNotice] = useState('')
   const [noticeHref, setNoticeHref] = useState('')
@@ -606,22 +606,38 @@ export default function PipelineApp() {
       </header>
       {status === 'ready' && (
         <div className="pipeline-filters-bar">
-          <div className="pipeline-filters" role="group" aria-label="Booking stage">
-            {STAGES.map((stage) => (
+          <div className="pipeline-filters">
+            <div className="pipeline-stage">
               <button
-                key={stage}
                 type="button"
-                className={`${activeStage === stage ? 'is-on' : ''} ${stage === 'Booked' ? 'booked' : stage === 'Completed' ? 'done' : 'pending'}`}
-                aria-pressed={activeStage === stage}
-                onClick={() => {
-                  if (stage === activeStage) return
-                  if (!confirmLeave()) return
-                  setActiveStage(stage)
-                }}
+                className={`is-on ${activeStage === 'Booked' ? 'booked' : activeStage === 'Completed' ? 'done' : 'pending'}`}
+                aria-expanded={stageMenu}
+                aria-haspopup="menu"
+                onClick={() => setStageMenu((current) => !current)}
               >
-                {stage} ({stageCounts[stage]})
+                {activeStage} ({stageCounts[activeStage]})
               </button>
-            ))}
+              {stageMenu && (
+                <div className="pipeline-stage__menu" role="menu">
+                  {STAGES.map((stage) => (
+                    <button
+                      key={stage}
+                      type="button"
+                      role="menuitem"
+                      className={stage === 'Booked' ? 'booked' : stage === 'Completed' ? 'done' : 'pending'}
+                      onClick={() => {
+                        setStageMenu(false)
+                        if (stage === activeStage) return
+                        if (!confirmLeave()) return
+                        setActiveStage(stage)
+                      }}
+                    >
+                      {stage} ({stageCounts[stage]})
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <button
               type="button"
               className="gold"
@@ -634,6 +650,15 @@ export default function PipelineApp() {
             </button>
           </div>
         </div>
+      )}
+      {status === 'ready' && copy === 'updating' && <p className="pipeline-note pipeline-note--sticky">Updating…</p>}
+      {status === 'ready' && (copy === 'offline' || copy === 'unreachable') && (
+        <p className="pipeline-note pipeline-note--sticky">
+          {copy === 'offline' ? 'Offline, showing saved copy' : "Couldn't reach the server, showing saved copy"}{' '}
+          <button type="button" className="pipeline-note__retry" onClick={() => void load(key)}>
+            Try again
+          </button>
+        </p>
       )}
       </div>
       <main className="pipeline-main">
@@ -679,15 +704,6 @@ export default function PipelineApp() {
                     </a>
                   </>
                 )}
-              </p>
-            )}
-            {copy === 'updating' && <p className="pipeline-note">Updating…</p>}
-            {(copy === 'offline' || copy === 'unreachable') && (
-              <p className="pipeline-note">
-                {copy === 'offline' ? 'Offline, showing saved copy' : "Couldn't reach the server, showing saved copy"}{' '}
-                <button type="button" className="pipeline-note__retry" onClick={() => void load(key)}>
-                  Try again
-                </button>
               </p>
             )}
             {error && <p className="pipeline-error">{error}</p>}
@@ -975,7 +991,7 @@ export default function PipelineApp() {
 const SERVICE_TOGGLES = [
   ['live', 'Live'],
   ['dj', 'DJ'],
-  ['photobooth', 'Photo booth'],
+  ['photobooth', 'PB'],
 ] as const
 
 function CoupleCard({
@@ -1053,6 +1069,9 @@ function CoupleCard({
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [conflict, setConflict] = useState(false)
   const [refreshingCard, setRefreshingCard] = useState(false)
+  const [makeOpen, setMakeOpen] = useState(false)
+  const savingRef = useRef(false)
+  const saveTimer = useRef(0)
 
   function edit(next: PipelineCouple) {
     if (hasEdits(deferredEdits(coupleRef.current, next))) editing.current = true
@@ -1110,19 +1129,21 @@ function CoupleCard({
     onChange(stamped)
   }
 
-  async function saveCard() {
-    if (held) return
+  async function saveCard(keepalive = false) {
+    if (held || savingRef.current) return
+    window.clearTimeout(saveTimer.current)
     const baseline = savedRef.current
     const edits = deferredEdits(baseline, coupleRef.current)
     const patch = notesOnly ? (edits.privateNotes != null ? { privateNotes: edits.privateNotes } : {}) : edits
     if (!hasEdits(patch)) return
+    savingRef.current = true
     setSaveState('saving')
     const next = applyCardPatch(coupleRef.current, patch)
     coupleRef.current = next
     onChange(next)
     try {
       if (adminKey !== 'fixture') {
-        const result = await adminSetStatus(adminKey, couple.token, withBase(baseline, patch))
+        const result = await adminSetStatus(adminKey, couple.token, withBase(baseline, patch), keepalive)
         if (result.conflict) {
           savedRef.current = baseline
           editing.current = true
@@ -1143,8 +1164,39 @@ function CoupleCard({
       setSaveState(stillDirty ? 'idle' : 'saved')
     } catch {
       setSaveState('error')
+    } finally {
+      savingRef.current = false
     }
   }
+
+  const saveCardRef = useRef(saveCard)
+  saveCardRef.current = saveCard
+  const dirtyRef = useRef(dirty)
+  dirtyRef.current = dirty
+  const heldRef = useRef(held)
+  heldRef.current = held
+  useEffect(() => {
+    if (!dirty || held || adminKey === 'fixture') return
+    saveTimer.current = window.setTimeout(() => {
+      void saveCardRef.current()
+    }, 3000)
+    return () => window.clearTimeout(saveTimer.current)
+  }, [dirty, couple, held, adminKey])
+  useEffect(() => {
+    const flush = () => {
+      if (!dirtyRef.current || heldRef.current) return
+      void saveCardRef.current(true)
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', flush)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', flush)
+    }
+  }, [])
 
   async function refreshThisCard() {
     if (refreshingCard || adminKey === 'fixture') return
@@ -1242,12 +1294,52 @@ function CoupleCard({
   }
 
   const updatedLine = updatedLineFor(couple)
+  const cardChips = (
+    <div className="pipeline-card__chips">
+      <div className="pipeline-status">
+        <button
+          type="button"
+          className={`pipeline-pill ${toneClass}`}
+          disabled={notesOnly}
+          aria-expanded={statusOpen}
+          aria-haspopup="menu"
+          onClick={() => setStatusOpen((current) => !current)}
+        >
+          {tone}
+        </button>
+        {statusOpen && (
+          <div className="pipeline-pill-menu" role="menu">
+            {STAGES.map((stage) => (
+              <button
+                key={stage}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setStatusOpen(false)
+                  if (stage === tone) return
+                  onChange({ ...couple, bookingStatus: stage })
+                  void save({ bookingStatus: stage }).catch((reason: unknown) => onError(messageFor(reason)))
+                }}
+              >
+                {stage}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <span className="pipeline-pill">{couple.gigType}</span>
+      {SERVICE_TOGGLES.filter(([key]) => couple.services[key]).map(([key, label]) => (
+        <span key={key} className="pipeline-pill">{label}</span>
+      ))}
+      <PlannerLinkButton slug={couple.slug} token={couple.token} />
+    </div>
+  )
   const cardPointer = useRef<{ x: number; y: number; id: number } | null>(null)
   const cardMoved = useRef(false)
 
   return (
     <article
-      className={`pipeline-card${collapsed ? ' is-collapsed' : ''}${couple.photo ? ' has-photo' : ''}${notesOnly ? ' is-completed' : ''}`}
+      className={`pipeline-card${collapsed ? ' is-collapsed' : ''}${notesOnly ? ' is-completed' : ''}`}
       role="button"
       tabIndex={0}
       aria-expanded={!collapsed}
@@ -1274,73 +1366,45 @@ function CoupleCard({
         requestToggle()
       }}
     >
-      <div className="pipeline-card__summary">
-        {collapsed ? (
-          <>
-            <p className="pipeline-card__line">
-              <span className="pipeline-card__names">{cardHeading(couple, formatCardDate(couple.date), true)}</span>
-            </p>
-            {updatedLine && <p className="pipeline-updated">{updatedLineFor({ ...couple, lastSections: '' })}</p>}
-            <div className="pipeline-card__actions">
-              <span className={`pipeline-lock${locked ? ' is-locked' : ' is-open'}`}>{locked ? 'Locked' : 'Unlocked'}</span>
-              <a
-                className="pipeline-open"
-                href={plannerLink(couple.token, true)}
-                {...(standalone ? {} : { target: '_blank', rel: 'noopener' })}
-              >
-                Open
-              </a>
-              {progress !== null && (
-                <span className={`pipeline-complete-pill is-${completionTone(progress)}`} aria-label={`Planner ${progress} percent complete`}>
-                  {progress}%
-                </span>
-              )}
-              <span className="pipeline-card__services">{bookedCollapsed.join(' + ') || 'None'}</span>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="pipeline-name">
-              <h2>{cardHeading(couple, formatCardDate(couple.date))}</h2>
-            </div>
-            <div className="pipeline-status">
-              <button
-                type="button"
-                className={`pipeline-pill ${toneClass}`}
-                disabled={notesOnly}
-                aria-expanded={statusOpen}
-                aria-haspopup="menu"
-                onClick={() => setStatusOpen((current) => !current)}
-              >
-                {tone}
-              </button>
-              {statusOpen && (
-                <div className="pipeline-pill-menu" role="menu">
-                  {STAGES.map((stage) => (
-                    <button
-                      key={stage}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setStatusOpen(false)
-                        if (stage === tone) return
-                        onChange({ ...couple, bookingStatus: stage })
-                        void save({ bookingStatus: stage }).catch((reason: unknown) => onError(messageFor(reason)))
-                      }}
-                    >
-                      {stage}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            <ShortLinkRow slug={couple.slug} />
-          </>
-        )}
-      </div>
+      {collapsed ? (
+        <div className="pipeline-card__summary">
+          <p className="pipeline-card__line">
+            <span className="pipeline-card__names">{cardHeading(couple, formatCardDate(couple.date), true)}</span>
+          </p>
+          {updatedLine && <p className="pipeline-updated">{updatedLineFor({ ...couple, lastSections: '' })}</p>}
+          <div className="pipeline-card__actions">
+            <span className={`pipeline-lock${locked ? ' is-locked' : ' is-open'}`}>{locked ? 'Locked' : 'Unlocked'}</span>
+            <a
+              className="pipeline-open"
+              href={plannerLink(couple.token, true)}
+              {...(standalone ? {} : { target: '_blank', rel: 'noopener' })}
+            >
+              Open
+            </a>
+            {progress !== null && (
+              <span className={`pipeline-complete-pill is-${completionTone(progress)}`} aria-label={`Planner ${progress} percent complete`}>
+                {progress}%
+              </span>
+            )}
+            <span className="pipeline-card__services">{bookedCollapsed.join(' + ') || 'None'}</span>
+          </div>
+        </div>
+      ) : couple.photo ? (
+        <div className="pipeline-hero">
+          <img src={couple.photo} alt="" />
+          <div className="pipeline-hero__shade">
+            <h2>{cardHeading(couple, formatCardDate(couple.date))}</h2>
+            {cardChips}
+          </div>
+        </div>
+      ) : (
+        <div className="pipeline-card__summary">
+          <h2>{cardHeading(couple, formatCardDate(couple.date))}</h2>
+          {cardChips}
+        </div>
+      )}
       {!collapsed && (
       <>
-      {couple.photo ? <img src={couple.photo} alt="" loading="lazy" decoding="async" /> : null}
       <div className="pipeline-card__body">
         <fieldset disabled={held} className="pipeline-hold">
         {updatedLine && <p className="pipeline-updated">{updatedLine}</p>}
@@ -1369,55 +1433,36 @@ function CoupleCard({
             href={plannerLink(couple.token, true)}
             {...(standalone ? {} : { target: '_blank', rel: 'noopener' })}
           >
-            Open planner
+            Open
           </a>
-          {(locked || couple.lockOverride === 'Unlocked') && (
-            <button
-              type="button"
-              onClick={() => {
-                const next = couple.lockOverride === 'Unlocked' ? '' : 'Unlocked'
-                onChange({ ...couple, lockOverride: next })
-                void save({ lockOverride: next }).catch((reason: unknown) => onError(messageFor(reason)))
-              }}
-            >
-              {couple.lockOverride === 'Unlocked' ? 'Re-lock planner' : 'Unlock planner'}
-            </button>
-          )}
           <button
             type="button"
-            disabled={busy === 'info'}
-            onClick={() => {
-              setBusy('info')
-              void storeDoc('info sheet').finally(() => setBusy(''))
-            }}
+            className={saveState === 'saved' && !dirty ? 'gold is-saved' : 'gold'}
+            disabled={held || !dirty || saveState === 'saving'}
+            onClick={() => void saveCard()}
           >
-            Make info sheet
+            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' && !dirty ? 'Saved ✓' : 'Save'}
           </button>
           <button
             type="button"
-            disabled={busy === 'cheat'}
+            aria-expanded={makeOpen}
+            aria-haspopup="menu"
             onClick={() => {
-              setBusy('cheat')
-              void storeDoc('cheat sheet').finally(() => setBusy(''))
+              setMakeOpen((current) => !current)
+              setMenu('')
             }}
           >
-            Make cheat sheet
+            Make
           </button>
           <button
             type="button"
             onClick={() => {
-              setMenu((current) => (current === 'playlist' ? '' : 'playlist'))
-              if (!detail) {
-                void adminCouple(adminKey, couple.token)
-                  .then((full) => {
-                    setDetail(full)
-                    onChange({ ...couple, fields: full.fields })
-                  })
-                  .catch((reason: unknown) => onError(messageFor(reason)))
-              }
+              const next = locked ? 'Unlocked' : ''
+              onChange({ ...couple, lockOverride: next })
+              void save({ lockOverride: next }).catch((reason: unknown) => onError(messageFor(reason)))
             }}
           >
-            Make playlist
+            {locked ? 'Unlock' : 'Lock'}
           </button>
           <button
             type="button"
@@ -1429,9 +1474,55 @@ function CoupleCard({
               setConfirming(true)
             }}
           >
-            {couple.gigType === 'Wedding' ? 'Delete wedding' : 'Delete gig'}
+            Delete
           </button>
         </div>
+        {makeOpen && (
+          <div className="pipeline-menu" role="menu">
+            <button
+              type="button"
+              role="menuitem"
+              disabled={busy === 'info'}
+              onClick={() => {
+                setMakeOpen(false)
+                setBusy('info')
+                void storeDoc('info sheet').finally(() => setBusy(''))
+              }}
+            >
+              Make info sheet
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={busy === 'cheat'}
+              onClick={() => {
+                setMakeOpen(false)
+                setBusy('cheat')
+                void storeDoc('cheat sheet').finally(() => setBusy(''))
+              }}
+            >
+              Make cheat sheet
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMakeOpen(false)
+                setMenu('playlist')
+                if (!detail) {
+                  void adminCouple(adminKey, couple.token)
+                    .then((full) => {
+                      setDetail(full)
+                      onChange({ ...couple, fields: full.fields })
+                    })
+                    .catch((reason: unknown) => onError(messageFor(reason)))
+                }
+              }}
+            >
+              Make playlist
+            </button>
+          </div>
+        )}
         {menu === 'playlist' && (
           <div className="pipeline-menu">
             {!spotifyReady && (
@@ -1613,14 +1704,6 @@ function CoupleCard({
           </div>
         )}
         <div className="pipeline-save-row">
-          <button
-            type="button"
-            className={saveState === 'saved' && !dirty ? 'gold is-saved' : 'gold'}
-            disabled={held || !dirty || saveState === 'saving'}
-            onClick={() => void saveCard()}
-          >
-            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' && !dirty ? 'Saved ✓' : 'Save'}
-          </button>
           <p className="sr-only" role="status">
             {saveState === 'saving' ? 'Saving…' : saveState === 'saved' && !dirty ? 'Saved' : ''}
           </p>

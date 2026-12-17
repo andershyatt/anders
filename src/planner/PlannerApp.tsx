@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
-import { isInvalidLink, loadPlanner, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerLoadSuccess } from './api'
+import { isInvalidLink, loadPlanner, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerLoadSuccess, type PlannerPayment } from './api'
 import ParentDanceList from './ParentDanceList'
 import {
   EXTRA_PARENT_DANCES,
@@ -267,6 +267,14 @@ function servicesBooked(services: BookedServices): string {
     .join(', ')
 }
 
+function paymentMoney(value: string): string {
+  const raw = value.trim()
+  if (!raw) return ''
+  const parsed = Number(raw.replace(/[$,]/g, ''))
+  if (!Number.isFinite(parsed)) return raw
+  return parsed.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+}
+
 function BasicsCard({
   basics,
   services,
@@ -274,6 +282,7 @@ function BasicsCard({
   eventDate,
   lockOverride,
   lockDays,
+  payment,
   nameLabel = 'Names',
   showTeam = true,
   adminEditing = false,
@@ -284,6 +293,7 @@ function BasicsCard({
   eventDate: string
   lockOverride: string
   lockDays: number
+  payment: PlannerPayment | null
   nameLabel?: string
   showTeam?: boolean
   adminEditing?: boolean
@@ -315,6 +325,18 @@ function BasicsCard({
           : '',
     },
   ].filter((row) => row.value.trim() !== '')
+  const total = paymentMoney(payment?.total ?? '')
+  const retainer = paymentMoney(payment?.retainer ?? '')
+  const balance = paymentMoney(payment?.balance ?? '')
+  const due = payment?.balanceDueDate?.trim() ? formatCoupleDate(payment.balanceDueDate) : ''
+  const payments = [
+    total ? { label: 'Total amount', value: total } : null,
+    retainer ? { label: 'Retainer', value: retainer } : null,
+    retainer ? { label: 'Retainer paid', value: payment?.retainerPaid ? 'Yes' : 'No' } : null,
+    balance ? { label: 'Balance due', value: balance } : null,
+    balance ? { label: 'Balance paid', value: payment?.balancePaid ? 'Yes' : 'No' } : null,
+    due ? { label: 'Balance due date', value: due } : null,
+  ].filter((row): row is { label: string; value: string } => row !== null)
 
   return (
     <div className="planner-basics">
@@ -324,6 +346,16 @@ function BasicsCard({
             <div className="planner-basics__row" key={row.label}>
               <dt>{row.label}</dt>
               <dd className={row.tone ? `is-${row.tone}` : undefined}>{row.value.trim()}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {payments.length > 0 && (
+        <dl>
+          {payments.map((row) => (
+            <div className="planner-basics__row" key={row.label}>
+              <dt>{row.label}</dt>
+              <dd>{row.value}</dd>
             </div>
           ))}
         </dl>
@@ -410,6 +442,8 @@ function FieldControl({
   pickerMode = 'dj',
   sectionNote = '',
   sampleTimeline = true,
+  noIntroMusic = false,
+  onToggleNoMusic,
   onChange,
 }: {
   field: PlannerField
@@ -420,6 +454,8 @@ function FieldControl({
   pickerMode?: 'live' | 'dj' | 'mix'
   sectionNote?: string
   sampleTimeline?: boolean
+  noIntroMusic?: boolean
+  onToggleNoMusic?: () => void
   onChange: (next: string) => void
 }) {
   const id = `field-${field.key.replace(/[^a-z0-9]+/gi, '-')}`
@@ -511,7 +547,16 @@ function FieldControl({
   }
 
   if (field.kind === 'intro-songs') {
-    return <IntroSongs label={field.label} value={value} onChange={onChange} suggestions={suggestedSongs(suggestions)} />
+    return (
+      <IntroSongs
+        label={field.label}
+        value={value}
+        onChange={onChange}
+        suggestions={suggestedSongs(suggestions)}
+        noMusic={noIntroMusic}
+        onToggleNoMusic={onToggleNoMusic}
+      />
+    )
   }
 
   if (field.kind === 'fold') {
@@ -741,6 +786,7 @@ function plannerView(result: PlannerLoadSuccess, preview: BookedServices | null)
     gigType: result.gigType ?? 'Wedding',
     lockDays: result.lockDays ?? (result.gigType === 'Party' || result.gigType === 'Corporate' ? 3 : 7),
     lastUpdated: result.lastUpdated,
+    payment: result.payment ?? null,
   }
 }
 
@@ -774,6 +820,7 @@ export default function PlannerApp() {
   const [lockDays, setLockDays] = useState(cachedView?.lockDays ?? 7)
   const [songNotices, setSongNotices] = useState<Record<string, { kind: 'text'; text: string } | { kind: 'picker'; options: string[] }>>({})
   const [basics, setBasics] = useState<PlannerBasics>(cachedView?.basics ?? EMPTY_BASICS)
+  const [payment, setPayment] = useState<PlannerPayment | null>(cachedView?.payment ?? null)
   const [fields, setFields] = useState<Record<string, string>>(openingDraft.fields)
   const [savedFields, setSavedFields] = useState<Record<string, string>>(() => cachedView?.fields ?? emptyFields(plannerFieldKeys))
   const [draftNote, setDraftNote] = useState(openingDraft.restored)
@@ -851,6 +898,7 @@ export default function PlannerApp() {
       setFloorPlan(view.floorPlan)
       setTimelinePdf(view.timelinePdf)
       setBasics(view.basics)
+      setPayment(view.payment)
       setServices(view.services)
       setGenderNeutral(view.genderNeutral)
       setBookingStatus(view.bookingStatus)
@@ -1061,14 +1109,19 @@ export default function PlannerApp() {
     [token],
   )
 
-  const onSave = useCallback(async () => {
-    if (!token || saving || locked || copy !== 'live') return
+  const savingRef = useRef(false)
+  const onSave = useCallback(async (options?: { keepalive?: boolean }) => {
+    if (!token || locked || copy !== 'live' || savingRef.current) return
+    if (fieldsEqual(fieldsRef.current, savedRef.current)) return
+    savingRef.current = true
     setSaving(true)
     setSaveFailed(false)
-    setSaveMessage('')
-    const payload = fieldsForSave(fields, services, genderNeutral, gigType)
-    if (timelineWasEmpty.current && fields.Timeline === TIMELINE_PREFILL) delete payload.Timeline
-    const result = await savePlanner(token, payload)
+    setSaveMessage('Saving…')
+    const currentFields = fieldsRef.current
+    const payload = fieldsForSave(currentFields, services, genderNeutral, gigType)
+    if (timelineWasEmpty.current && currentFields.Timeline === TIMELINE_PREFILL) delete payload.Timeline
+    const result = await savePlanner(token, payload, options?.keepalive === true)
+    savingRef.current = false
     setSaving(false)
     if (!result.ok) {
       setSaveFailed(true)
@@ -1076,14 +1129,40 @@ export default function PlannerApp() {
       if (isInvalidLink(result.error)) setStatus({ kind: 'invalid' })
       return
     }
-    setSavedFields(fields)
+    setSavedFields(currentFields)
+    savedRef.current = currentFields
     clearPlannerDraft(token)
     setDraftNote(false)
     const savedAt = result.lastUpdated ?? new Date().toISOString()
     setLastUpdated(savedAt)
-    updatePlannerCacheFields(token, fields, savedAt)
+    updatePlannerCacheFields(token, currentFields, savedAt)
     setSaveMessage('Saved')
-  }, [copy, fields, genderNeutral, gigType, locked, saving, services, token])
+  }, [copy, genderNeutral, gigType, locked, services, token])
+  const onSaveRef = useRef(onSave)
+  useEffect(() => {
+    onSaveRef.current = onSave
+  }, [onSave])
+  useEffect(() => {
+    if (!dirty || locked || copy !== 'live' || saving || status.kind !== 'ready') return
+    const timer = window.setTimeout(() => {
+      void onSaveRef.current()
+    }, 3000)
+    return () => window.clearTimeout(timer)
+  }, [copy, dirty, fields, locked, saving, status.kind])
+  useEffect(() => {
+    const flush = () => {
+      void onSaveRef.current({ keepalive: true })
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', flush)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', flush)
+    }
+  }, [])
 
   const sections = useMemo(() => {
     const visible = visibleSections(services, fields, genderNeutral, gigType)
@@ -1408,7 +1487,7 @@ export default function PlannerApp() {
                       ),
                     )}
                   {section.id === 'basics' && (
-                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} adminEditing={adminEditing} />
+                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} payment={payment} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} adminEditing={adminEditing} />
                   )}
                   {section.id === 'photo-booth' && (
                     <PhotoBoothPanel
@@ -1604,28 +1683,15 @@ export default function PlannerApp() {
                       </>
                     ) : (
                       <>
-                        {field.key === 'Introduction songs' && (
-                          <p className="planner-no-music-row">
-                            <button
-                              type="button"
-                              className={(fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes' ? 'planner-no-music is-on' : 'planner-no-music'}
-                              aria-pressed={(fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes'}
-                              onClick={() =>
-                                updateField(INTRODUCTION_NO_MUSIC, (fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes' ? '' : 'Yes')
-                              }
-                            >
-                              {(fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes' ? '✓ No intro music' : 'No intro music'}
-                            </button>
-                          </p>
-                        )}
-                        {field.key === 'Introduction songs' && (fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes' ? (
-                          <p className="planner-no-music__note">No song for this introduction</p>
-                        ) : (
                         <FieldControl
                           field={field}
                           value={fields[field.key] ?? ''}
                           services={services}
                           token={token}
+                          noIntroMusic={(fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes'}
+                          onToggleNoMusic={() =>
+                            updateField(INTRODUCTION_NO_MUSIC, (fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes' ? '' : 'Yes')
+                          }
                           repertoireOnly={
                             !isWeddingGig(gigType) ||
                             usesLiveOnlyTemplate(services) ||
@@ -1654,7 +1720,6 @@ export default function PlannerApp() {
                             }
                           }}
                         />
-                        )}
                         {field.key === HAVING_PARENT_DANCES && fields[field.key] === PARENT_DANCE_MOTHER && (
                           <p>
                             <button type="button" className="planner-section__toggle" onClick={() => updateField(field.key, PARENT_DANCE_YES)}>
@@ -1806,8 +1871,9 @@ export default function PlannerApp() {
                   <span>{progress}% answered</span>
                 </div>
                 <div className="planner-savebar__status" aria-live="polite">
+                  {saving && !saveFailed && <p>Saving…</p>}
                   {saveFailed && <p className="planner-savebar__error">{saveMessage}</p>}
-                  {!saveFailed && saveMessage && <p>{saveMessage}</p>}
+                  {!saving && !saveFailed && saveMessage && <p>{saveMessage}</p>}
                   {draftNote && dirty && <p className="planner-draft-note">We restored changes you hadn't saved yet</p>}
                   {!saveMessage && dirty && <p>Unsaved changes</p>}
                   {savedLabel && !saveFailed && (

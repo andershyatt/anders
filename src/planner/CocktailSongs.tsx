@@ -470,7 +470,7 @@ export default function CocktailSongs({
         <label className="planner-songlist__sort">
           Sort
           <select value={sortBy} onChange={(event) => setSortBy(event.target.value as 'custom' | 'title' | 'artist')}>
-            <option value="custom">Custom order</option>
+            <option value="custom">Order added</option>
             <option value="title">Title</option>
             <option value="artist">Artist</option>
           </select>
@@ -483,7 +483,6 @@ export default function CocktailSongs({
                 return left[key].localeCompare(right[key], undefined, { sensitivity: 'base' }) || left.title.localeCompare(right.title)
               })
           ).map((song) => {
-            const index = rows.findIndex((row) => row.id === song.id)
             const noteOpen = allowNotes && (openNotes[song.id] ?? song.note.trim() !== '')
             return (
               <li key={song.id} className="planner-songlist__row">
@@ -528,32 +527,6 @@ export default function CocktailSongs({
                       {noteOpen ? 'Hide note' : 'Note'}
                     </button>
                   )}
-                  {sortBy === 'custom' && <button
-                    type="button"
-                    aria-label={`Move ${song.title} up`}
-                    disabled={index === 0}
-                    onClick={() => {
-                      const next = rows.slice()
-                      const [item] = next.splice(index, 1)
-                      next.splice(index - 1, 0, item)
-                      commit(next)
-                    }}
-                  >
-                    Up
-                  </button>}
-                  {sortBy === 'custom' && <button
-                    type="button"
-                    aria-label={`Move ${song.title} down`}
-                    disabled={index === rows.length - 1}
-                    onClick={() => {
-                      const next = rows.slice()
-                      const [item] = next.splice(index, 1)
-                      next.splice(index + 1, 0, item)
-                      commit(next)
-                    }}
-                  >
-                    Down
-                  </button>}
                   <button
                     type="button"
                     aria-label={`Remove ${song.title}`}

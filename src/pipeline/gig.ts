@@ -183,6 +183,17 @@ export function isAnders(name: string): boolean {
   return text === 'anders' || text.startsWith('anders ')
 }
 
+/** Ben and Angella keep "Added to sheets". Everyone else is "Informed". */
+export function isBenOrAngella(name: string): boolean {
+  const first = name.trim().toLowerCase().split(/\s+/)[0] ?? ''
+  return first === 'ben' || first === 'angella'
+}
+
+export function bookingTaskLabel(task: string): string {
+  if (task === 'Post email booking & planner sent') return 'Booking email and planner sent'
+  return task
+}
+
 /** Party and corporate collapsed cards use a first initial for the last name. A single word is left as-is. */
 export function shortClientName(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)

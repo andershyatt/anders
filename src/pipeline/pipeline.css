@@ -154,6 +154,50 @@ body {
   border-bottom: 1px solid #e4dfd2;
 }
 
+.pipeline-note--sticky {
+  margin: 0;
+  padding: 0.15rem calc(1rem + env(safe-area-inset-right)) 0.55rem calc(1rem + env(safe-area-inset-left));
+  background: #f8f7f4;
+}
+
+.pipeline-stage {
+  position: relative;
+}
+
+.pipeline-stage__menu {
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  display: grid;
+  min-width: 12rem;
+  padding: 0.3rem;
+  border: 1px solid #948c84;
+  border-radius: 10px;
+  background: #fffdf8;
+  box-shadow: 0 8px 20px rgba(28, 25, 22, 0.14);
+}
+
+.pipeline-stage__menu button {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  padding: 0.4rem 0.55rem;
+}
+
+.pipeline-stage__menu button.booked {
+  background: #d5debe;
+}
+
+.pipeline-stage__menu button.pending {
+  background: #f6e3b0;
+}
+
+.pipeline-stage__menu button.done {
+  background: #e8d9cc;
+}
+
 .pipeline-filters {
   display: flex;
   flex-wrap: wrap;
@@ -294,6 +338,12 @@ body {
 
 .pipeline-notebook__body {
   padding: 0 0.7rem 0.7rem;
+}
+
+@media (max-width: 639px) {
+  .pipeline-notebook:not([open]) > summary .pipeline-tag {
+    display: none;
+  }
 }
 
 .pipeline-money-summary,
@@ -446,10 +496,6 @@ body {
   padding: 0.8rem;
 }
 
-.pipeline-card.has-photo {
-  grid-template-columns: 72px minmax(0, 1fr);
-}
-
 .pipeline-card.is-collapsed {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -464,6 +510,54 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem 0.75rem;
+}
+
+.pipeline-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+}
+
+.pipeline-hero {
+  position: relative;
+  grid-column: 1 / -1;
+  margin: -0.8rem -0.8rem 0;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: #1a1a1a;
+}
+
+.pipeline-card .pipeline-hero img {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  border-radius: 0;
+  object-fit: cover;
+  object-position: center 30%;
+}
+
+.pipeline-hero__shade {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  padding: 1.2rem 0.9rem 0.85rem;
+  background: linear-gradient(
+    to top,
+    rgba(8, 8, 8, 0.78) 0%,
+    rgba(8, 8, 8, 0.42) 38%,
+    rgba(8, 8, 8, 0) 68%
+  );
+}
+
+.pipeline-hero h2 {
+  margin: 0;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 .pipeline-card__line {
@@ -897,9 +991,13 @@ body {
 .pipeline-name h2 {
   margin: 0 0 0.15rem;
   color: #292929;
-  font-size: 26px;
+  font-size: 19.5px;
   font-weight: 800;
   line-height: 1.15;
+}
+
+.pipeline-card .pipeline-hero h2 {
+  color: #fff;
 }
 
 .pipeline-card.is-collapsed .pipeline-name h2 {
@@ -992,7 +1090,7 @@ body {
 .pipeline-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: 0.3rem;
 }
 
 .pipeline-card.is-completed .pipeline-card__body :is(input, textarea, select, button) {
@@ -1052,6 +1150,24 @@ body {
   opacity: 1;
 }
 
+.pipeline-actions button.gold {
+  min-width: 0;
+  text-align: center;
+}
+
+.pipeline-actions button.gold:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.pipeline-actions button.is-saved:disabled,
+.pipeline-actions button.is-saved:disabled:hover {
+  border-color: #2c4e26;
+  background: #3d6b34;
+  color: #fffdf8;
+  opacity: 1;
+}
+
 .pipeline-actions button,
 .pipeline-actions a,
 a.pipeline-open {
@@ -1062,9 +1178,16 @@ a.pipeline-open {
   font: inherit;
   font-size: 12px;
   font-weight: 700;
-  padding: 0.28rem 0.55rem;
+  padding: 0.28rem 0.4rem;
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+@media (max-width: 420px) {
+  .pipeline-actions {
+    flex-wrap: nowrap;
+  }
 }
 
 a.pipeline-open {
@@ -1201,6 +1324,13 @@ a.pipeline-open:hover {
   background: #f3f1e6;
 }
 
+.pipeline-menu > button {
+  display: block;
+  width: 100%;
+  margin: 0.2rem 0;
+  text-align: left;
+}
+
 .pipeline-suggest {
   position: relative;
 }
@@ -1240,7 +1370,4 @@ a.pipeline-open:hover {
     grid-template-columns: 1fr;
   }
 
-  .pipeline-card.has-photo {
-    grid-template-columns: 56px minmax(0, 1fr);
-  }
 }

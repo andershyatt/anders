@@ -9,12 +9,25 @@ export interface CoupleInfo {
   venue?: string
 }
 
+/** Read-only Couples-sheet amounts. Absent on an older load. Never part of a planner save. */
+export interface PlannerPayment {
+  total: string
+  retainer: string
+  balance: string
+  retainerPaid: boolean
+  balancePaid: boolean
+  /** Set only when the sheet already has a Balance due date column. */
+  balanceDueDate?: string
+}
+
 export interface PlannerLoadSuccess {
   ok: true
   couple: CoupleInfo
   fields: Record<string, unknown>
   /** Null when an older backend omits `basics`. */
   basics: PlannerBasics | null
+  /** Null when an older backend omits payment amounts. */
+  payment: PlannerPayment | null
   /** Uploaded timeline PDF, when the backend has one. */
   timelinePdf: { name: string; url: string } | null
   services: BookedServices
@@ -93,6 +106,20 @@ function basicsText(value: unknown): string {
   return ''
 }
 
+function parsePayment(value: unknown): PlannerPayment | null {
+  const record = asRecord(value)
+  if (!record) return null
+  const payment: PlannerPayment = {
+    total: basicsText(record.total),
+    retainer: basicsText(record.retainer),
+    balance: basicsText(record.balance),
+    retainerPaid: record.retainerPaid === true,
+    balancePaid: record.balancePaid === true,
+  }
+  if (typeof record.balanceDueDate === 'string') payment.balanceDueDate = record.balanceDueDate.trim()
+  return payment
+}
+
 function parseBasics(value: unknown): PlannerBasics | null {
   const record = asRecord(value)
   if (!record) return null
@@ -154,6 +181,7 @@ export function parsePlannerLoad(value: unknown): PlannerLoadResult | null {
     couple,
     fields,
     basics: parseBasics(record.basics),
+    payment: parsePayment(record.payment),
     timelinePdf: parsePlannerFile(record.timelinePdf),
     services: parseServices(record.services),
     photo: parseLoadedPhoto(record.photo),
@@ -242,15 +270,18 @@ function plannerAdminKey(): string {
 export async function savePlanner(
   token: string,
   fields: Record<string, string>,
+  keepalive = false,
 ): Promise<PlannerSaveResult> {
   let last: PlannerSaveResult = { ok: false, error: 'server_error' }
+  const attempts = keepalive ? 1 : 3
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       const response = await fetch(PLANNER_API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ c: token, fields, adminKey: plannerAdminKey() }),
+        keepalive,
       })
       const parsed = parseSave(await readJson(response))
       last = parsed ?? { ok: false, error: 'server_error' }
@@ -258,7 +289,7 @@ export async function savePlanner(
       last = { ok: false, error: 'server_error' }
     }
 
-    if (last.ok || last.error !== 'busy' || attempt === 2) return last
+    if (last.ok || last.error !== 'busy' || attempt === attempts - 1) return last
     await delay(500 * (attempt + 1))
   }
 

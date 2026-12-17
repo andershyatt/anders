@@ -1,3 +1,4 @@
+import heroPhoto from '../assets/images/duo-ben-01.jpg'
 import type { GigType } from '../planner/gigType'
 import type { PipelineCouple } from './types'
 import { EMPTY_ATTENDANT } from './types'
@@ -51,6 +52,7 @@ export const FIXTURE_COUPLES: PipelineCouple[] = [
     token: 'wedding-preview',
     names: 'Jordan & Sam',
     gigType: 'Wedding',
+    photo: heroPhoto,
     date: '2027-05-15',
     bookingStatus: 'Booked',
     leadSource: 'PSK (Pat & Sean Kelly)',

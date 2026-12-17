@@ -120,6 +120,7 @@ export const plannerSections: PlannerSection[] = [
     id: 'basics',
     title: 'Basics',
     blurb: '',
+    // TODO: Stripe pay button for the balance. Not built.
     fields: [],
   },
   {

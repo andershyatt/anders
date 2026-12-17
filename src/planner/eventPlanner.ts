@@ -16,6 +16,7 @@ const EVENT_TIMELINE_BLURB =
 /** Party and corporate planners. Live music only, no wedding questions. */
 export function eventPlannerSections(photobooth: boolean): PlannerSection[] {
   const sections: PlannerSection[] = [
+    // TODO: Stripe pay button for the balance. Not built.
     { id: 'basics', title: 'Basics', blurb: '', fields: [] },
     {
       id: 'timeline',

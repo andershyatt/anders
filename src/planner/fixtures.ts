@@ -59,6 +59,13 @@ export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): Planner
     gigType,
     lockDays: defaultLockDays(gigType),
     lastUpdated: '2026-12-01T15:00:00',
+    payment: {
+      total: '3200',
+      retainer: '1000',
+      balance: '2200',
+      retainerPaid: true,
+      balancePaid: false,
+    },
   }
   if (typeof window !== 'undefined') {
     const demo = new URLSearchParams(window.location.search).get('learnDemo')
