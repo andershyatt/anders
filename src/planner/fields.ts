@@ -120,6 +120,7 @@ export const plannerSections: PlannerSection[] = [
     id: 'basics',
     title: 'Basics',
     blurb: '',
+    // TODO: Show Total, Retainer, Balance due, paid flags, and balance due date once the planner load includes them. Stripe pay button comes after that.
     fields: [],
   },
   {

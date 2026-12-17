@@ -24,6 +24,8 @@ interface IntroSongsProps {
   value: string
   onChange: (value: string) => void
   suggestions?: SuggestedSong[]
+  noMusic?: boolean
+  onToggleNoMusic?: () => void
 }
 
 function songId(): string {
@@ -69,7 +71,7 @@ function typedSong(query: string): IntroSong | null {
   return { title, artist: parts.slice(1).join(' – ').trim(), artwork: '', who: '' }
 }
 
-export default function IntroSongs({ label, value, onChange, suggestions = [] }: IntroSongsProps) {
+export default function IntroSongs({ label, value, onChange, suggestions = [], noMusic = false, onToggleNoMusic }: IntroSongsProps) {
   const listId = useId()
   const [rows, setRows] = useState<IntroRow[]>(() => parseIntroSongs(value).map((song) => ({ ...song, id: songId() })))
   const [source, setSource] = useState(value)
@@ -373,12 +375,25 @@ export default function IntroSongs({ label, value, onChange, suggestions = [] }:
           Browse suggestions
         </button>
       )}
-      {message && (
+      {onToggleNoMusic && (
+        <p className="planner-no-music-row">
+          <button
+            type="button"
+            className={noMusic ? 'planner-no-music is-on' : 'planner-no-music'}
+            aria-pressed={noMusic}
+            onClick={onToggleNoMusic}
+          >
+            {noMusic ? '✓ No intro music' : 'No intro music'}
+          </button>
+        </p>
+      )}
+      {noMusic && <p className="planner-no-music__note">No song for this introduction</p>}
+      {message && !noMusic && (
         <p className="planner-songlist__message" role="status">
           {message}
         </p>
       )}
-      {rows.length > 0 && (
+      {!noMusic && rows.length > 0 && (
         <ol className="planner-songlist__rows">
           {rows.map((song, index) => (
             <li key={song.id} id={`intro-row-${song.id}`} className={song.id === pickedId ? 'planner-songlist__row is-picked' : 'planner-songlist__row'}>

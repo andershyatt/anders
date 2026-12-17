@@ -410,6 +410,8 @@ function FieldControl({
   pickerMode = 'dj',
   sectionNote = '',
   sampleTimeline = true,
+  noIntroMusic = false,
+  onToggleNoMusic,
   onChange,
 }: {
   field: PlannerField
@@ -420,6 +422,8 @@ function FieldControl({
   pickerMode?: 'live' | 'dj' | 'mix'
   sectionNote?: string
   sampleTimeline?: boolean
+  noIntroMusic?: boolean
+  onToggleNoMusic?: () => void
   onChange: (next: string) => void
 }) {
   const id = `field-${field.key.replace(/[^a-z0-9]+/gi, '-')}`
@@ -511,7 +515,16 @@ function FieldControl({
   }
 
   if (field.kind === 'intro-songs') {
-    return <IntroSongs label={field.label} value={value} onChange={onChange} suggestions={suggestedSongs(suggestions)} />
+    return (
+      <IntroSongs
+        label={field.label}
+        value={value}
+        onChange={onChange}
+        suggestions={suggestedSongs(suggestions)}
+        noMusic={noIntroMusic}
+        onToggleNoMusic={onToggleNoMusic}
+      />
+    )
   }
 
   if (field.kind === 'fold') {
@@ -1061,14 +1074,19 @@ export default function PlannerApp() {
     [token],
   )
 
-  const onSave = useCallback(async () => {
-    if (!token || saving || locked || copy !== 'live') return
+  const savingRef = useRef(false)
+  const onSave = useCallback(async (options?: { keepalive?: boolean }) => {
+    if (!token || locked || copy !== 'live' || savingRef.current) return
+    if (fieldsEqual(fieldsRef.current, savedRef.current)) return
+    savingRef.current = true
     setSaving(true)
     setSaveFailed(false)
-    setSaveMessage('')
-    const payload = fieldsForSave(fields, services, genderNeutral, gigType)
-    if (timelineWasEmpty.current && fields.Timeline === TIMELINE_PREFILL) delete payload.Timeline
-    const result = await savePlanner(token, payload)
+    setSaveMessage('Saving…')
+    const currentFields = fieldsRef.current
+    const payload = fieldsForSave(currentFields, services, genderNeutral, gigType)
+    if (timelineWasEmpty.current && currentFields.Timeline === TIMELINE_PREFILL) delete payload.Timeline
+    const result = await savePlanner(token, payload, options?.keepalive === true)
+    savingRef.current = false
     setSaving(false)
     if (!result.ok) {
       setSaveFailed(true)
@@ -1076,14 +1094,40 @@ export default function PlannerApp() {
       if (isInvalidLink(result.error)) setStatus({ kind: 'invalid' })
       return
     }
-    setSavedFields(fields)
+    setSavedFields(currentFields)
+    savedRef.current = currentFields
     clearPlannerDraft(token)
     setDraftNote(false)
     const savedAt = result.lastUpdated ?? new Date().toISOString()
     setLastUpdated(savedAt)
-    updatePlannerCacheFields(token, fields, savedAt)
+    updatePlannerCacheFields(token, currentFields, savedAt)
     setSaveMessage('Saved')
-  }, [copy, fields, genderNeutral, gigType, locked, saving, services, token])
+  }, [copy, genderNeutral, gigType, locked, services, token])
+  const onSaveRef = useRef(onSave)
+  useEffect(() => {
+    onSaveRef.current = onSave
+  }, [onSave])
+  useEffect(() => {
+    if (!dirty || locked || copy !== 'live' || saving || status.kind !== 'ready') return
+    const timer = window.setTimeout(() => {
+      void onSaveRef.current()
+    }, 3000)
+    return () => window.clearTimeout(timer)
+  }, [copy, dirty, fields, locked, saving, status.kind])
+  useEffect(() => {
+    const flush = () => {
+      void onSaveRef.current({ keepalive: true })
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', flush)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', flush)
+    }
+  }, [])
 
   const sections = useMemo(() => {
     const visible = visibleSections(services, fields, genderNeutral, gigType)
@@ -1604,28 +1648,15 @@ export default function PlannerApp() {
                       </>
                     ) : (
                       <>
-                        {field.key === 'Introduction songs' && (
-                          <p className="planner-no-music-row">
-                            <button
-                              type="button"
-                              className={(fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes' ? 'planner-no-music is-on' : 'planner-no-music'}
-                              aria-pressed={(fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes'}
-                              onClick={() =>
-                                updateField(INTRODUCTION_NO_MUSIC, (fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes' ? '' : 'Yes')
-                              }
-                            >
-                              {(fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes' ? '✓ No intro music' : 'No intro music'}
-                            </button>
-                          </p>
-                        )}
-                        {field.key === 'Introduction songs' && (fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes' ? (
-                          <p className="planner-no-music__note">No song for this introduction</p>
-                        ) : (
                         <FieldControl
                           field={field}
                           value={fields[field.key] ?? ''}
                           services={services}
                           token={token}
+                          noIntroMusic={(fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes'}
+                          onToggleNoMusic={() =>
+                            updateField(INTRODUCTION_NO_MUSIC, (fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes' ? '' : 'Yes')
+                          }
                           repertoireOnly={
                             !isWeddingGig(gigType) ||
                             usesLiveOnlyTemplate(services) ||
@@ -1654,7 +1685,6 @@ export default function PlannerApp() {
                             }
                           }}
                         />
-                        )}
                         {field.key === HAVING_PARENT_DANCES && fields[field.key] === PARENT_DANCE_MOTHER && (
                           <p>
                             <button type="button" className="planner-section__toggle" onClick={() => updateField(field.key, PARENT_DANCE_YES)}>
@@ -1806,8 +1836,9 @@ export default function PlannerApp() {
                   <span>{progress}% answered</span>
                 </div>
                 <div className="planner-savebar__status" aria-live="polite">
+                  {saving && !saveFailed && <p>Saving…</p>}
                   {saveFailed && <p className="planner-savebar__error">{saveMessage}</p>}
-                  {!saveFailed && saveMessage && <p>{saveMessage}</p>}
+                  {!saving && !saveFailed && saveMessage && <p>{saveMessage}</p>}
                   {draftNote && dirty && <p className="planner-draft-note">We restored changes you hadn't saved yet</p>}
                   {!saveMessage && dirty && <p>Unsaved changes</p>}
                   {savedLabel && !saveFailed && (

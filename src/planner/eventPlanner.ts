@@ -16,6 +16,7 @@ const EVENT_TIMELINE_BLURB =
 /** Party and corporate planners. Live music only, no wedding questions. */
 export function eventPlannerSections(photobooth: boolean): PlannerSection[] {
   const sections: PlannerSection[] = [
+    // TODO: Show Total, Retainer, Balance due, paid flags, and balance due date once the planner load includes them. Stripe pay button comes after that.
     { id: 'basics', title: 'Basics', blurb: '', fields: [] },
     {
       id: 'timeline',

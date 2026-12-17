@@ -14,7 +14,9 @@ import {
   danceRows,
   danceSummary,
   contractUrl,
+  bookingTaskLabel,
   isAnders,
+  isBenOrAngella,
   learnSongSummary,
   lockDaysFor,
   normalizeBookingTasks,
@@ -316,7 +318,7 @@ export default function GigNotebook({
               />
               <Tick
                 checked={row.added}
-                label="Added to sheets"
+                label={isBenOrAngella(name) ? 'Added to sheets' : 'Informed'}
                 onChange={(added) => {
                   const teamPay = { ...performers, [name]: { ...row, added } }
                   patch({ teamPay }, { teamPay })
@@ -372,7 +374,7 @@ export default function GigNotebook({
             <li key={task}>
               <Tick
                 checked={savedTasks[task] === true}
-                label={task}
+                label={bookingTaskLabel(task)}
                 onChange={(on) => {
                   const bookingTasks = { ...savedTasks, [task]: on }
                   patch({ bookingTasks }, { bookingTasks })

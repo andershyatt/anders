@@ -242,15 +242,18 @@ function plannerAdminKey(): string {
 export async function savePlanner(
   token: string,
   fields: Record<string, string>,
+  keepalive = false,
 ): Promise<PlannerSaveResult> {
   let last: PlannerSaveResult = { ok: false, error: 'server_error' }
+  const attempts = keepalive ? 1 : 3
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       const response = await fetch(PLANNER_API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ c: token, fields, adminKey: plannerAdminKey() }),
+        keepalive,
       })
       const parsed = parseSave(await readJson(response))
       last = parsed ?? { ok: false, error: 'server_error' }
@@ -258,7 +261,7 @@ export async function savePlanner(
       last = { ok: false, error: 'server_error' }
     }
 
-    if (last.ok || last.error !== 'busy' || attempt === 2) return last
+    if (last.ok || last.error !== 'busy' || attempt === attempts - 1) return last
     await delay(500 * (attempt + 1))
   }
 

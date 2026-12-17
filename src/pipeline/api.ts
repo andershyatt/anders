@@ -63,11 +63,12 @@ export function clearAdminKey() {
   clearCookie()
 }
 
-export async function postAdmin(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+export async function postAdmin(body: Record<string, unknown>, keepalive = false): Promise<Record<string, unknown>> {
   const response = await fetch(PLANNER_API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify(body),
+    keepalive,
   })
   const text = (await response.text()).trim()
   if (!text.startsWith('{')) throw new Error('The planner service did not answer.')
@@ -309,8 +310,9 @@ export async function adminSetStatus(
   key: string,
   token: string,
   patch: NotebookPatch,
+  keepalive = false,
 ): Promise<{ conflict: boolean; fields: string[]; current: Record<string, unknown> }> {
-  const data = await postAdmin({ action: 'adminSetStatus', key, token, ...patch })
+  const data = await postAdmin({ action: 'adminSetStatus', key, token, ...patch }, keepalive)
   if (data.conflict !== true) return { conflict: false, fields: [], current: {} }
   const fields = Array.isArray(data.fields) ? data.fields.flatMap((item) => (typeof item === 'string' ? [item] : [])) : []
   return { conflict: true, fields, current: asRecord(data.current) ?? {} }
