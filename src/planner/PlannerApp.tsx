@@ -571,6 +571,7 @@ function FieldControl({
           field.key === 'Cocktail hour songs' ||
           field.key === 'Dinner songs' ||
           field.key === 'Open dancing songs' ||
+          field.key === 'Do not play songs' ||
           suggestionIds(suggestions).some((listId) => listId === 'cocktail-dinner' || listId === 'open-dancing')
         }
         token={token}
