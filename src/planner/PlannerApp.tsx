@@ -480,6 +480,7 @@ function FieldControl({
   sampleTimeline = true,
   noIntroMusic = false,
   onToggleNoMusic,
+  onLeaveScreen,
   onChange,
 }: {
   field: PlannerField
@@ -492,6 +493,7 @@ function FieldControl({
   sampleTimeline?: boolean
   noIntroMusic?: boolean
   onToggleNoMusic?: () => void
+  onLeaveScreen?: () => void
   onChange: (next: string) => void
 }) {
   const id = `field-${field.key.replace(/[^a-z0-9]+/gi, '-')}`
@@ -579,6 +581,7 @@ function FieldControl({
         repertoireOnly={repertoireOnly}
         sectionNote={sectionNote}
         allowNotes={field.key !== 'Do not play songs'}
+        onLeaveScreen={onLeaveScreen}
       />
     )
   }
@@ -592,6 +595,7 @@ function FieldControl({
         suggestions={suggestedSongs(suggestions)}
         noMusic={noIntroMusic}
         onToggleNoMusic={onToggleNoMusic}
+        onLeaveScreen={onLeaveScreen}
       />
     )
   }
@@ -642,14 +646,18 @@ function FieldControl({
 
   if (field.kind === 'dance') {
     const parsed = parseDanceFormat(value)
+    const performanceLegend = 'Performance style'
+    const repeatedLabel = field.label.trim().toLowerCase() === performanceLegend.toLowerCase()
     return (
       <div className="planner-dance">
-        <p className="planner-dance__label" id={`${id}-label`}>
-          {field.label}
-        </p>
+        {!repeatedLabel && (
+          <p className="planner-dance__label" id={`${id}-label`}>
+            {field.label}
+          </p>
+        )}
         <ChoiceGroup
           name={`${id}-performance`}
-          legend="Performance style"
+          legend={performanceLegend}
           options={DANCE_PERFORMANCE}
           value={parsed.performance}
           onChange={(performance) => onChange(formatDance(performance, parsed.length))}
@@ -724,6 +732,7 @@ function FieldControl({
         label={field.label}
         help={field.help}
         hideLabel={field.hideLabel}
+        onLeaveScreen={onLeaveScreen}
         suggestions={repertoireOnly ? [] : suggestedSongs(suggestions)}
         suggestionTitle={repertoireOnly ? undefined : suggestionBrowseTitle(suggestions)}
         repertoireOnly={repertoireOnly}
@@ -1148,7 +1157,7 @@ export default function PlannerApp() {
   )
 
   const savingRef = useRef(false)
-  const onSave = useCallback(async (options?: { keepalive?: boolean }) => {
+  const onSave = useCallback(async () => {
     if (!token || locked || copy !== 'live' || savingRef.current) return
     if (fieldsEqual(fieldsRef.current, savedRef.current)) return
     savingRef.current = true
@@ -1158,7 +1167,7 @@ export default function PlannerApp() {
     const currentFields = fieldsRef.current
     const payload = fieldsForSave(currentFields, services, genderNeutral, gigType)
     if (timelineWasEmpty.current && currentFields.Timeline === TIMELINE_PREFILL) delete payload.Timeline
-    const result = await savePlanner(token, payload, options?.keepalive === true)
+    const result = await savePlanner(token, payload)
     savingRef.current = false
     setSaving(false)
     if (!result.ok) {
@@ -1180,26 +1189,10 @@ export default function PlannerApp() {
   useEffect(() => {
     onSaveRef.current = onSave
   }, [onSave])
-  useEffect(() => {
-    if (!dirty || locked || copy !== 'live' || saving || status.kind !== 'ready') return
-    const timer = window.setTimeout(() => {
+  const saveOnNavigate = useCallback(() => {
+    window.setTimeout(() => {
       void onSaveRef.current()
-    }, 3000)
-    return () => window.clearTimeout(timer)
-  }, [copy, dirty, fields, locked, saving, status.kind])
-  useEffect(() => {
-    const flush = () => {
-      void onSaveRef.current({ keepalive: true })
-    }
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') flush()
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    window.addEventListener('pagehide', flush)
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('pagehide', flush)
-    }
+    }, 0)
   }, [])
 
   const sections = useMemo(() => {
@@ -1249,6 +1242,13 @@ export default function PlannerApp() {
     }
   }, [])
   const hashParts = hashTarget(sectionHash)
+  const sectionPlace = `${hashParts.id}/${hashParts.anchor}`
+  const sectionPlaceRef = useRef(sectionPlace)
+  useEffect(() => {
+    if (sectionPlaceRef.current === sectionPlace) return
+    sectionPlaceRef.current = sectionPlace
+    saveOnNavigate()
+  }, [saveOnNavigate, sectionPlace])
   const bareReception = hashParts.id === 'reception' && !hashParts.anchor
   const selectedId =
     !bareReception && contentSections.some((section) => section.id === hashParts.id)
@@ -1732,6 +1732,7 @@ export default function PlannerApp() {
                           }
                           repertoireOnly={repertoireOnlyFor(field.key, gigType, services, fields)}
                           pickerMode={pickerModeFor(field.key, gigType, services, fields)}
+                          onLeaveScreen={saveOnNavigate}
                           sectionNote={fields[SECTION_NOTE_FIELD[field.key] ?? ''] ?? ''}
                           sampleTimeline={isWeddingGig(gigType)}
                           onChange={(value) => {

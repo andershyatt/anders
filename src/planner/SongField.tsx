@@ -29,6 +29,8 @@ interface SongFieldProps {
   placeholder?: string
   rows?: number
   onChange: (value: string) => void
+  /** Save when the suggestion screen closes back to the planner. */
+  onLeaveScreen?: () => void
 }
 
 export default function SongField({
@@ -46,6 +48,7 @@ export default function SongField({
   placeholder,
   rows = 4,
   onChange,
+  onLeaveScreen,
 }: SongFieldProps) {
   const listId = useId()
   const [open, setOpen] = useState(false)
@@ -77,6 +80,16 @@ export default function SongField({
   useEffect(() => {
     valueRef.current = value
   }, [value])
+
+  const onLeaveScreenRef = useRef(onLeaveScreen)
+  const browseWasOpen = useRef(false)
+  useEffect(() => {
+    onLeaveScreenRef.current = onLeaveScreen
+  }, [onLeaveScreen])
+  useEffect(() => {
+    if (browseWasOpen.current && !browsing) onLeaveScreenRef.current?.()
+    browseWasOpen.current = browsing
+  }, [browsing])
 
   useEffect(() => {
     if (!searchingLive && suggestions.length === 0) return

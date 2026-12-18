@@ -339,12 +339,13 @@ export async function makeClientDoc(
   }
 }
 
-export function sortCouples(couples: PipelineCouple[]): PipelineCouple[] {
+export function sortCouples(couples: PipelineCouple[], order: 'asc' | 'desc' = 'asc'): PipelineCouple[] {
   return couples.slice().sort((left, right) => {
     if (!left.date && !right.date) return left.names.localeCompare(right.names)
     if (!left.date) return 1
     if (!right.date) return -1
-    return left.date.localeCompare(right.date) || left.names.localeCompare(right.names)
+    const byDate = left.date.localeCompare(right.date)
+    return (order === 'desc' ? -byDate : byDate) || left.names.localeCompare(right.names)
   })
 }
 

@@ -48,6 +48,8 @@ interface CocktailSongsProps {
   sectionNote?: string
   /** Per-song note button. Do Not Play keeps notes in a separate box. */
   allowNotes?: boolean
+  /** Save when this full-screen picker closes back to the planner. */
+  onLeaveScreen?: () => void
 }
 
 function songId(): string {
@@ -97,6 +99,7 @@ export default function CocktailSongs({
   repertoireOnly = false,
   sectionNote = '',
   allowNotes = true,
+  onLeaveScreen,
 }: CocktailSongsProps) {
   const listId = useId()
   const { songs, status: catalogStatus } = useSongCatalog()
@@ -122,6 +125,7 @@ export default function CocktailSongs({
   const [heldLearn, setHeldLearn] = useState('')
   const [importing, setImporting] = useState(false)
   const [mixView, setMixView] = useState<'live' | 'dj'>('dj')
+  const [showAll, setShowAll] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const pickResult = useRef<(index: number) => void>(() => {})
@@ -142,6 +146,21 @@ export default function CocktailSongs({
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [picker, pickerKey])
+
+  const onLeaveScreenRef = useRef(onLeaveScreen)
+  const screenWasOpen = useRef(false)
+  const rowCountRef = useRef(rows.length)
+  useEffect(() => {
+    onLeaveScreenRef.current = onLeaveScreen
+  }, [onLeaveScreen])
+  useEffect(() => {
+    if (screenWasOpen.current && !screen) onLeaveScreenRef.current?.()
+    screenWasOpen.current = screen
+  }, [screen])
+  useEffect(() => {
+    if (rows.length > rowCountRef.current) setShowAll(true)
+    rowCountRef.current = rows.length
+  }, [rows.length])
 
   useEffect(() => {
     if (!screen) return
@@ -502,7 +521,7 @@ export default function CocktailSongs({
                 const key = sortBy === 'title' ? 'title' : 'artist'
                 return left[key].localeCompare(right[key], undefined, { sensitivity: 'base' }) || left.title.localeCompare(right.title)
               })
-          ).map((song) => {
+          ).slice(0, showAll ? rows.length : 10).map((song) => {
             const noteOpen = allowNotes && (openNotes[song.id] ?? song.note.trim() !== '')
             return (
               <li key={song.id} className="planner-songlist__row">
@@ -575,6 +594,11 @@ export default function CocktailSongs({
             )
           })}
         </ol>
+        {rows.length > 10 && (
+          <button type="button" className="planner-show-more" onClick={() => setShowAll((current) => !current)}>
+            {showAll ? 'Show less' : `Show ${rows.length - 10} more`}
+          </button>
+        )}
         </>
       )}
     </div>
@@ -587,7 +611,7 @@ export default function CocktailSongs({
       <p className="planner-songcompact__count">{countLabel}</p>
       {rows.length > 0 && (
         <ul>
-          {rows.map((song) => (
+          {rows.slice(0, showAll ? rows.length : 10).map((song) => (
             <li key={song.id}>
               <span>
                 {song.title}
@@ -598,6 +622,11 @@ export default function CocktailSongs({
             </li>
           ))}
         </ul>
+      )}
+      {rows.length > 10 && (
+        <button type="button" className="planner-show-more" onClick={() => setShowAll((current) => !current)}>
+          {showAll ? 'Show less' : `Show ${rows.length - 10} more`}
+        </button>
       )}
       {sectionNote.trim() && <p className="planner-songcompact__note">{sectionNote.trim()}</p>}
       <button type="button" className="planner-songcompact__open" onClick={openScreen}>
