@@ -141,8 +141,11 @@ const SECTION_NOTE_FIELD: Record<string, string> = {
   'Open dancing songs': 'DJ music requests',
 }
 
+/** Dance-floor and "don't play" lists are DJ searches even on a live-only or party plan. */
+const APPLE_MUSIC_SONG_FIELDS = new Set(['Slow dance songs', 'Open dancing songs', 'Do not play songs'])
+
 function songListMode(key: string, answers: Record<string, string>): 'live' | 'dj' | 'mix' {
-  if (key === 'Open dancing songs' || key === 'Do not play songs') return 'dj'
+  if (APPLE_MUSIC_SONG_FIELDS.has(key)) return 'dj'
   const source =
     key === 'Cocktail hour songs'
       ? answers['Cocktail hour music type']
@@ -153,6 +156,30 @@ function songListMode(key: string, answers: Record<string, string>): 'live' | 'd
   if (!text || text.includes('mixture')) return 'mix'
   if (text.startsWith('live')) return 'live'
   return 'dj'
+}
+
+function repertoireOnlyFor(
+  key: string,
+  gigType: GigType,
+  services: BookedServices,
+  answers: Record<string, string>,
+): boolean {
+  if (APPLE_MUSIC_SONG_FIELDS.has(key)) return false
+  if (!isWeddingGig(gigType) || usesLiveOnlyTemplate(services)) return true
+  const control = SONG_LIVE_CONTROL[key]
+  return Boolean(control) && isLivePerformance(answers[control] ?? '')
+}
+
+function pickerModeFor(
+  key: string,
+  gigType: GigType,
+  services: BookedServices,
+  answers: Record<string, string>,
+): 'live' | 'dj' | 'mix' {
+  if (APPLE_MUSIC_SONG_FIELDS.has(key)) return 'dj'
+  if (!isWeddingGig(gigType) || usesLiveOnlyTemplate(services)) return 'live'
+  if (usesDjOnlyTemplate(services)) return 'dj'
+  return songListMode(key, answers)
 }
 
 function sectionSlug(title: string): string {
@@ -1692,20 +1719,8 @@ export default function PlannerApp() {
                           onToggleNoMusic={() =>
                             updateField(INTRODUCTION_NO_MUSIC, (fields[INTRODUCTION_NO_MUSIC] ?? '') === 'Yes' ? '' : 'Yes')
                           }
-                          repertoireOnly={
-                            !isWeddingGig(gigType) ||
-                            usesLiveOnlyTemplate(services) ||
-                            (!usesDjOnlyTemplate(services) &&
-                              Boolean(SONG_LIVE_CONTROL[field.key]) &&
-                              isLivePerformance(fields[SONG_LIVE_CONTROL[field.key]] ?? ''))
-                          }
-                          pickerMode={
-                            !isWeddingGig(gigType) || usesLiveOnlyTemplate(services)
-                              ? 'live'
-                              : usesDjOnlyTemplate(services)
-                                ? 'dj'
-                                : songListMode(field.key, fields)
-                          }
+                          repertoireOnly={repertoireOnlyFor(field.key, gigType, services, fields)}
+                          pickerMode={pickerModeFor(field.key, gigType, services, fields)}
                           sectionNote={fields[SECTION_NOTE_FIELD[field.key] ?? ''] ?? ''}
                           sampleTimeline={isWeddingGig(gigType)}
                           onChange={(value) => {
