@@ -1328,7 +1328,7 @@ function CoupleCard({
           </div>
         )}
       </div>
-      <span className="pipeline-pill">{couple.gigType}</span>
+      <span className="pipeline-pill pipeline-pill--event">{couple.gigType}</span>
       <div className="pipeline-services">
         <button
           type="button"
