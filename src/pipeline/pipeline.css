@@ -893,19 +893,35 @@ body {
 
 .pipeline-progress__fill {
   height: 100%;
-  background: #a3b478;
+  background: #a33b32;
 }
 
-.pipeline-progress.is-empty .pipeline-progress__fill {
-  background: #e4b2a8;
+.pipeline-progress.is-zero .pipeline-progress__fill {
+  background: #a33b32;
 }
 
-.pipeline-progress.is-partial .pipeline-progress__fill {
-  background: #d7c48a;
+.pipeline-progress.is-early .pipeline-progress__fill {
+  background: #e07a32;
 }
 
-.pipeline-progress.is-complete .pipeline-progress__fill {
-  background: #a3b478;
+.pipeline-progress.is-mid .pipeline-progress__fill {
+  background: #f2c652;
+}
+
+.pipeline-progress.is-late .pipeline-progress__fill {
+  background: #d5de9b;
+}
+
+.pipeline-progress.is-near .pipeline-progress__fill {
+  background: #9fd492;
+}
+
+.pipeline-progress.is-done .pipeline-progress__fill {
+  background: #2f6b36;
+}
+
+.pipeline-progress.is-done span {
+  color: #fffdf8;
 }
 
 .pipeline-complete-pill {
@@ -928,21 +944,33 @@ body {
   color: #fffdf8;
 }
 
-.pipeline-complete-pill.is-low {
-  background: #f2c94c;
-  border-color: #b8921a;
-  color: #292929;
+.pipeline-complete-pill.is-early {
+  background: #e07a32;
+  border-color: #b35c1e;
+  color: #fffdf8;
 }
 
 .pipeline-complete-pill.is-mid {
-  background: #e08a2c;
-  border-color: #a86214;
+  background: #f2c652;
+  border-color: #bf9424;
   color: #292929;
 }
 
+.pipeline-complete-pill.is-late {
+  background: #d5de9b;
+  border-color: #9aa653;
+  color: #292929;
+}
+
+.pipeline-complete-pill.is-near {
+  background: #9fd492;
+  border-color: #65a358;
+  color: #1f3820;
+}
+
 .pipeline-complete-pill.is-done {
-  background: #3d6b34;
-  border-color: #2c4e26;
+  background: #2f6b36;
+  border-color: #214d26;
   color: #fffdf8;
 }
 

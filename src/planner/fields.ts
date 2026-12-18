@@ -1000,7 +1000,8 @@ const FOLDED_ANSWER: Record<string, string> = {
   'Introductions happening': 'Introductions section',
 }
 
-export type ProgressTone = 'empty' | 'partial' | 'complete'
+/** Six completion steps: 0, 1–29, 30–59, 60–89, 90–99, 100. */
+export type ProgressTone = 'zero' | 'early' | 'mid' | 'late' | 'near' | 'done'
 
 export interface ProgressCount {
   answered: number
@@ -1312,10 +1313,18 @@ export function applyDoNotPlayFields(fields: Record<string, string>): Record<str
   return { ...fields, [DO_NOT_PLAY_SONGS]: songs, [DO_NOT_PLAY_NOTES]: notes }
 }
 
-export function progressTone(count: Pick<ProgressCount, 'answered' | 'total'>): ProgressTone {
-  if (count.total === 0 || count.answered >= count.total) return 'complete'
-  if (count.answered === 0) return 'empty'
-  return 'partial'
+export function toneForPercent(percent: number): ProgressTone {
+  if (percent >= 100) return 'done'
+  if (percent >= 90) return 'near'
+  if (percent >= 60) return 'late'
+  if (percent >= 30) return 'mid'
+  if (percent >= 1) return 'early'
+  return 'zero'
+}
+
+export function progressTone(count: Pick<ProgressCount, 'answered' | 'total' | 'percent'>): ProgressTone {
+  const percent = typeof count.percent === 'number' ? count.percent : percentOf(count.answered, count.total)
+  return toneForPercent(percent)
 }
 
 /** Share of visible required questions that have an answer. Declined or removed sections are already hidden. */

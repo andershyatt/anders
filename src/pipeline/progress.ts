@@ -1,5 +1,6 @@
 import { coerceFields } from '../planner/format'
 import {
+  toneForPercent,
   COUPLE_PHOTO_FIELD,
   TIMELINE_PREFILL,
   answeredProgress,
@@ -60,12 +61,9 @@ export function coupleProgress(couple: PipelineCouple): number | null {
   return answeredProgress(sections, fields, services.knownVenue, isWeddingGig(gigType))
 }
 
-/** Collapsed-card bubble. 0 red, 1–50 yellow, 51–99 orange, 100 green. */
-export type CompletionTone = 'zero' | 'low' | 'mid' | 'done'
+/** Collapsed-card bubble. Same six steps as the planner. */
+export type CompletionTone = 'zero' | 'early' | 'mid' | 'late' | 'near' | 'done'
 
 export function completionTone(percent: number): CompletionTone {
-  if (percent <= 0) return 'zero'
-  if (percent <= 50) return 'low'
-  if (percent < 100) return 'mid'
-  return 'done'
+  return toneForPercent(percent)
 }

@@ -1046,7 +1046,7 @@ function CoupleCard({
   const notesOnly = tone === 'Completed' && !held
   const toneClass = tone === 'Booked' ? 'booked' : tone === 'Completed' ? 'done' : 'pending'
   const progress = coupleProgress(couple)
-  const progressLook = progress === null ? '' : progress <= 0 ? 'empty' : progress >= 100 ? 'complete' : 'partial'
+  const progressLook = progress === null ? '' : completionTone(progress)
   const locked = plannerLocked(couple.date, undefined, couple.lockOverride ?? '', resolvedLockDays(couple.gigType, couple.lockDays))
   const bookedCollapsed = SERVICE_TOGGLES.filter(([key]) => couple.services[key]).map(([, label]) => label)
 

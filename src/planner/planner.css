@@ -1385,19 +1385,35 @@
 
 .planner-progress__fill {
   height: 100%;
-  background: #a3b478;
+  background: #a33b32;
 }
 
-.planner-progress.is-empty .planner-progress__fill {
-  background: #e4b2a8;
+.planner-progress.is-zero .planner-progress__fill {
+  background: #a33b32;
 }
 
-.planner-progress.is-partial .planner-progress__fill {
-  background: #d7c48a;
+.planner-progress.is-early .planner-progress__fill {
+  background: #e07a32;
 }
 
-.planner-progress.is-complete .planner-progress__fill {
-  background: #a3b478;
+.planner-progress.is-mid .planner-progress__fill {
+  background: #f2c652;
+}
+
+.planner-progress.is-late .planner-progress__fill {
+  background: #d5de9b;
+}
+
+.planner-progress.is-near .planner-progress__fill {
+  background: #9fd492;
+}
+
+.planner-progress.is-done .planner-progress__fill {
+  background: #2f6b36;
+}
+
+.planner-progress.is-done span {
+  color: #fffdf8;
 }
 
 .planner-layout {
@@ -1446,16 +1462,28 @@
   cursor: pointer;
 }
 
-.planner-section-box.is-empty {
-  --section-line: #8a3b32;
+.planner-section-box.is-zero {
+  --section-line: #7d2b24;
 }
 
-.planner-section-box.is-partial {
-  --section-line: #8a5a12;
+.planner-section-box.is-early {
+  --section-line: #b35c1e;
 }
 
-.planner-section-box.is-complete {
-  --section-line: #607234;
+.planner-section-box.is-mid {
+  --section-line: #bf9424;
+}
+
+.planner-section-box.is-late {
+  --section-line: #9aa653;
+}
+
+.planner-section-box.is-near {
+  --section-line: #65a358;
+}
+
+.planner-section-box.is-done {
+  --section-line: #214d26;
 }
 
 .planner-section-box.is-current {
@@ -1481,19 +1509,53 @@
 
 .planner-section-box__pct {
   flex: 0 0 auto;
+  max-width: 68%;
+  padding: 0.12rem 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: #fffdf8;
+  color: #292929;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-.planner-section-box.is-empty .planner-section-box__pct {
-  color: #8a3b32;
+.planner-section-box.is-zero .planner-section-box__pct {
+  background: #a33b32;
+  border-color: #7d2b24;
+  color: #fffdf8;
 }
 
-.planner-section-box.is-partial .planner-section-box__pct {
-  color: #8a5a12;
+.planner-section-box.is-early .planner-section-box__pct {
+  background: #e07a32;
+  border-color: #b35c1e;
+  color: #fffdf8;
 }
 
-.planner-section-box.is-complete .planner-section-box__pct {
-  color: #4e5d2a;
+.planner-section-box.is-mid .planner-section-box__pct {
+  background: #f2c652;
+  border-color: #bf9424;
+  color: #292929;
+}
+
+.planner-section-box.is-late .planner-section-box__pct {
+  background: #d5de9b;
+  border-color: #9aa653;
+  color: #292929;
+}
+
+.planner-section-box.is-near .planner-section-box__pct {
+  background: #9fd492;
+  border-color: #65a358;
+  color: #1f3820;
+}
+
+.planner-section-box.is-done .planner-section-box__pct {
+  background: #2f6b36;
+  border-color: #214d26;
+  color: #fffdf8;
 }
 
 .planner-section__back {
