@@ -2,7 +2,7 @@
  * GitHub Pages only serves real files. Copy the built marketing shell to each
  * route so a direct load returns HTTP 200, and stamp the canonical URL for
  * that directory. /planner and /pipeline are separate apps and are not touched.
- * /home is a static redirect page in public/ and is not a sitemap URL.
+ * /home and /brochure are static pages in public/ and are not sitemap URLs.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
