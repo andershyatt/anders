@@ -4,6 +4,7 @@ import { replaceSongSegment, searchSongs, songSegment, type SongMatch } from './
 import { useSongCatalog } from '../lib/songCatalog'
 import { repertoireChoices, repertoireMatch, songInRepertoire } from './repertoire'
 import SuggestionBrowser from './SuggestionBrowser'
+import { LiveSearchSwitch } from './CocktailSongs'
 import type { SuggestedSong } from './suggestions'
 import { useSuggestionTap } from './useSuggestionTap'
 
@@ -19,6 +20,8 @@ interface SongFieldProps {
   /** Playlist name shown on the browse screen. The field label is used when this is omitted. */
   suggestionTitle?: string
   repertoireOnly?: boolean
+  /** When live music is booked, start on Apple Music and offer Anders's repertoire. */
+  liveSwitch?: boolean
   /** Planner field key. Live moments use it to store a learn-it-live request. */
   momentKey?: string
   value: string
@@ -36,6 +39,7 @@ export default function SongField({
   suggestions = [],
   suggestionTitle,
   repertoireOnly = false,
+  liveSwitch = false,
   momentKey = '',
   value,
   multiline,
@@ -67,17 +71,19 @@ export default function SongField({
   const pickResult = useRef<(index: number) => void>(() => {})
   const suggestionTap = useSuggestionTap((index) => pickResult.current(index))
   const { songs, status: catalogStatus } = useSongCatalog()
+  const [source, setSource] = useState<'live' | 'dj'>('dj')
+  const searchingLive = repertoireOnly || (liveSwitch && source === 'live')
 
   useEffect(() => {
     valueRef.current = value
   }, [value])
 
   useEffect(() => {
-    if (!repertoireOnly && suggestions.length === 0) return
+    if (!searchingLive && suggestions.length === 0) return
     const onPop = () => setBrowsing(window.history.state?.plannerBrowse === id)
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
-  }, [id, repertoireOnly, suggestions.length])
+  }, [id, searchingLive, suggestions.length])
 
   const openBrowse = () => {
     window.history.pushState({ ...(window.history.state ?? {}), plannerBrowse: id }, '')
@@ -136,18 +142,18 @@ export default function SongField({
 
   const keepTyped = () => {
     setOpen(false)
-    if (repertoireOnly && query.trim() && !songInRepertoire(query)) setLiveMiss(query.trim())
+    if (searchingLive && query.trim() && !songInRepertoire(query)) setLiveMiss(query.trim())
   }
 
   useEffect(() => {
     if (!open || query.length < MIN_QUERY) return
-    if (repertoireOnly && catalogStatus === 'loading') return
+    if (searchingLive && catalogStatus === 'loading') return
     if (resultsQuery === query && results.length > 0) return
 
     const controller = new AbortController()
     const seq = ++requestSeq.current
     const timer = window.setTimeout(() => {
-      const search = repertoireOnly
+      const search = searchingLive
         ? Promise.resolve(repertoireMatch(query))
         : searchSongs(query, controller.signal)
       search
@@ -157,7 +163,7 @@ export default function SongField({
           if (matches.length === 0) {
             setResults([])
             setResultsQuery(query)
-            if (repertoireOnly) setLiveMiss(query)
+            if (searchingLive) setLiveMiss(query)
             return
           }
           setLiveMiss('')
@@ -177,7 +183,7 @@ export default function SongField({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [open, query, repertoireOnly, results.length, resultsQuery, songs, catalogStatus])
+  }, [open, query, searchingLive, results.length, resultsQuery, songs, catalogStatus])
 
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
@@ -298,7 +304,7 @@ export default function SongField({
       placeholder ??
       (multiline
         ? 'One song per line, or separated by commas'
-        : repertoireOnly
+        : searchingLive
           ? "Search Anders's repertoire"
           : 'Search Apple Music or type a song'),
     autoComplete: 'off' as const,
@@ -329,7 +335,7 @@ export default function SongField({
     return (
       <SuggestionBrowser
         title={suggestionTitle ?? `Suggestions for ${label}`}
-        songs={repertoireOnly ? repertoireChoices() : suggestions}
+        songs={searchingLive ? repertoireChoices() : suggestions}
         onClose={closeBrowse}
         onPick={pickSuggestion}
       />
@@ -341,6 +347,17 @@ export default function SongField({
       <label htmlFor={id} className={hideLabel ? 'sr-only' : undefined}>
         {label}
       </label>
+      {liveSwitch && (
+        <LiveSearchSwitch
+          value={source}
+          onChange={(next) => {
+            setSource(next)
+            setResults([])
+            setResultsQuery('')
+            setLiveMiss('')
+          }}
+        />
+      )}
       {help && <p className="planner-field__help">{help}</p>}
       <div className="planner-venue__control">
         {multiline ? (
@@ -399,7 +416,7 @@ export default function SongField({
           </ul>
         )}
       </div>
-      {momentKey && repertoireOnly && (
+      {momentKey && searchingLive && (
         <LearnLivePrompt
           momentKey={momentKey}
           query={query}
@@ -423,7 +440,7 @@ export default function SongField({
           }}
         />
       )}
-      {(repertoireOnly || suggestions.length > 0) && !multiline && (
+      {(searchingLive || suggestions.length > 0) && !multiline && (
         <button type="button" className="planner-browse" onClick={openBrowse}>
           Browse suggestions
         </button>

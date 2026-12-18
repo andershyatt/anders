@@ -62,6 +62,25 @@ function sameSong(left: { title: string; artist: string }, right: { title: strin
   return left.title.toLowerCase() === right.title.toLowerCase() && left.artist.toLowerCase() === right.artist.toLowerCase()
 }
 
+export function LiveSearchSwitch({
+  value,
+  onChange,
+}: {
+  value: 'live' | 'dj'
+  onChange: (next: 'live' | 'dj') => void
+}) {
+  return (
+    <div className="planner-mix" role="group" aria-label="Song source">
+      <button type="button" className={value === 'live' ? 'is-selected' : undefined} onClick={() => onChange('live')}>
+        Live
+      </button>
+      <button type="button" className={value === 'dj' ? 'is-selected' : undefined} onClick={() => onChange('dj')}>
+        DJ
+      </button>
+    </div>
+  )
+}
+
 export default function CocktailSongs({
   label,
   value,
@@ -331,6 +350,7 @@ export default function CocktailSongs({
       }`}
       ref={rootRef}
     >
+      {pickerMode === 'mix' && <LiveSearchSwitch value={mixView} onChange={setMixView} />}
       <div className="planner-songlist__heading">
         <p className="planner-dance__label" id={`${listId}-label`}>
           {picker && !searchingLive ? "DJ'ed songs" : label}
@@ -597,16 +617,6 @@ export default function CocktailSongs({
         <p>{screenTitle || label}</p>
       </div>
       <div className="planner-picker__body">
-        {pickerMode === 'mix' && (
-          <div className="planner-mix" role="group" aria-label="Song source">
-            <button type="button" className={mixView === 'live' ? 'is-selected' : undefined} onClick={() => setMixView('live')}>
-              Live
-            </button>
-            <button type="button" className={mixView === 'dj' ? 'is-selected' : undefined} onClick={() => setMixView('dj')}>
-              DJ
-            </button>
-          </div>
-        )}
         {editor}
         {(pickerMode === 'live' || (pickerMode === 'mix' && mixView === 'live')) && (
           <RepertoireBrowser
