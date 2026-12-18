@@ -1623,14 +1623,41 @@ function htmlDecode_(value) {
     .trim();
 }
 
+/** Collapse nbsp and inner tags so an explicit badge does not split the artist. */
+function spotifyText_(value) {
+  return htmlDecode_(String(value || '')
+    .replace(/<span\b[^>]*\bdata-testid="tag"[^>]*>[\s\S]*?<\/span>/gi, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\u00a0|&nbsp;|&#160;|&#x0*a0;/gi, ' ')
+    .replace(/\s+/g, ' '));
+}
+
 function tracksFromHtml_(html, pattern) {
   var tracks = [];
   var match;
   var re = new RegExp(pattern, 'g');
   while ((match = re.exec(html)) && tracks.length < 100) {
-    var title = htmlDecode_(match[1]);
-    var artist = htmlDecode_(match[2]);
+    var title = spotifyText_(match[1]);
+    var artist = spotifyText_(match[2]);
     if (title) tracks.push({ title: title, artist: artist });
+  }
+  return tracks;
+}
+
+/** Embed playlists list tracks in __NEXT_DATA__, including explicit ones. */
+function tracksFromSpotifyNextData_(html) {
+  var data = scriptJson_(html, /<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i);
+  var entity = data && data.props && data.props.pageProps && data.props.pageProps.state &&
+    data.props.pageProps.state.data && data.props.pageProps.state.data.entity;
+  var trackList = entity && entity.trackList;
+  if (!trackList || !trackList.length) return [];
+  var tracks = [];
+  var limit = Math.min(trackList.length, 100);
+  for (var i = 0; i < limit; i++) {
+    var row = trackList[i] || {};
+    var title = spotifyText_(row.title);
+    if (!title) continue;
+    tracks.push({ title: title, artist: spotifyText_(row.subtitle) });
   }
   return tracks;
 }
@@ -1641,9 +1668,12 @@ function fetchSpotifyPlaylist_(id) {
     headers: { 'User-Agent': 'Mozilla/5.0' }
   });
   if (response.getResponseCode() !== 200) return [];
+  var html = response.getContentText();
+  var tracks = tracksFromSpotifyNextData_(html);
+  if (tracks.length) return tracks;
   return tracksFromHtml_(
-    response.getContentText(),
-    'data-testid="tracklist-row-\\d+"[\\s\\S]*?<h3[^>]*>([^<]*)</h3>[\\s\\S]*?<h4[^>]*>([^<]*)</h4>'
+    html,
+    'data-testid="tracklist-row-\\d+"[\\s\\S]*?<h3[^>]*>([\\s\\S]*?)</h3>[\\s\\S]*?<h4[^>]*>([\\s\\S]*?)</h4>'
   );
 }
 
