@@ -294,7 +294,13 @@ export default function SongField({
   const fieldProps = {
     id,
     value,
-    placeholder: placeholder ?? (multiline ? 'One song per line, or separated by commas' : 'Start typing a song'),
+    placeholder:
+      placeholder ??
+      (multiline
+        ? 'One song per line, or separated by commas'
+        : repertoireOnly
+          ? "Search Anders's repertoire"
+          : 'Search Apple Music or type a song'),
     autoComplete: 'off' as const,
     role: 'combobox' as const,
     'aria-expanded': showList,

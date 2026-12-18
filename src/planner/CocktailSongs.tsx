@@ -102,7 +102,7 @@ export default function CocktailSongs({
   const [sortBy, setSortBy] = useState<'custom' | 'title' | 'artist'>('custom')
   const [heldLearn, setHeldLearn] = useState('')
   const [importing, setImporting] = useState(false)
-  const [mixView, setMixView] = useState<'live' | 'dj'>('live')
+  const [mixView, setMixView] = useState<'live' | 'dj'>('dj')
   const rootRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const pickResult = useRef<(index: number) => void>(() => {})
