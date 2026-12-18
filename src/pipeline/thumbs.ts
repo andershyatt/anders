@@ -1,5 +1,5 @@
-/** Shrink a data-URL photo for a pipeline card. Leaves non-images and tiny files alone. */
-export function thumbnailDataUrl(dataUrl: string, edge = 160): Promise<string> {
+/** Cap a data-URL photo for a pipeline hero. 1600px covers a desktop card on a retina screen. */
+export function thumbnailDataUrl(dataUrl: string, edge = 1600): Promise<string> {
   if (!dataUrl.startsWith('data:image') || dataUrl.length < 12_000) return Promise.resolve(dataUrl)
   return new Promise((resolve) => {
     const image = new Image()
@@ -9,7 +9,11 @@ export function thumbnailDataUrl(dataUrl: string, edge = 160): Promise<string> {
         resolve(dataUrl)
         return
       }
-      const scale = longEdge > edge ? edge / longEdge : 1
+      if (longEdge <= edge) {
+        resolve(dataUrl)
+        return
+      }
+      const scale = edge / longEdge
       const canvas = document.createElement('canvas')
       canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
       canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
@@ -31,7 +35,7 @@ export function thumbnailDataUrl(dataUrl: string, edge = 160): Promise<string> {
           reader.readAsDataURL(blob)
         },
         'image/jpeg',
-        0.8,
+        0.86,
       )
     }
     image.onerror = () => resolve(dataUrl)

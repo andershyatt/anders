@@ -583,7 +583,51 @@ export default function PipelineApp() {
           <p>AH Music</p>
         </div>
         <div className="pipeline-top__actions">
-          {status === 'ready' && key !== 'fixture' && (
+          {status === 'ready' && (
+            <div className="pipeline-filters">
+              <div className="pipeline-stage">
+                <button
+                  type="button"
+                  className={`is-on ${activeStage === 'Booked' ? 'booked' : activeStage === 'Completed' ? 'done' : 'pending'}`}
+                  aria-expanded={stageMenu}
+                  aria-haspopup="menu"
+                  onClick={() => setStageMenu((current) => !current)}
+                >
+                  {activeStage} ({stageCounts[activeStage]})
+                </button>
+                {stageMenu && (
+                  <div className="pipeline-stage__menu" role="menu">
+                    {STAGES.map((stage) => (
+                      <button
+                        key={stage}
+                        type="button"
+                        role="menuitem"
+                        className={stage === 'Booked' ? 'booked' : stage === 'Completed' ? 'done' : 'pending'}
+                        onClick={() => {
+                          setStageMenu(false)
+                          if (stage === activeStage) return
+                          if (!confirmLeave()) return
+                          setActiveStage(stage)
+                        }}
+                      >
+                        {stage} ({stageCounts[stage]})
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdding((current) => !current)
+                  setGigStep('type')
+                }}
+              >
+                {adding ? 'Close form' : 'Add gig'}
+              </button>
+            </div>
+          )}
+          {status === 'ready' && (
             <button type="button" onClick={() => refreshNow()} disabled={copy === 'updating'}>
               Refresh
             </button>
@@ -604,53 +648,6 @@ export default function PipelineApp() {
           )}
         </div>
       </header>
-      {status === 'ready' && (
-        <div className="pipeline-filters-bar">
-          <div className="pipeline-filters">
-            <div className="pipeline-stage">
-              <button
-                type="button"
-                className={`is-on ${activeStage === 'Booked' ? 'booked' : activeStage === 'Completed' ? 'done' : 'pending'}`}
-                aria-expanded={stageMenu}
-                aria-haspopup="menu"
-                onClick={() => setStageMenu((current) => !current)}
-              >
-                {activeStage} ({stageCounts[activeStage]})
-              </button>
-              {stageMenu && (
-                <div className="pipeline-stage__menu" role="menu">
-                  {STAGES.map((stage) => (
-                    <button
-                      key={stage}
-                      type="button"
-                      role="menuitem"
-                      className={stage === 'Booked' ? 'booked' : stage === 'Completed' ? 'done' : 'pending'}
-                      onClick={() => {
-                        setStageMenu(false)
-                        if (stage === activeStage) return
-                        if (!confirmLeave()) return
-                        setActiveStage(stage)
-                      }}
-                    >
-                      {stage} ({stageCounts[stage]})
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              className="gold"
-              onClick={() => {
-                setAdding((current) => !current)
-                setGigStep('type')
-              }}
-            >
-              {adding ? 'Close form' : 'Add gig'}
-            </button>
-          </div>
-        </div>
-      )}
       {status === 'ready' && copy === 'updating' && <p className="pipeline-note pipeline-note--sticky">Updating…</p>}
       {status === 'ready' && (copy === 'offline' || copy === 'unreachable') && (
         <p className="pipeline-note pipeline-note--sticky">
@@ -1422,7 +1419,7 @@ function CoupleCard({
           </p>
           {updatedLine && <p className="pipeline-updated">{updatedLineFor({ ...couple, lastSections: '' })}</p>}
           <div className="pipeline-card__actions">
-            <span className={`pipeline-lock${locked ? ' is-locked' : ' is-open'}`}>{locked ? 'Locked' : 'Unlocked'}</span>
+            {locked && <span className="pipeline-lock is-locked">Locked</span>}
             <a
               className="pipeline-open"
               href={plannerLink(couple.token, true)}

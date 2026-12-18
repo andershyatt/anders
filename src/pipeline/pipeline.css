@@ -33,7 +33,27 @@ body {
 .pipeline-top__actions {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 0.4rem;
+  min-width: 0;
+}
+
+.pipeline-top .pipeline-filters {
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  background: transparent;
+  flex-wrap: nowrap;
+}
+
+@media (max-width: 640px) {
+  .pipeline-brand {
+    display: none;
+  }
+
+  .pipeline-top__actions {
+    width: 100%;
+  }
 }
 
 .pipeline-top h1,
@@ -57,7 +77,9 @@ body {
   letter-spacing: 0.04em;
 }
 
-.pipeline-top button,
+.pipeline-top__actions > button,
+.pipeline-top .pipeline-filters > button,
+.pipeline-top .pipeline-stage > button,
 .pipeline button.gold {
   border: 1px solid #f8f7f4;
   border-radius: 999px;
@@ -70,10 +92,21 @@ body {
   cursor: pointer;
 }
 
-.pipeline-top button:hover {
+.pipeline-top__actions > button:hover,
+.pipeline-top .pipeline-filters > button:hover,
+.pipeline-top .pipeline-stage > button:hover {
   background: #ede8da;
   border-color: #ede8da;
   color: #243746;
+}
+
+@media (max-width: 640px) {
+  .pipeline-top .pipeline-filters > button,
+  .pipeline-top .pipeline-stage > button,
+  .pipeline-top__actions > button {
+    font-size: 12px;
+    padding: 0.3rem 0.5rem;
+  }
 }
 
 .pipeline button.gold {
@@ -287,7 +320,7 @@ body {
   background: #fffdf8;
 }
 
-.pipeline-notebook[data-section='Booking details']:not([open]) {
+.pipeline-notebook[data-section='Booking']:not([open]) {
   background: #e4efd4;
   border-color: #c5d4ae;
 }
