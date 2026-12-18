@@ -141,11 +141,19 @@ const SECTION_NOTE_FIELD: Record<string, string> = {
   'Open dancing songs': 'DJ music requests',
 }
 
-/** Dance-floor and "don't play" lists are DJ searches even on a live-only or party plan. */
-const APPLE_MUSIC_SONG_FIELDS = new Set(['Slow dance songs', 'Open dancing songs', 'Do not play songs'])
+/** Dance-floor and do-not-play lists stay on Apple Music. There is no Live switch. */
+const APPLE_MUSIC_SONG_FIELDS = new Set(['Open dancing songs', 'Do not play songs'])
+
+/** Apple Music by default. A Live switch appears only when live music is booked. */
+const LIVE_SWITCH_SONG_FIELDS = new Set([
+  'Slow dance songs',
+  'Last song of the night with guests',
+  'Private last dance',
+])
 
 function songListMode(key: string, answers: Record<string, string>): 'live' | 'dj' | 'mix' {
   if (APPLE_MUSIC_SONG_FIELDS.has(key)) return 'dj'
+  if (LIVE_SWITCH_SONG_FIELDS.has(key)) return 'mix'
   const source =
     key === 'Cocktail hour songs'
       ? answers['Cocktail hour music type']
@@ -164,7 +172,7 @@ function repertoireOnlyFor(
   services: BookedServices,
   answers: Record<string, string>,
 ): boolean {
-  if (APPLE_MUSIC_SONG_FIELDS.has(key)) return false
+  if (APPLE_MUSIC_SONG_FIELDS.has(key) || LIVE_SWITCH_SONG_FIELDS.has(key)) return false
   if (!isWeddingGig(gigType) || usesLiveOnlyTemplate(services)) return true
   const control = SONG_LIVE_CONTROL[key]
   return Boolean(control) && isLivePerformance(answers[control] ?? '')
@@ -177,6 +185,7 @@ function pickerModeFor(
   answers: Record<string, string>,
 ): 'live' | 'dj' | 'mix' {
   if (APPLE_MUSIC_SONG_FIELDS.has(key)) return 'dj'
+  if (LIVE_SWITCH_SONG_FIELDS.has(key)) return services.live ? 'mix' : 'dj'
   if (!isWeddingGig(gigType) || usesLiveOnlyTemplate(services)) return 'live'
   if (usesDjOnlyTemplate(services)) return 'dj'
   return songListMode(key, answers)
@@ -717,6 +726,7 @@ function FieldControl({
         suggestions={repertoireOnly ? [] : suggestedSongs(suggestions)}
         suggestionTitle={repertoireOnly ? undefined : suggestionBrowseTitle(suggestions)}
         repertoireOnly={repertoireOnly}
+        liveSwitch={services.live && LIVE_SWITCH_SONG_FIELDS.has(field.key)}
         momentKey={field.key}
         value={value}
         multiline={field.song === 'list'}
