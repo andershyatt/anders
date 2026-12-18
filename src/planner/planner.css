@@ -2283,7 +2283,7 @@
   text-align: left;
 }
 
-.planner-form.is-locked .planner-section :is(label, input, textarea, select, button):not(.planner-songcompact__open):not(.planner-section__toggle):not(.planner-section__back) {
+.planner-form.is-locked .planner-section :is(label, input, textarea, select, button):not(.planner-songcompact__open):not(.planner-section__toggle):not(.planner-section__back):not(.planner-show-more) {
   pointer-events: none;
 }
 

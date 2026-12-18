@@ -246,7 +246,7 @@ export default function PipelineApp() {
   })
 
   const visible = useMemo(
-    () => sortCouples(couples).filter((couple) => matchesStages(couple, activeStage)),
+    () => sortCouples(couples, activeStage === 'Completed' ? 'desc' : 'asc').filter((couple) => matchesStages(couple, activeStage)),
     [couples, activeStage],
   )
   const stageCounts = useMemo(() => {

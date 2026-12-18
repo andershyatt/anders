@@ -26,6 +26,8 @@ interface IntroSongsProps {
   suggestions?: SuggestedSong[]
   noMusic?: boolean
   onToggleNoMusic?: () => void
+  /** Save when the suggestion screen closes back to the planner. */
+  onLeaveScreen?: () => void
 }
 
 function songId(): string {
@@ -71,7 +73,15 @@ function typedSong(query: string): IntroSong | null {
   return { title, artist: parts.slice(1).join(' – ').trim(), artwork: '', who: '' }
 }
 
-export default function IntroSongs({ label, value, onChange, suggestions = [], noMusic = false, onToggleNoMusic }: IntroSongsProps) {
+export default function IntroSongs({
+  label,
+  value,
+  onChange,
+  suggestions = [],
+  noMusic = false,
+  onToggleNoMusic,
+  onLeaveScreen,
+}: IntroSongsProps) {
   const listId = useId()
   const [rows, setRows] = useState<IntroRow[]>(() => parseIntroSongs(value).map((song) => ({ ...song, id: songId() })))
   const [source, setSource] = useState(value)
@@ -96,6 +106,16 @@ export default function IntroSongs({ label, value, onChange, suggestions = [], n
   const picking = useRef(false)
   const requestSeq = useRef(0)
   const full = rows.length >= MAX_SONGS
+
+  const onLeaveScreenRef = useRef(onLeaveScreen)
+  const browseWasOpen = useRef(false)
+  useEffect(() => {
+    onLeaveScreenRef.current = onLeaveScreen
+  }, [onLeaveScreen])
+  useEffect(() => {
+    if (browseWasOpen.current && !browsing) onLeaveScreenRef.current?.()
+    browseWasOpen.current = browsing
+  }, [browsing])
 
   useEffect(() => {
     if (suggestions.length === 0) return
