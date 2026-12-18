@@ -3,6 +3,14 @@ import type { GigType } from '../planner/gigType'
 import type { PipelineCouple } from './types'
 import { EMPTY_ATTENDANT } from './types'
 
+function soonIso(daysAhead: number): string {
+  const date = new Date()
+  date.setDate(date.getDate() + daysAhead)
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
 function couple(partial: Partial<PipelineCouple> & Pick<PipelineCouple, 'token' | 'names' | 'gigType'>): PipelineCouple {
   return {
     date: '2027-06-12',
@@ -124,7 +132,7 @@ export const FIXTURE_COUPLES: PipelineCouple[] = [
     token: 'dj-emcee',
     names: 'Alexandra & Elijah',
     gigType: 'Wedding',
-    date: '2027-06-20',
+    date: soonIso(3),
     bookingStatus: 'Booked',
     services: { live: false, dj: true, photobooth: false },
     team: 'Anders Hyatt (DJ, emcee)',

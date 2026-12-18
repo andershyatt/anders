@@ -183,7 +183,7 @@ export default function GigNotebook({
       </Section>
 
       <Section
-        title="Booking details"
+        title="Booking"
         tag="pipeline only"
         summary={`${bookingPaySummary(couple)} · Tasks ${tasks.done}/${tasks.total}`}
         defaultOpen={startOpen}

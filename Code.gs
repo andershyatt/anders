@@ -523,6 +523,23 @@ function thumbDataUrl_(file) {
   return null;
 }
 
+/** Drive's default thumbnail is about 160px. A card hero needs closer to 1600px or it looks soft on retina screens. */
+function wideThumbDataUrl_(file) {
+  try {
+    var response = UrlFetchApp.fetch('https://drive.google.com/thumbnail?id=' + encodeURIComponent(file.getId()) + '&sz=w1600', {
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      muteHttpExceptions: true
+    });
+    if (response.getResponseCode() < 200 || response.getResponseCode() >= 300) return null;
+    var blob = response.getBlob();
+    var bytes = blob ? blob.getBytes() : [];
+    if (!bytes.length || bytes.length > PHOTO_INLINE_MAX) return null;
+    return 'data:' + (blob.getContentType() || 'image/jpeg') + ';base64,' + Utilities.base64Encode(bytes);
+  } catch (e) {
+    return null;
+  }
+}
+
 /** Small inline preview for a stored Drive URL; null on any problem. */
 function photoPreview_(url) {
   try {
@@ -532,6 +549,8 @@ function photoPreview_(url) {
     // Prefer the full photo (sharp enough for a banner); fall back to Drive's small thumbnail.
     var type = String(file.getMimeType() || '');
     if (file.getSize() > 0 && file.getSize() <= PHOTO_INLINE_MAX && !/heic|heif/i.test(type)) return { dataUrl: dataUrl_(file.getBlob()) };
+    var wide = wideThumbDataUrl_(file);
+    if (wide) return { dataUrl: wide };
     var thumb = thumbDataUrl_(file);
     if (thumb) return { dataUrl: thumb };
   } catch (e) { console.error('photo preview failed: ' + e); }
@@ -2514,6 +2533,10 @@ function listThumb_(url) {
     var m = /\/d\/([\w-]{10,})/.exec(String(url || '')) || /[?&]id=([\w-]{10,})/.exec(String(url || ''));
     if (!m) return '';
     var file = DriveApp.getFileById(m[1]);
+    var wide = wideThumbDataUrl_(file);
+    if (wide) return wide;
+    var type = String(file.getMimeType() || '');
+    if (file.getSize() > 0 && file.getSize() <= PHOTO_INLINE_MAX && !/heic|heif/i.test(type)) return dataUrl_(file.getBlob());
     return thumbDataUrl_(file) || '';
   } catch (e) {
     return '';
