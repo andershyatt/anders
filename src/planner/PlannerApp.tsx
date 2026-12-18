@@ -1157,7 +1157,7 @@ export default function PlannerApp() {
   )
 
   const savingRef = useRef(false)
-  const onSave = useCallback(async (options?: { keepalive?: boolean }) => {
+  const onSave = useCallback(async () => {
     if (!token || locked || copy !== 'live' || savingRef.current) return
     if (fieldsEqual(fieldsRef.current, savedRef.current)) return
     savingRef.current = true
@@ -1167,7 +1167,7 @@ export default function PlannerApp() {
     const currentFields = fieldsRef.current
     const payload = fieldsForSave(currentFields, services, genderNeutral, gigType)
     if (timelineWasEmpty.current && currentFields.Timeline === TIMELINE_PREFILL) delete payload.Timeline
-    const result = await savePlanner(token, payload, options?.keepalive === true)
+    const result = await savePlanner(token, payload)
     savingRef.current = false
     setSaving(false)
     if (!result.ok) {
@@ -1193,20 +1193,6 @@ export default function PlannerApp() {
     window.setTimeout(() => {
       void onSaveRef.current()
     }, 0)
-  }, [])
-  useEffect(() => {
-    const flush = () => {
-      void onSaveRef.current({ keepalive: true })
-    }
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') flush()
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    window.addEventListener('pagehide', flush)
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('pagehide', flush)
-    }
   }, [])
 
   const sections = useMemo(() => {
