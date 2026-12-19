@@ -24,6 +24,7 @@ window.AHM_CONFIG = {
   defaultBooth: 1000,         // Photo Booth (4 hours), used when ?booth= is missing
   overtimeRate: 500,          // per extra hour
   overtimeMaxHours: 1,        // couples can add up to this many extra hours (shown as a checkbox when 1)
+  boothOvertimeRate: 250,     // 1 extra hour of photo booth (only available when the Photo Booth is selected)
   email: "anders@andershyattmusic.com",
   phone: "215-407-8454",
   consultUrl: "https://calendar.app.google/BjbJd19PsrgPRLuj7",
@@ -134,15 +135,22 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .badge{display:inline-block;font:500 .72rem/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;background:var(--accent-soft);color:var(--accent);padding:5px 8px;border-radius:999px;margin-left:2px;vertical-align:middle}
 
 
-/* General note (About Song Requests), shown once above the package cards */
+/* General note (About Song Requests), shown once at the bottom of Section 1 */
 .note{background:var(--accent-soft);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:10px;padding:14px 18px;margin:0 0 20px}
+.note-after{margin:16px 0 0}
+/* Music extra hour at the bottom of Section 1, under the package cards */
+.extra-cov{margin:0}
+/* Photo Booth extra hour: nested under the Photo Booth card, shown once the booth is selected */
+.subopt{margin:-4px 0 0 28px}
+.subopt[hidden]{display:none}
 .note h3{font:var(--hw) calc(1.25rem * var(--hs))/1.2 var(--serif);margin:0 0 4px;color:var(--ink)}
 .note p{margin:0;color:var(--muted);font-size:.95rem;text-wrap:pretty}
 
 /* Closing call to action */
 .cta{background:var(--accent-soft);border:1px solid var(--line);border-radius:var(--radius);padding:24px 20px;margin:0 0 34px;text-align:center}
 .cta h2{font:var(--hw) calc(1.7rem * var(--hs))/1.15 var(--serif);margin:0 0 6px}
-.cta p{margin:0 auto;color:var(--muted);max-width:46ch}
+.cta p{margin:0 auto;color:var(--muted);max-width:52ch}
+.cta p + p{margin-top:8px}
 .cta .btn-consult{display:inline-flex;align-items:center;justify-content:center;gap:8px;margin:16px 0 0;padding:12px 22px;border-radius:999px;background:var(--accent);color:var(--accent-ink);text-decoration:none;font-weight:600;font-size:.96rem;letter-spacing:.02em}
 .cta .btn-consult:hover{background:#674a30}
 
@@ -255,10 +263,6 @@ a[href^="tel:"]{white-space:nowrap}
   <section class="block" id="packages" aria-labelledby="pkgH">
     <h2 id="pkgH">1. Choose your package</h2>
     <p class="lede">Pick one main package. Full packages run up to 6 hours, and live music and DJ time can be split however you like.</p>
-    <aside class="note" aria-labelledby="songH">
-      <h3 id="songH">About Song Requests</h3>
-      <p>Our live repertoire covers a wide range of music. For the moments that matter most, like your processional or first dance, we&#x27;ll learn up to 3 must-have songs that aren&#x27;t already on our song list, at no extra cost. Keep in mind, not every song is within our capabilities, but most are.</p>
-    </aside>
     <fieldset>
       <legend class="sr-only">Main package (choose one)</legend>
       <div class="group">
@@ -313,6 +317,18 @@ a[href^="tel:"]{white-space:nowrap}
 </label></div>
       </div>
     </fieldset>
+    <div class="opts extra-cov">
+      <label class="opt noimg" data-kind="check" id="otCard">
+        <input type="checkbox" id="addOt" value="overtime" data-name="Extra hour (overtime)" aria-labelledby="otTitle otPrice" aria-describedby="otDesc">
+        <div class="head"><span class="title" id="otTitle">Extra hour (overtime)</span><span class="unit">Add-on</span><span class="price" id="otPrice">$500</span></div>
+        <div class="detail" id="otDesc"><p>Additional Coverage: Add up to 1 extra hour for <span id="otRate">$500</span>.</p></div>
+        <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+      </label>
+    </div>
+    <aside class="note note-after" aria-labelledby="songH">
+      <h3 id="songH">About Song Requests</h3>
+      <p>Our live repertoire covers a wide range of music. For the moments that matter most, like your processional or first dance, we&#x27;ll learn up to 3 must-have songs that aren&#x27;t already on our song list, at no extra cost. Keep in mind, not every song is within our capabilities, but most are.</p>
+    </aside>
   </section>
 
   <section class="block" aria-labelledby="addH">
@@ -327,10 +343,10 @@ a[href^="tel:"]{white-space:nowrap}
   <div class="detail" id="in-booth-d"><p>A handcrafted, open-air photo booth that gives your guests a fun, easy way to capture the night. A DSLR camera and professional lighting make every shot look great, whether it&#x27;s a solo portrait or the whole crew, and guests get prints plus instant digital sharing.</p><p class="inc-h">Includes:</p><ul><li>DSLR camera and professional lighting</li><li>13-inch iPad Pro front screen</li><li>15.9-inch touchscreen sharing station</li><li>Photo booth attendant</li><li>Prints for each guest every session (2x6&quot; strips or 4x6&quot;)</li><li>Handcrafted wooden printer stand</li><li>Your choice of backdrop</li><li>Setup and breakdown</li></ul></div>
   <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
 </label>
-      <label class="opt noimg" data-kind="check" id="otCard">
-        <input type="checkbox" id="addOt" value="overtime" data-name="Extra hour (overtime)" aria-labelledby="otTitle otPrice" aria-describedby="otDesc">
-        <div class="head"><span class="title" id="otTitle">Extra hour (overtime)</span><span class="unit">Add-on</span><span class="price" id="otPrice">$500</span></div>
-        <div class="detail" id="otDesc"><p>Additional Coverage: Add up to 1 extra hour for <span id="otRate">$500</span>.</p></div>
+      <label class="opt noimg subopt" data-kind="check" id="boothOtCard" hidden>
+        <input type="checkbox" id="addBoothOt" value="booth-overtime" data-name="Photo Booth extra hour" aria-labelledby="boothOtTitle boothOtPrice" aria-describedby="boothOtDesc">
+        <div class="head"><span class="title" id="boothOtTitle">Photo Booth extra hour</span><span class="unit">Add-on</span><span class="price" id="boothOtPrice">$250</span></div>
+        <div class="detail" id="boothOtDesc"><p>Additional Coverage: Add 1 extra hour of photo booth for <span id="boothOtRate">$250</span>.</p></div>
         <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
       </label>
     </div>
@@ -338,7 +354,8 @@ a[href^="tel:"]{white-space:nowrap}
 
   <section class="cta" aria-labelledby="ctaH">
     <h2 id="ctaH">Ready to take the next step?</h2>
-    <p>Select your preferred package above to check availability and schedule a quick consultation call.</p>
+    <p>A consultation call is optional. If you'd like to talk first, schedule a quick consultation call.</p>
+    <p>Otherwise, just choose your preferred package above, answer the timeline questions below, and send your selections to get your proposal.</p>
     <a class="btn-consult" id="consultCta" href="https://calendar.app.google/BjbJd19PsrgPRLuj7" target="_blank" rel="noopener">Schedule a consultation call</a>
   </section>
 
@@ -430,6 +447,7 @@ a[href^="tel:"]{white-space:nowrap}
   document.querySelectorAll("[data-pkg]").forEach(function(el){ el.textContent = fmt(priceOf(el.getAttribute("data-pkg"))); });
   document.querySelectorAll("[data-booth]").forEach(function(el){ el.textContent = fmt(booth); });
   $("otPrice").textContent = fmt(C.overtimeRate); $("otRate").textContent = fmt(C.overtimeRate);
+  $("boothOtPrice").textContent = fmt(C.boothOvertimeRate); $("boothOtRate").textContent = fmt(C.boothOvertimeRate);
 
   // Personalization
   var name = (q.get("name") || "").trim().slice(0,80);
@@ -453,6 +471,7 @@ a[href^="tel:"]{white-space:nowrap}
     var items = [];
     if (pkg) items.push({label: sel.getAttribute("data-name"), amt: priceOf(pkg)});
     if ($("addBooth").checked) items.push({label: $("addBooth").getAttribute("data-name"), amt: booth});
+    if ($("addBooth").checked && $("addBoothOt").checked) items.push({label: $("addBoothOt").getAttribute("data-name"), amt: C.boothOvertimeRate});
     var ot = otHours();
     if (ot > 0) items.push({label: $("addOt").getAttribute("data-name"), amt: ot*C.overtimeRate});
     var total = items.reduce(function(s,i){return s+i.amt;},0);
@@ -460,7 +479,15 @@ a[href^="tel:"]{white-space:nowrap}
     return {pkg:pkg, items:items, total:total, ret:ret, bal:total-ret};
   }
 
+  // Show the Photo Booth extra hour only once the Photo Booth is selected; unchecking the booth clears it.
+  function syncBoothOt(){
+    var on = $("addBooth").checked, card = $("boothOtCard");
+    if (!on) $("addBoothOt").checked = false;
+    card.hidden = !on;
+  }
+
   function render(){
+    syncBoothOt();
     var s = state();
     document.querySelectorAll(".opt").forEach(function(l){ l.classList.toggle("is-on", l.querySelector("input").checked); });
 
