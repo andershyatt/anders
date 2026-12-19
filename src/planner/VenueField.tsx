@@ -11,13 +11,14 @@ interface VenueFieldProps {
   value: string
   onChange: (value: string) => void
   onPick: (place: VenueMatch) => void
+  readOnly?: boolean
 }
 
 function newSessionToken(): string {
   return crypto.randomUUID()
 }
 
-export default function VenueField({ id, value, onChange, onPick }: VenueFieldProps) {
+export default function VenueField({ id, value, onChange, onPick, readOnly = false }: VenueFieldProps) {
   const listId = useId()
   const [open, setOpen] = useState(false)
   const [results, setResults] = useState<VenueMatch[]>([])
@@ -143,7 +144,9 @@ export default function VenueField({ id, value, onChange, onPick }: VenueFieldPr
         value={value}
         placeholder="Start typing a venue name"
         autoComplete="off"
+        readOnly={readOnly}
         onChange={(event) => {
+          if (readOnly) return
           const next = event.target.value
           pickGeneration.current += 1
           onChange(next)
@@ -154,7 +157,7 @@ export default function VenueField({ id, value, onChange, onPick }: VenueFieldPr
           }
         }}
         onFocus={() => {
-          if (value.trim().length >= MIN_QUERY) setOpen(true)
+          if (!readOnly && value.trim().length >= MIN_QUERY) setOpen(true)
         }}
         onKeyDown={onKeyDown}
       />

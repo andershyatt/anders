@@ -4,16 +4,18 @@ export default function LeadSourceSelect({
   value,
   options,
   onChange,
+  disabled = false,
 }: {
   id: string
   value: string
   options: readonly string[]
   onChange: (value: string) => void
+  disabled?: boolean
 }) {
   const unavailable = options.length === 0
   const offList = value.trim() !== '' && !options.includes(value)
   return (
-    <select id={id} value={value} disabled={unavailable} onChange={(event) => onChange(event.target.value)}>
+    <select id={id} value={value} disabled={unavailable || disabled} onChange={(event) => onChange(event.target.value)}>
       <option value="">{unavailable ? 'Lead sources unavailable' : 'Select a lead source'}</option>
       {offList && <option value={value}>{`${value} (not in list)`}</option>}
       {options.map((source) => (

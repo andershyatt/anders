@@ -1899,10 +1899,6 @@
   font-size: 13px;
 }
 
-.planner-form.is-holding {
-  pointer-events: none;
-}
-
 .planner-hold-note {
   margin: 0 0 0.75rem;
   color: #5d626b;

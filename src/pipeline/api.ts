@@ -1,4 +1,5 @@
-import { PLANNER_API_URL, plannerLink } from '../planner/config'
+import { plannerLink } from '../planner/config'
+import { fetchScript } from '../planner/scriptFetch'
 import { gigTypeOf, type GigType } from '../planner/gigType'
 import { normalizePlannerTime, normalizePlannerTimes } from '../planner/format'
 import { thumbnailDataUrl } from './thumbs'
@@ -64,12 +65,7 @@ export function clearAdminKey() {
 }
 
 export async function postAdmin(body: Record<string, unknown>, keepalive = false): Promise<Record<string, unknown>> {
-  const response = await fetch(PLANNER_API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(body),
-    keepalive,
-  })
+  const response = await fetchScript(body, { keepalive })
   const text = (await response.text()).trim()
   if (!text.startsWith('{')) throw new Error('The planner service did not answer.')
   const data = JSON.parse(text) as Record<string, unknown>
@@ -221,9 +217,31 @@ export async function adminList(key: string): Promise<{ couples: PipelineCouple[
     ? data.leadSources.flatMap((item) => (typeof item === 'string' && item.trim() ? [item.trim()] : []))
     : []
   const withPhotos = await Promise.all(
-    parsed.map(async (couple) => ({ ...couple, photo: await thumbnailDataUrl(couple.photo) })),
+    parsed.map(async (couple) => ({
+      ...couple,
+      photo: couple.photo.startsWith('data:image') ? await thumbnailDataUrl(couple.photo) : couple.photo,
+    })),
   )
   return { couples: withPhotos, leadSources }
+}
+
+const PHOTO_BATCH = 8
+
+/** Load pipeline thumbnails after the list is already on screen. */
+export async function adminPhotos(key: string, tokens: string[]): Promise<Record<string, string>> {
+  const photos: Record<string, string> = {}
+  for (let index = 0; index < tokens.length; index += PHOTO_BATCH) {
+    const chunk = tokens.slice(index, index + PHOTO_BATCH)
+    if (!chunk.length) continue
+    const data = await postAdmin({ action: 'adminPhotos', key, tokens: chunk })
+    const record = asRecord(data.photos) ?? {}
+    for (const [token, value] of Object.entries(record)) {
+      const photo = text(value)
+      if (!token || !photo) continue
+      photos[token] = photo.startsWith('data:image') ? await thumbnailDataUrl(photo) : photo
+    }
+  }
+  return photos
 }
 
 export async function adminCouple(key: string, token: string): Promise<PipelineDetail> {

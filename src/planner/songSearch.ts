@@ -20,7 +20,7 @@ interface ItunesResponse {
   results?: ItunesTrack[]
 }
 
-import { PLANNER_API_URL } from './config'
+import { fetchScript } from './scriptFetch'
 
 const SEARCH_URL = 'https://itunes.apple.com/search'
 const cache = new Map<string, SongMatch[]>()
@@ -147,12 +147,7 @@ function matchesFromProxy(value: unknown): SongMatch[] {
 
 /** Apps Script fetches iTunes with a desktop user agent, so iPhone gets real JSON. */
 async function searchByProxy(query: string, signal: AbortSignal): Promise<SongMatch[]> {
-  const response = await fetch(PLANNER_API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: 'searchSongs', q: query }),
-    signal,
-  })
+  const response = await fetchScript({ action: 'searchSongs', q: query }, { signal })
   const text = (await response.text()).trim()
   if (!text.startsWith('{')) throw new Error('song search proxy')
   const data = JSON.parse(text) as { ok?: boolean }
