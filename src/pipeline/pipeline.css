@@ -1223,6 +1223,10 @@ body {
   border: 0;
 }
 
+.pipeline-hold.is-readonly {
+  opacity: 0.96;
+}
+
 .pipeline-save-row {
   display: flex;
   flex-wrap: wrap;

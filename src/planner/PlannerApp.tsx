@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
-import { isInvalidLink, loadPlanner, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerLoadSuccess, type PlannerPayment } from './api'
+import { isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerLoadSuccess, type PlannerPayment } from './api'
+import { plannerHasLocalEdits, preservePlannerEdits } from './preserveEdits'
 import ParentDanceList from './ParentDanceList'
 import {
   EXTRA_PARENT_DANCES,
@@ -858,7 +859,12 @@ export default function PlannerApp() {
     return restorePlannerDraft(token, base, String(cachedView.lastUpdated ?? ''), coupleLocked)
   }, [adminEditing, cachedView, token])
   const [status, setStatus] = useState<Status>({ kind: fixtureKind || cachedView ? 'ready' : token ? 'loading' : 'invalid' })
-  const [copy, setCopy] = useState<'updating' | 'live' | 'offline'>(() => (fixtureKind || !cachedView ? 'live' : 'updating'))
+  const [copy, setCopy] = useState<'updating' | 'live' | 'offline'>(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (fixtureKind && params.get('offline') === '1') return 'offline'
+    if (fixtureKind && params.get('updating') === '1') return 'updating'
+    return fixtureKind || !cachedView ? 'live' : 'updating'
+  })
   const [services, setServices] = useState<BookedServices>(cachedView?.services ?? previewServices ?? ALL_SERVICES)
   const [genderNeutral, setGenderNeutral] = useState(cachedView?.genderNeutral ?? false)
   const [bookingStatus, setBookingStatus] = useState(cachedView?.bookingStatus ?? '')
@@ -882,6 +888,7 @@ export default function PlannerApp() {
   const timelineWasEmpty = useRef(cachedView?.timelineEmpty ?? false)
   const fieldsRef = useRef(fields)
   const savedRef = useRef(savedFields)
+  const copyRef = useRef(copy)
   const [lastUpdated, setLastUpdated] = useState<string | number | undefined>(cachedView?.lastUpdated)
   const [saving, setSaving] = useState(false)
   const [saveMessage, setSaveMessage] = useState('')
@@ -894,7 +901,8 @@ export default function PlannerApp() {
   useEffect(() => {
     fieldsRef.current = fields
     savedRef.current = savedFields
-  }, [fields, savedFields])
+    copyRef.current = copy
+  }, [copy, fields, savedFields])
 
   useEffect(() => {
     if (status.kind !== 'ready') return
@@ -924,24 +932,30 @@ export default function PlannerApp() {
         }
         return
       }
-      writePlannerCache(token, result)
+      const previous = readPlannerCache(token)
+      const cachedPhoto = result.photo ?? previous?.photo ?? null
+      writePlannerCache(token, cachedPhoto ? { ...result, photo: cachedPhoto } : result)
       setCopy('live')
-      const view = plannerView(result, previewServices)
+      const view = plannerView(cachedPhoto ? { ...result, photo: cachedPhoto } : result, previewServices)
       timelineWasEmpty.current = view.timelineEmpty
       const coupleLocked = plannerLocked(view.basics.date, undefined, view.lockOverride, view.lockDays) && !adminEditing
       const restored = restorePlannerDraft(token, view.fields, String(view.lastUpdated ?? ''), coupleLocked)
       const saved = savedRef.current
       const current = fieldsRef.current
-      const edited = !restored.discarded && !coupleLocked && Object.keys(current).some((key) => (current[key] ?? '') !== (saved[key] ?? ''))
+      const edited = !restored.discarded && !coupleLocked && plannerHasLocalEdits(current, saved)
       setSavedFields(view.fields)
-      setFields(
-        edited
-          ? Object.fromEntries(Object.keys(view.fields).map((key) => [key, (current[key] ?? '') !== (saved[key] ?? '') ? current[key] : view.fields[key]]))
-          : restored.fields,
-      )
+      setFields(edited ? preservePlannerEdits(view.fields, current, saved) : restored.fields)
       setDraftNote(edited || restored.restored)
       setCouplePhoto(view.couplePhoto)
       if (view.couplePhotoUrl) setCouplePhotoUrl(view.couplePhotoUrl)
+      if (!result.photo) {
+        void loadPlannerPhoto(token).then((photo) => {
+          if (cancelled || !photo) return
+          setCouplePhotoUrl(photo.dataUrl)
+          const latest = readPlannerCache(token)
+          if (latest) writePlannerCache(token, { ...latest, photo })
+        })
+      }
       setFloorPlan(view.floorPlan)
       setTimelinePdf(view.timelinePdf)
       setBasics(view.basics)
@@ -981,7 +995,6 @@ export default function PlannerApp() {
   }, [dirty])
 
   const updateField = useCallback((key: string, value: string) => {
-    if (copy !== 'live') return
     const songKey = LIVE_SONG_CONTROLS[key] ?? ''
     let resolution: LiveSongResolution | null =
       songKey && isLivePerformance(value) ? resolveLiveSong(fieldsRef.current[songKey] ?? '') : null
@@ -1015,7 +1028,7 @@ export default function PlannerApp() {
     }
     setSaveFailed(false)
     setSaveMessage('')
-  }, [copy])
+  }, [])
 
   const chooseLiveSong = useCallback((key: string, value: string) => {
     updateField(key, value)
@@ -1084,7 +1097,7 @@ export default function PlannerApp() {
     (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0]
       event.target.value = ''
-      if (!file || !token) return
+      if (!file || !token || copyRef.current === 'offline') return
       const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
       if (!isPdf) {
         setFloorPlanMessage('Please choose a PDF.')
@@ -1122,7 +1135,7 @@ export default function PlannerApp() {
     (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0]
       event.target.value = ''
-      if (!file || !token) return
+      if (!file || !token || copyRef.current === 'offline') return
       const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
       if (!isPdf) {
         setTimelineMessage('Please choose a PDF.')
@@ -1157,8 +1170,16 @@ export default function PlannerApp() {
   )
 
   const savingRef = useRef(false)
+  const queuedSave = useRef(false)
   const onSave = useCallback(async () => {
-    if (!token || locked || copy !== 'live' || savingRef.current) return
+    if (!token || locked || savingRef.current) return
+    if (copyRef.current === 'updating') {
+      queuedSave.current = true
+      setSaveFailed(false)
+      setSaveMessage('Waiting to save…')
+      return
+    }
+    if (copyRef.current !== 'live') return
     if (fieldsEqual(fieldsRef.current, savedRef.current)) return
     savingRef.current = true
     setSaving(true)
@@ -1184,11 +1205,20 @@ export default function PlannerApp() {
     setLastUpdated(savedAt)
     updatePlannerCacheFields(token, currentFields, savedAt)
     setSaveMessage('Saved')
-  }, [copy, genderNeutral, gigType, locked, services, token])
+  }, [genderNeutral, gigType, locked, services, token])
   const onSaveRef = useRef(onSave)
   useEffect(() => {
     onSaveRef.current = onSave
   }, [onSave])
+  useEffect(() => {
+    if (copy === 'offline') {
+      queuedSave.current = false
+      return
+    }
+    if (copy !== 'live' || !queuedSave.current) return
+    queuedSave.current = false
+    void onSaveRef.current()
+  }, [copy])
   const saveOnNavigate = useCallback(() => {
     window.setTimeout(() => {
       void onSaveRef.current()
@@ -1423,6 +1453,7 @@ export default function PlannerApp() {
               savedDataUrl={couplePhotoUrl}
               title={basics.names.trim() || 'Wedding details'}
               meta={welcomeBits.join(' · ')}
+              uploadsDisabled={copy === 'offline'}
             />
             ) : (
               <header className="planner-event-head">
@@ -1436,7 +1467,7 @@ export default function PlannerApp() {
             {copy === 'updating' && <p className="planner-hold-note">Updating…</p>}
             {copy === 'offline' && <p className="planner-hold-note">Offline, showing saved copy</p>}
             <form
-              className={`planner-form${locked ? ' is-locked' : ''}${copy !== 'live' ? ' is-holding' : ''}`}
+              className={`planner-form${locked ? ' is-locked' : ''}`}
               data-suggestions={suggestionsReady ? 'ready' : 'loading'}
               onSubmit={(event) => {
                 event.preventDefault()
@@ -1562,7 +1593,7 @@ export default function PlannerApp() {
                         <input
                           type="file"
                           accept="application/pdf"
-                          disabled={uploadingTimeline}
+                          disabled={uploadingTimeline || copy === 'offline'}
                           onChange={onTimelineFile}
                         />
                       </label>
@@ -1683,7 +1714,7 @@ export default function PlannerApp() {
                           <input
                             type="file"
                             accept="application/pdf"
-                            disabled={uploadingFloorPlan}
+                            disabled={uploadingFloorPlan || copy === 'offline'}
                             onChange={onFloorPlan}
                           />
                         </label>
@@ -1909,7 +1940,7 @@ export default function PlannerApp() {
                     </p>
                   )}
                 </div>
-                <button type="submit" className="btn" disabled={saving || locked || copy !== 'live'}>
+                <button type="submit" className="btn" disabled={saving || locked || copy === 'offline'}>
                   {saving ? 'Saving…' : 'Save'}
                 </button>
               </div>

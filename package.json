@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build && node scripts/emit-route-pages.mjs",
     "lint": "eslint .",
-    "test": "node --experimental-strip-types --test src/pipeline/payKey.test.ts",
+    "test": "node --experimental-strip-types --test src/pipeline/payKey.test.ts src/pipeline/photoMerge.test.ts src/planner/scriptFetch.test.ts src/planner/preserveEdits.test.ts",
     "preview": "vite preview",
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist",

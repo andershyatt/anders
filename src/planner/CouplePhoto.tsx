@@ -13,9 +13,10 @@ interface CouplePhotoProps {
   savedDataUrl: string | null
   title: string
   meta: string
+  uploadsDisabled?: boolean
 }
 
-export default function CouplePhoto({ token, savedValue, savedDataUrl, title, meta }: CouplePhotoProps) {
+export default function CouplePhoto({ token, savedValue, savedDataUrl, title, meta, uploadsDisabled = false }: CouplePhotoProps) {
   const [localPreview, setLocalPreview] = useState<string | null>(null)
   const [uploadedDataUrl, setUploadedDataUrl] = useState<string | null>(null)
   const [acceptedRemote, setAcceptedRemote] = useState<string | null>(null)
@@ -64,7 +65,7 @@ export default function CouplePhoto({ token, savedValue, savedDataUrl, title, me
   const usingDefault = !shown && !showReceived
 
   const onFile = (file: File | undefined) => {
-    if (!file) return
+    if (!file || uploadsDisabled) return
     setPhase('uploading')
     setMessage('')
     setUploadedDataUrl(null)
@@ -107,7 +108,7 @@ export default function CouplePhoto({ token, savedValue, savedDataUrl, title, me
       id={id}
       type="file"
       accept="image/*"
-      disabled={phase === 'uploading'}
+      disabled={phase === 'uploading' || uploadsDisabled}
       onChange={(event: ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0]
         event.target.value = ''

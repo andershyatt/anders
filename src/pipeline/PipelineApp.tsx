@@ -8,6 +8,7 @@ import {
   adminCouple,
   adminDeleteCouple,
   adminList,
+  adminPhotos,
   adminSetStatus,
   makeClientDoc,
   clearAdminKey,
@@ -20,6 +21,8 @@ import {
 } from './api'
 import { completionTone, coupleProgress } from './progress'
 import { clearPipelineCache, coupleLocallyEdited, readPipelineCache, writePipelineCache } from './listCache'
+import { keepCachedPhoto, mergeCouplePhotos } from './photoMerge'
+import { isScriptTimeout } from '../planner/scriptFetch'
 import { prefetchBookedPlanners } from './prefetchPlanners'
 import { couplePlaylistName, playlistChoices } from './songs'
 import type { PendingPlaylist, SpotifyPlaylistResult } from './spotify'
@@ -210,7 +213,9 @@ export default function PipelineApp() {
     return cachedCouples ? 'ready' : 'loading'
   })
   const [copy, setCopy] = useState<'updating' | 'live' | 'offline' | 'unreachable'>(() => {
-    if (fixture && new URLSearchParams(window.location.search).get('updating') === '1') return 'updating'
+    const params = new URLSearchParams(window.location.search)
+    if (fixture && params.get('updating') === '1') return 'updating'
+    if (fixture && params.get('offline') === '1') return 'offline'
     return fixture || !cachedCouples ? 'live' : 'updating'
   })
   const [stageMenu, setStageMenu] = useState(false)
@@ -255,16 +260,33 @@ export default function PipelineApp() {
     return counts
   }, [couples])
   function applyFresh(list: PipelineCouple[]) {
+    const withPhotos = mergeCouplePhotos(list, serverList.current)
     setCouples((current) =>
-      list.map((item) => {
+      withPhotos.map((item) => {
         const local = current.find((couple) => couple.token === item.token)
         const baseline = serverList.current.find((couple) => couple.token === item.token)
-        if (!local || !baseline || !coupleLocallyEdited(local, baseline)) return item
-        return { ...item, ...local, photo: item.photo || local.photo, fields: { ...item.fields, ...local.fields } }
+        const photo = keepCachedPhoto(item.photo, local?.photo)
+        if (!local || !baseline || !coupleLocallyEdited(local, baseline)) return { ...item, photo }
+        return { ...item, ...local, photo: photo || local.photo, fields: { ...item.fields, ...local.fields } }
       }),
     )
-    serverList.current = list
-    writePipelineCache(list)
+    serverList.current = withPhotos
+    writePipelineCache(withPhotos)
+  }
+
+  async function fillPhotos(nextKey: string, epoch: number) {
+    const tokens = serverList.current.map((couple) => couple.token).filter(Boolean)
+    if (!tokens.length || nextKey === 'fixture') return
+    try {
+      const photos = await adminPhotos(nextKey, tokens)
+      if (epoch !== loadEpoch.current) return
+      const apply = (couple: PipelineCouple) => (photos[couple.token] ? { ...couple, photo: photos[couple.token] } : couple)
+      setCouples((current) => current.map(apply))
+      serverList.current = serverList.current.map(apply)
+      writePipelineCache(serverList.current)
+    } catch {
+      /* Cached thumbnails stay on the cards if the photo request fails. */
+    }
   }
 
   function cardsBusy() {
@@ -295,7 +317,7 @@ export default function PipelineApp() {
       } catch (reason) {
         if (authFailure(reason)) throw reason
         last = reason
-        if (attempt >= delays.length || epoch !== loadEpoch.current) break
+        if (isScriptTimeout(reason) || attempt >= delays.length || epoch !== loadEpoch.current) break
         if (hasSavedCopy()) setCopy('updating')
         await new Promise((resolve) => window.setTimeout(resolve, delays[attempt]))
       }
@@ -322,6 +344,7 @@ export default function PipelineApp() {
       listReady.current = true
       refreshQueued.current = false
       prefetchBookedPlanners(nextKey, result.couples)
+      void fillPhotos(nextKey, epoch)
     } catch (reason) {
       if (epoch !== loadEpoch.current) return
       if (authFailure(reason)) {
@@ -618,6 +641,7 @@ export default function PipelineApp() {
               </div>
               <button
                 type="button"
+                disabled={copy === 'offline' || copy === 'unreachable'}
                 onClick={() => {
                   setAdding((current) => !current)
                   setGigStep('type')
@@ -651,7 +675,7 @@ export default function PipelineApp() {
       {status === 'ready' && copy === 'updating' && <p className="pipeline-note pipeline-note--sticky">Updating…</p>}
       {status === 'ready' && (copy === 'offline' || copy === 'unreachable') && (
         <p className="pipeline-note pipeline-note--sticky">
-          {copy === 'offline' ? 'Offline, showing saved copy' : "Couldn't reach the server, showing saved copy"}{' '}
+          {copy === 'offline' ? 'Offline, showing saved copy. Cards are read-only.' : "Couldn't reach the server, showing saved copy. Cards are read-only."}{' '}
           <button type="button" className="pipeline-note__retry" onClick={() => void load(key)}>
             Try again
           </button>
@@ -913,9 +937,11 @@ export default function PipelineApp() {
                   spotifyReady={spotifyReady}
                   onChange={(next) => setCouples((current) => current.map((item) => (item.token === next.token ? next : item)))}
                   onReplace={(next) => {
-                    setCouples((current) => current.map((item) => (item.token === next.token ? next : item)))
-                    serverList.current = serverList.current.map((item) => (item.token === next.token ? next : item))
-                    if (!serverList.current.some((item) => item.token === next.token)) serverList.current = [...serverList.current, next]
+                    const previous = serverList.current.find((item) => item.token === next.token)
+                    const merged = { ...next, photo: keepCachedPhoto(next.photo, previous?.photo) }
+                    setCouples((current) => current.map((item) => (item.token === merged.token ? merged : item)))
+                    serverList.current = serverList.current.map((item) => (item.token === merged.token ? merged : item))
+                    if (!serverList.current.some((item) => item.token === merged.token)) serverList.current = [...serverList.current, merged]
                     writePipelineCache(serverList.current)
                   }}
                   onRemove={(token) => setCouples((current) => current.filter((item) => item.token !== token))}
@@ -928,7 +954,7 @@ export default function PipelineApp() {
                   leadSources={leadSources}
                   notebookOpen={fixture?.card === 'wedding-open'}
                   onGuard={registerGuard}
-                  held={copy !== 'live'}
+                  readOnly={copy === 'offline' || copy === 'unreachable'}
                   onToggle={() =>
                     setExpandedCards((current) => {
                       const next = new Set(current)
@@ -1008,7 +1034,7 @@ function CoupleCard({
   notebookOpen,
   onToggle,
   onGuard,
-  held,
+  readOnly,
 }: {
   couple: PipelineCouple
   adminKey: string
@@ -1026,7 +1052,7 @@ function CoupleCard({
   notebookOpen: boolean
   onToggle: () => void
   onGuard: (token: string, guard: { dirty: boolean; saving: boolean; revert: () => void } | null) => void
-  held: boolean
+  readOnly: boolean
 }) {
   const [menu, setMenu] = useState<'playlist' | ''>('')
   const [detail, setDetail] = useState<PipelineDetail | null>(null)
@@ -1043,7 +1069,7 @@ function CoupleCard({
   const [docNote, setDocNote] = useState('')
   const [docUrl, setDocUrl] = useState('')
   const tone = stageOf(couple.bookingStatus)
-  const notesOnly = tone === 'Completed' && !held
+  const notesOnly = tone === 'Completed' && !readOnly
   const toneClass = tone === 'Booked' ? 'booked' : tone === 'Completed' ? 'done' : 'pending'
   const progress = coupleProgress(couple)
   const progressLook = progress === null ? '' : completionTone(progress)
@@ -1103,7 +1129,7 @@ function CoupleCard({
   }, [dirty, couple.token, saveState])
 
   async function save(patch: NotebookPatch) {
-    if (held) return
+    if (readOnly) return
     if (notesOnly && patch.privateNotes == null) return
     const baseline = savedRef.current
     const next = applyCardPatch(coupleRef.current, patch)
@@ -1128,7 +1154,7 @@ function CoupleCard({
   }
 
   async function saveCard(keepalive = false) {
-    if (held || savingRef.current) return
+    if (readOnly || savingRef.current) return
     window.clearTimeout(saveTimer.current)
     const baseline = savedRef.current
     const edits = deferredEdits(baseline, coupleRef.current)
@@ -1171,18 +1197,18 @@ function CoupleCard({
   saveCardRef.current = saveCard
   const dirtyRef = useRef(dirty)
   dirtyRef.current = dirty
-  const heldRef = useRef(held)
-  heldRef.current = held
+  const readOnlyRef = useRef(readOnly)
+  readOnlyRef.current = readOnly
   useEffect(() => {
-    if (!dirty || held || adminKey === 'fixture') return
+    if (!dirty || readOnly || adminKey === 'fixture') return
     saveTimer.current = window.setTimeout(() => {
       void saveCardRef.current()
     }, 3000)
     return () => window.clearTimeout(saveTimer.current)
-  }, [dirty, couple, held, adminKey])
+  }, [dirty, couple, readOnly, adminKey])
   useEffect(() => {
     const flush = () => {
-      if (!dirtyRef.current || heldRef.current) return
+      if (!dirtyRef.current || readOnlyRef.current) return
       void saveCardRef.current(true)
     }
     const onVisibility = () => {
@@ -1298,7 +1324,7 @@ function CoupleCard({
         <button
           type="button"
           className={`pipeline-pill ${toneClass}`}
-          disabled={notesOnly}
+          disabled={notesOnly || readOnly}
           aria-expanded={statusOpen}
           aria-haspopup="menu"
           onClick={() => {
@@ -1336,7 +1362,7 @@ function CoupleCard({
           aria-expanded={servicesOpen}
           aria-haspopup="true"
           aria-label="Services booked"
-          disabled={notesOnly || held}
+          disabled={notesOnly || readOnly}
           onClick={() => {
             setStatusOpen(false)
             setServicesOpen((current) => !current)
@@ -1452,7 +1478,7 @@ function CoupleCard({
       {!collapsed && (
       <>
       <div className="pipeline-card__body">
-        <fieldset disabled={held} className="pipeline-hold">
+        <fieldset className={`pipeline-hold${readOnly ? ' is-readonly' : ''}`}>
         {updatedLine && <p className="pipeline-updated">{updatedLine}</p>}
         {progress !== null && (
           <div className={`pipeline-progress is-${progressLook}`} aria-label={`Planner progress ${progress} percent`}>
@@ -1464,6 +1490,7 @@ function CoupleCard({
           couple={couple}
           leadSources={leadSources}
           startOpen={notebookOpen}
+          readOnly={readOnly}
           onChange={edit}
           onSave={(patch) => {
             void save(patch).catch((reason: unknown) => onError(messageFor(reason)))
@@ -1483,7 +1510,7 @@ function CoupleCard({
           <button
             type="button"
             className={saveState === 'saved' && !dirty ? 'gold is-saved' : 'gold'}
-            disabled={held || !dirty || saveState === 'saving'}
+            disabled={readOnly || !dirty || saveState === 'saving'}
             onClick={() => void saveCard()}
           >
             {saveState === 'saving' ? 'Saving…' : saveState === 'saved' && !dirty ? 'Saved ✓' : 'Save'}
@@ -1492,6 +1519,7 @@ function CoupleCard({
             type="button"
             aria-expanded={makeOpen}
             aria-haspopup="menu"
+            disabled={readOnly}
             onClick={() => {
               setMakeOpen((current) => !current)
               setMenu('')
@@ -1501,6 +1529,7 @@ function CoupleCard({
           </button>
           <button
             type="button"
+            disabled={readOnly}
             onClick={() => {
               const next = locked ? 'Unlocked' : ''
               onChange({ ...couple, lockOverride: next })
@@ -1512,7 +1541,7 @@ function CoupleCard({
           <button
             type="button"
             className="pipeline-delete"
-            disabled={busy === 'delete'}
+            disabled={readOnly || busy === 'delete'}
             onClick={() => {
               setSaveBeforeDelete(true)
               setDeleteError('')

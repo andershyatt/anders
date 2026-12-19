@@ -1,4 +1,4 @@
-import { PLANNER_API_URL } from './config'
+import { fetchScript } from './scriptFetch'
 import { normalizePlannerTime } from './format'
 import { ALL_SERVICES, type BookedServices, type PlannerBasics } from './fields'
 import { gigTypeOf, resolvedLockDays, type GigType } from './gigType'
@@ -232,11 +232,7 @@ function delay(ms: number): Promise<void> {
  */
 export async function loadPlanner(token: string): Promise<PlannerLoadResult> {
   try {
-    const response = await fetch(PLANNER_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'load', c: token }),
-    })
+    const response = await fetchScript({ action: 'load', c: token })
     const parsed = parseLoad(await readJson(response))
     if (parsed) return parsed
     return { ok: false, error: 'server_error' }
@@ -277,12 +273,7 @@ export async function savePlanner(
 
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
-      const response = await fetch(PLANNER_API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ c: token, fields, adminKey: plannerAdminKey() }),
-        keepalive,
-      })
+      const response = await fetchScript({ c: token, fields, adminKey: plannerAdminKey() }, { keepalive })
       const parsed = parseSave(await readJson(response))
       last = parsed ?? { ok: false, error: 'server_error' }
     } catch {
@@ -326,17 +317,13 @@ export async function uploadCouplePhoto(
   file: { filename: string; mimeType: string; data: string },
 ): Promise<PhotoUploadResult> {
   try {
-    const response = await fetch(PLANNER_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action: 'uploadPhoto',
-        c: token,
-        filename: file.filename,
-        mimeType: file.mimeType,
-        data: file.data,
-        adminKey: plannerAdminKey(),
-      }),
+    const response = await fetchScript({
+      action: 'uploadPhoto',
+      c: token,
+      filename: file.filename,
+      mimeType: file.mimeType,
+      data: file.data,
+      adminKey: plannerAdminKey(),
     })
     const parsed = parsePhotoUpload(await readJson(response))
     if (parsed) return parsed
@@ -352,16 +339,12 @@ async function uploadNamedPdf(
   file: { name: string; dataUrl: string },
 ): Promise<{ ok: true; name: string; url: string } | PlannerFailure> {
   try {
-    const response = await fetch(PLANNER_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action,
-        c: token,
-        name: file.name,
-        dataUrl: file.dataUrl,
-        adminKey: plannerAdminKey(),
-      }),
+    const response = await fetchScript({
+      action,
+      c: token,
+      name: file.name,
+      dataUrl: file.dataUrl,
+      adminKey: plannerAdminKey(),
     })
     const record = asRecord(await readJson(response))
     if (!record || typeof record.ok !== 'boolean') return { ok: false, error: 'server_error' }
@@ -402,11 +385,7 @@ export async function importPlaylist(
   url: string,
 ): Promise<{ ok: true; tracks: ImportedTrack[] } | PlannerFailure> {
   try {
-    const response = await fetch(PLANNER_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'importPlaylist', c: token, url }),
-    })
+    const response = await fetchScript({ action: 'importPlaylist', c: token, url })
     const record = asRecord(await readJson(response))
     if (!record || record.ok !== true) {
       return { ok: false, error: typeof record?.error === 'string' ? record.error : 'server_error' }
@@ -423,6 +402,17 @@ export async function importPlaylist(
     return { ok: true, tracks: parsed }
   } catch {
     return { ok: false, error: 'server_error' }
+  }
+}
+
+export async function loadPlannerPhoto(token: string): Promise<{ dataUrl: string } | null> {
+  try {
+    const response = await fetchScript({ action: 'loadPhoto', c: token })
+    const record = asRecord(await readJson(response))
+    if (!record || record.ok !== true) return null
+    return parseLoadedPhoto(record.photo)
+  } catch {
+    return null
   }
 }
 

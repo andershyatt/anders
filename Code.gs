@@ -324,7 +324,6 @@ function findCouple_(token) {
 /* ---------- GET ---------- */
 
 function doGet(e) {
-  try { ensureDailyDigestTrigger_(); } catch (err) { rememberDigestTriggerError_(err); }
   try {
     var p = (e && e.parameter) || {};
     if (p.action !== 'load') return json_({ ok: false, error: 'unknown_action' });
@@ -391,7 +390,7 @@ function loadResponse_(token) {
       lockedFields: Object.keys(LOCKED_FIELDS),
       couple: { names: couple.names, date: couple.date, venue: couple.venue },
       fields: fields,
-      photo: fields[PHOTO_FIELD] ? photoPreview_(fields[PHOTO_FIELD]) : null,
+      photo: null,
       floorPlan: fields[FLOORPLAN_FIELD] ? floorPlanInfo_(fields[FLOORPLAN_FIELD], couple.token) : null,
       timelinePdf: fields[TIMELINE_FIELD] ? floorPlanInfo_(fields[TIMELINE_FIELD], couple.token) : null,
       services: couple.services,
@@ -411,7 +410,6 @@ function loadResponse_(token) {
 /* ---------- POST ---------- */
 
 function doPost(e) {
-  try { ensureDailyDigestTrigger_(); } catch (err) { rememberDigestTriggerError_(err); }
   var lock = LockService.getScriptLock();
   try {
     var body = {};
@@ -423,9 +421,10 @@ function doPost(e) {
     }
     if (body.action === 'resolveSlug') return resolveSlug_(body.slug);
     if (body.action === 'load') return loadResponse_(body.c);
+    if (body.action === 'loadPhoto') return loadPhoto_(body.c);
     if (body.action === 'importPlaylist') return importPlaylist_(body);
     if (body.action === 'searchSongs') return searchSongs_(body);
-    if (body.action === 'adminList' || body.action === 'adminCouple' || body.action === 'adminAddCouple' || body.action === 'adminSetStatus' || body.action === 'adminDeleteCouple' || body.action === 'makeClientDoc' || body.action === 'plannersBatch') {
+    if (body.action === 'adminList' || body.action === 'adminCouple' || body.action === 'adminAddCouple' || body.action === 'adminSetStatus' || body.action === 'adminDeleteCouple' || body.action === 'makeClientDoc' || body.action === 'plannersBatch' || body.action === 'adminPhotos') {
       return adminDispatch_(body);
     }
 
@@ -676,14 +675,22 @@ function logChanges_(token, names, editor, changes) {
 
 /**
  * The Nov 5 script stopped the per-save "updated their planner" mail and
- * switched to this digest. Creating the clock trigger from doGet/doPost can
+ * switched to this digest. Creating the clock trigger from a read request can
  * fail until the script is authorized for installable triggers, and that
- * failure used to be ignored, so the digest never ran. doGet and doPost still
- * install or repair the trigger. If the editor reports an authorization error,
- * run installDailyDigestTrigger once. Run sendDigestNow to mail a test.
+ * failure used to be ignored, so the digest never ran. The daily digest and
+ * installDailyDigestTrigger install or repair the trigger. Read requests no
+ * longer look up project triggers. If the editor reports an authorization
+ * error, run installDailyDigestTrigger once. Run sendDigestNow to mail a test.
  */
 function installDailyDigestTrigger() {
-  ensureDailyDigestTrigger_();
+  try { ensureDailyDigestTrigger_(); } catch (err) { rememberDigestTriggerError_(err); }
+  runDailyMaintenance_();
+}
+
+/** Completions, short links, and the digest clock. Kept off planner/pipeline reads. */
+function runDailyMaintenance_() {
+  try { completePastBookings_(); } catch (completeErr) { console.error('complete past bookings failed: ' + completeErr); }
+  try { backfillShortLinks_(); } catch (backfillErr) { console.error('short link backfill failed: ' + backfillErr); }
 }
 
 function ensureDailyDigestTrigger_() {
@@ -803,6 +810,8 @@ function collapseDigestChanges_(changes) {
 }
 
 function sendDailyDigest() {
+  try { ensureDailyDigestTrigger_(); } catch (err) { rememberDigestTriggerError_(err); }
+  runDailyMaintenance_();
   sendDailyDigest_(false);
 }
 
@@ -858,7 +867,6 @@ function digestStamp_(when) {
 }
 
 function sendDailyDigest_(force) {
-  try { completePastBookings_(); } catch (completeErr) { console.error('complete past bookings failed: ' + completeErr); }
   try {
     var sh = ensureHeaders_(sheet_(CHANGE_LOG_SHEET, CHANGE_HEADERS), CHANGE_HEADERS);
     var values = sh.getLastRow() < 2 ? [] : sh.getDataRange().getValues();
@@ -1876,6 +1884,7 @@ function adminDispatch_(body) {
   if (body.action === 'adminDeleteCouple') return adminDeleteCouple_(body);
   if (body.action === 'makeClientDoc') return makeClientDoc_(body);
   if (body.action === 'plannersBatch') return plannersBatch_(body);
+  if (body.action === 'adminPhotos') return adminPhotos_(body);
   return json_({ ok: false, error: 'unknown_action' });
 }
 
@@ -2096,10 +2105,22 @@ function adminCouple_(token) {
   var get = function (h) { var i = headers.indexOf(h); return i === -1 ? '' : row[i]; };
   var txt = function (h) { var i = headers.indexOf(h); return i === -1 ? '' : String(display[i] == null ? '' : display[i]).trim(); };
   var fields = plannerFieldsFor_(couple.token);
-  var photo = fields[PHOTO_FIELD] ? photoPreview_(fields[PHOTO_FIELD]) : null;
   var summary = coupleSummary_(get, txt, couple.date);
-  summary.photo = photo && photo.dataUrl ? photo.dataUrl : '';
+  summary.photo = '';
   return json_({ ok: true, couple: summary, fields: fields });
+}
+
+/** Inline planner photo, loaded after the planner fields so Drive reads do not block the first paint. */
+function loadPhoto_(token) {
+  try {
+    var couple = findCouple_(token);
+    if (!couple) return json_({ ok: false, error: 'invalid_token' });
+    var fields = plannerFieldsFor_(couple.token);
+    var photo = fields[PHOTO_FIELD] ? photoPreview_(fields[PHOTO_FIELD]) : null;
+    return json_({ ok: true, photo: photo });
+  } catch (err) {
+    return json_({ ok: false, error: 'server_error', message: String(err) });
+  }
 }
 
 function adminAddCouple_(obj) {
@@ -2622,14 +2643,7 @@ function completePastBookings_() {
   if (wrote) SpreadsheetApp.flush();
 }
 
-function adminList_() {
-  try { completePastBookings_(); } catch (completeErr) { console.error('complete past bookings failed: ' + completeErr); }
-  backfillShortLinks_();
-  var sh = couplesSheet_();
-  ensureHeaders_(sh, ['Team', SHORT_LINK_HEADER, LAST_SECTIONS_HEADER]);
-  var headers = headerRow_(sh);
-  var last = sh.getLastRow();
-  var couples = [];
+function plannerPhotoUrls_() {
   var psh = ensureHeaders_(sheet_(PLANNER_SHEET, PLANNER_HEADERS), PLANNER_HEADERS);
   var pHeaders = headerRow_(psh);
   var photoCol = pHeaders.indexOf(PHOTO_FIELD);
@@ -2638,6 +2652,37 @@ function adminList_() {
     var pValues = psh.getRange(2, 1, psh.getLastRow() - 1, pHeaders.length).getValues();
     pValues.forEach(function (row) { photos[norm_(row[0])] = row[photoCol]; });
   }
+  return photos;
+}
+
+/** Thumbnails for pipeline cards. Called after adminList so Drive reads stay off the list response. */
+function adminPhotos_(body) {
+  var photos = plannerPhotoUrls_();
+  var tokens = body.tokens;
+  var out = {};
+  if (tokens && tokens.length) {
+    for (var i = 0; i < tokens.length; i++) {
+      var raw = String(tokens[i] || '').trim();
+      var asked = norm_(raw);
+      if (!asked) continue;
+      var thumb = listThumb_(photos[asked] || '');
+      if (thumb) out[raw] = thumb;
+    }
+    return json_({ ok: true, photos: out });
+  }
+  Object.keys(photos).forEach(function (token) {
+    var thumb = listThumb_(photos[token] || '');
+    if (thumb) out[token] = thumb;
+  });
+  return json_({ ok: true, photos: out });
+}
+
+function adminList_() {
+  var sh = couplesSheet_();
+  ensureHeaders_(sh, ['Team', SHORT_LINK_HEADER, LAST_SECTIONS_HEADER]);
+  var headers = headerRow_(sh);
+  var last = sh.getLastRow();
+  var couples = [];
   var fieldMap = plannerFieldsByToken_();
   if (last >= 2) {
     var values = sh.getRange(2, 1, last - 1, headers.length).getValues();
@@ -2649,7 +2694,7 @@ function adminList_() {
       var dateCol = headers.indexOf('Event Date');
       var date = dayOf_(get('Event Date'), dateCol === -1 ? '' : display[index][dateCol]);
       var summary = coupleSummary_(get, txt, date);
-      summary.photo = listThumb_(photos[norm_(summary.token)] || '');
+      summary.photo = '';
       summary.fields = fieldMap[norm_(summary.token)] || {};
       couples.push(summary);
     });
