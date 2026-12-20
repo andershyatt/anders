@@ -28,6 +28,11 @@ export function cachedPhotoMatches(cached: CachedCouplePhoto | undefined, photoK
   return Boolean(cached?.dataUrl && photoKey && cached.photoKey === photoKey)
 }
 
+/** True when the list payload named a photo key, including an explicit empty key for no photo. */
+export function couplePhotoKeyKnown(couple: { photoKey?: string; fields?: Record<string, string> }): boolean {
+  return couple.photoKey !== undefined || Boolean(couple.fields?.['Couple photo']?.trim())
+}
+
 /** Tokens whose photo is missing or no longer matches the sheet key. */
 export function tokensNeedingPhotoFetch(
   couples: Array<{ token: string; photo?: string; photoKey?: string; fields?: Record<string, string> }>,
@@ -36,13 +41,38 @@ export function tokensNeedingPhotoFetch(
   return couples.flatMap((couple) => {
     if (!couple.token) return []
     const photoKey = couplePhotoKey(couple)
-    const knownSource = Boolean(photoKey || couple.photoKey !== undefined || couple.fields)
-    if (!knownSource) return couple.photo?.startsWith('data:image') ? [] : [couple.token]
-    if (!photoKey) return []
+    if (!photoKey) {
+      // Unknown/blank keys are not proof the couple has no photo. Fetch unless a thumbnail is already inline.
+      if (!couplePhotoKeyKnown(couple)) return couple.photo?.startsWith('data:image') ? [] : [couple.token]
+      return []
+    }
     if (cachedPhotoMatches(cached[couple.token], photoKey)) return []
     if (couple.photo?.startsWith('data:image') && (!couple.photoKey || couple.photoKey === photoKey)) return []
     return [couple.token]
   })
+}
+
+/**
+ * Apply an IndexedDB hit to a pipeline card.
+ * A blank photoKey is not treated as "no photo": that used to wipe the shared Planner cache.
+ */
+export function hydrateCouplePhoto<T extends { token: string; photo?: string; photoKey?: string; fields?: Record<string, string> }>(
+  couple: T,
+  cached: CachedCouplePhoto | undefined,
+): T {
+  const photoKey = couplePhotoKey(couple)
+  if (!photoKey) {
+    if (couplePhotoKeyKnown(couple) && couple.photoKey === '') {
+      return { ...couple, photoKey: '', photo: '' }
+    }
+    if (cached?.dataUrl) return { ...couple, photo: cached.dataUrl, photoKey: couple.photoKey || cached.photoKey }
+    return couple
+  }
+  if (cached?.dataUrl && (!cached.photoKey || cached.photoKey === photoKey)) {
+    return { ...couple, photoKey, photo: cached.dataUrl }
+  }
+  if (cached?.photoKey && cached.photoKey !== photoKey) return { ...couple, photoKey, photo: '' }
+  return { ...couple, photoKey }
 }
 
 function hasIndexedDb(): boolean {

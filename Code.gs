@@ -2701,6 +2701,8 @@ function adminList_() {
   var last = sh.getLastRow();
   var couples = [];
   var fieldMap = plannerFieldsByToken_();
+  // plannerFieldsByToken_ skips Couple photo, so read sheet URLs here. photoKey_ does not open Drive.
+  var photoUrls = plannerPhotoUrls_();
   if (last >= 2) {
     var values = sh.getRange(2, 1, last - 1, headers.length).getValues();
     var display = sh.getRange(2, 1, last - 1, headers.length).getDisplayValues();
@@ -2713,7 +2715,7 @@ function adminList_() {
       var summary = coupleSummary_(get, txt, date);
       summary.photo = '';
       summary.fields = fieldMap[norm_(summary.token)] || {};
-      summary.photoKey = photoKey_(summary.fields[PHOTO_FIELD] || '');
+      summary.photoKey = photoKey_(photoUrls[norm_(summary.token)] || '');
       couples.push(summary);
     });
   }

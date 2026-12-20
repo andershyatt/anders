@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   couplePhotoKey,
+  hydrateCouplePhoto,
   photoKeyFromSource,
   tokensNeedingPhotoFetch,
   writeCachedPhoto,
@@ -27,6 +28,25 @@ test('admin photo requests skip couples whose cached photo still matches', () =>
     changed: { token: 'changed', photoKey: 'file-old', dataUrl: 'data:image/jpeg;base64,old' },
   }
   assert.deepEqual(tokensNeedingPhotoFetch(couples, cached), ['changed'])
+})
+
+test('unknown photo keys still request a thumbnail instead of treating the couple as photo-less', () => {
+  const couples = [{ token: 'unknown', photo: '' }]
+  assert.deepEqual(tokensNeedingPhotoFetch(couples, {}), ['unknown'])
+})
+
+test('hydrate keeps a cached photo when the list omitted the photo key', () => {
+  const cached = { token: 'keep', photoKey: 'file-a', dataUrl: 'data:image/jpeg;base64,keep' }
+  const hydrated = hydrateCouplePhoto({ token: 'keep', photo: '' }, cached)
+  assert.equal(hydrated.photo, cached.dataUrl)
+  assert.equal(hydrated.photoKey, 'file-a')
+})
+
+test('hydrate hides a card photo when the backend says the couple has none, without needing a cache delete', () => {
+  const cached = { token: 'gone', photoKey: 'file-a', dataUrl: 'data:image/jpeg;base64,keep' }
+  const hydrated = hydrateCouplePhoto({ token: 'gone', photoKey: '', photo: '' }, cached)
+  assert.equal(hydrated.photo, '')
+  assert.equal(hydrated.photoKey, '')
 })
 
 test('couple photo key falls back to the planner Couple photo field', () => {
