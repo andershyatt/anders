@@ -409,17 +409,6 @@ export default function GigNotebook({
         />
       </Section>
 
-      <Section title="Additional Notes" tag="shared with planner" summary={writtenSummary(fields.Notes)} defaultOpen={false}>
-        <textarea
-          id={`shared-notes-${couple.token}`}
-          aria-label="Additional Notes"
-          rows={4}
-          value={fields.Notes ?? ''}
-          readOnly={readOnly}
-          onChange={(event) => change({ ...couple, fields: { ...fields, Notes: event.target.value } })}
-        />
-      </Section>
-
       <Section title="Songs to learn" tag="shared with planner" summary={learnSongSummary(fields['Songs to learn'])} defaultOpen={false}>
         <textarea
           rows={4}
@@ -481,6 +470,17 @@ export default function GigNotebook({
       )}
       <Section title="Other details" tag="from planner" summary={otherDetailSummary(couple)} defaultOpen={startOpen}>
         <ReadRows rows={otherDetailRows(fields, couple.gigType)} empty="Nothing else from the planner yet." />
+        <label htmlFor={`shared-notes-${couple.token}`}>
+          Additional Notes <span className="pipeline-tag">shared with planner</span>
+        </label>
+        <textarea
+          id={`shared-notes-${couple.token}`}
+          aria-label="Additional Notes"
+          rows={4}
+          value={fields.Notes ?? ''}
+          readOnly={readOnly}
+          onChange={(event) => change({ ...couple, fields: { ...fields, Notes: event.target.value } })}
+        />
       </Section>
     </div>
     </NotebookReadOnly.Provider>

@@ -33,6 +33,8 @@ export interface PlannerLoadSuccess {
   services: BookedServices
   /** Inline image for the planner. Null when the couple has not sent one. */
   photo: { dataUrl: string } | null
+  /** Drive file id for the stored couple photo. Blank when there is no photo. */
+  photoKey?: string
   /** Reception floor plan. Null when the couple has not sent one. */
   floorPlan: { name: string; url: string } | null
   /** Sheet-only setting. Never render the question itself. */
@@ -185,6 +187,7 @@ export function parsePlannerLoad(value: unknown): PlannerLoadResult | null {
     timelinePdf: parsePlannerFile(record.timelinePdf),
     services: parseServices(record.services),
     photo: parseLoadedPhoto(record.photo),
+    photoKey: typeof record.photoKey === 'string' ? record.photoKey.trim() : '',
     floorPlan: parseFloorPlan(record.floorPlan),
     genderNeutral: record.genderNeutral === true,
     bookingStatus: bookingStatusText(record.bookingStatus),
@@ -405,12 +408,14 @@ export async function importPlaylist(
   }
 }
 
-export async function loadPlannerPhoto(token: string): Promise<{ dataUrl: string } | null> {
+export async function loadPlannerPhoto(token: string): Promise<{ dataUrl: string; photoKey: string } | null> {
   try {
     const response = await fetchScript({ action: 'loadPhoto', c: token })
     const record = asRecord(await readJson(response))
     if (!record || record.ok !== true) return null
-    return parseLoadedPhoto(record.photo)
+    const photo = parseLoadedPhoto(record.photo)
+    if (!photo) return null
+    return { dataUrl: photo.dataUrl, photoKey: typeof record.photoKey === 'string' ? record.photoKey.trim() : '' }
   } catch {
     return null
   }

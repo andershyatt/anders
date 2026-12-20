@@ -440,6 +440,7 @@ export function danceSummary(couple: PipelineCouple): string {
 export function otherDetailSummary(couple: PipelineCouple): string {
   const fields = couple.fields ?? {}
   let filled = 0
+  if (displayValue(fields.Notes ?? '')) filled += 1
   for (const [key, raw] of Object.entries(fields)) {
     if (SKIP_OTHER.has(key) || key.startsWith('Photo Booth:')) continue
     if (displayValue(raw)) filled += 1
@@ -470,6 +471,7 @@ export function ensureCouple(couple: PipelineCouple): PipelineCouple {
     attendant: couple.attendant ?? { ...EMPTY_ATTENDANT },
     pskPaid: couple.pskPaid === true,
     bookingTasks: normalizeBookingTasks(couple.bookingTasks),
+    photoKey: couple.photoKey ?? '',
   }
 }
 

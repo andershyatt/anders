@@ -18,14 +18,11 @@ export function readPipelineCache(): PipelineCouple[] | null {
 }
 
 export function writePipelineCache(couples: PipelineCouple[]) {
+  const slim = couples.map((couple) => ({ ...couple, photo: '' }))
   try {
-    localStorage.setItem(KEY, JSON.stringify(couples))
+    localStorage.setItem(KEY, JSON.stringify(slim))
   } catch {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(couples.map((couple) => ({ ...couple, photo: '' }))))
-    } catch {
-      /* Ignore a full cache. The list still renders from the network. */
-    }
+    /* Ignore a full cache. Photos live in the shared IndexedDB cache. */
   }
 }
 

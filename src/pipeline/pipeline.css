@@ -1449,6 +1449,18 @@ a.pipeline-open:hover {
   text-align: left;
 }
 
+.pipeline-playlist-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0.35rem 0;
+}
+
+.pipeline-playlist-choice span {
+  min-width: 0;
+}
+
 .pipeline-suggest {
   position: relative;
 }

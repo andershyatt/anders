@@ -198,6 +198,27 @@ export function playlistChoices(detail: PipelineDetail): Array<{ key: string; la
   })
 }
 
+export function playlistSongCountLabel(count: number): string {
+  return count === 1 ? '1 song' : `${count} songs`
+}
+
+/** Day-of cheat sheet lines for a private last dance. Blank when the couple declined or left it empty. */
+export function privateLastDanceCheatLines(detail: PipelineDetail): string[] {
+  if (field(detail, 'Private last dance wanted').toLowerCase() === 'no') return []
+  const format = field(detail, 'Private last dance format')
+  const songs = parseSongList(field(detail, 'Private last dance'))
+  const lines = songs.length
+    ? songs.map(songLine).map((line) => (format ? `${line} [${format}]` : line))
+    : field(detail, 'Private last dance')
+        .split(/\n+/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => (format ? `${line} [${format}]` : line))
+  const notes = field(detail, 'Private last dance notes')
+  if (notes) lines.push(notes)
+  return lines
+}
+
 export function groupedText(groups: SongGroup[]): string {
   return groups
     .filter((group) => group.lines.length > 0)

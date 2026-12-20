@@ -46,6 +46,8 @@ export interface PipelineCouple {
   genderNeutral: boolean
   knownVenue: boolean
   photo: string
+  /** Drive file id (or other cheap source key) for the couple photo. Absent on an older backend. */
+  photoKey?: string
   totalFee: string
   totalPaid: boolean
   retainer: string

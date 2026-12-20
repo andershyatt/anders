@@ -12,7 +12,7 @@ import {
 } from '../planner/fields'
 import { formatCoupleDate, normalizePlannerTime } from '../planner/format'
 import type { PipelineDetail } from './types'
-import { field, parseSongList, songLine } from './songs'
+import { field, parseSongList, privateLastDanceCheatLines, songLine } from './songs'
 
 export type SheetNode =
   | { kind: 'title' | 'heading' | 'text' | 'bullet'; text: string }
@@ -516,6 +516,7 @@ export function cheatSheetNodes(detail: PipelineDetail): SheetNode[] {
       lines: [field(detail, 'Slow songs preference'), ...cheatLines(field(detail, 'Slow dance songs'))].filter(Boolean),
     },
     { label: 'LAST SONG OF THE NIGHT', lines: cheatLines(field(detail, 'Last song of the night with guests')) },
+    { label: 'PRIVATE LAST DANCE', lines: privateLastDanceCheatLines(detail) },
     {
       label: 'DO NOT PLAY',
       lines: cheatLines(field(detail, 'Do not play songs')).concat(cheatLines(field(detail, 'Do-not-play list'))).slice(0, 20),
@@ -528,6 +529,7 @@ export function cheatSheetNodes(detail: PipelineDetail): SheetNode[] {
     'OPEN DANCING',
     'SLOW SONGS',
     'LAST SONG OF THE NIGHT',
+    'PRIVATE LAST DANCE',
     'DO NOT PLAY',
   ])
   for (const section of sections) {

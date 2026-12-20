@@ -166,6 +166,7 @@ function coupleOf(value: unknown): PipelineCouple | null {
     genderNeutral: record.genderNeutral === true,
     knownVenue: record.knownVenue !== false,
     photo: text(record.photo),
+    photoKey: text(record.photoKey),
     fields: fieldsOf(record.fields),
     gigType: gigTypeOf(text(record.gigType) || text(record.eventType)),
     moreInfo: text(record.moreInfo),

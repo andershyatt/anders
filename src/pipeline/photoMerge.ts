@@ -14,6 +14,9 @@ export function keepCachedPhoto(fresh: string | undefined, cached: string | unde
 export function mergeCouplePhotos(list: PipelineCouple[], previous: PipelineCouple[]): PipelineCouple[] {
   return list.map((item) => {
     const local = previous.find((couple) => couple.token === item.token)
+    if (item.photoKey && local?.photoKey && item.photoKey !== local.photoKey) {
+      return { ...item, photo: item.photo.startsWith('data:image') ? item.photo : '' }
+    }
     return { ...item, photo: keepCachedPhoto(item.photo, local?.photo) }
   })
 }

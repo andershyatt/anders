@@ -109,6 +109,19 @@ export const FIXTURE_COUPLES: PipelineCouple[] = [
       'Crowd party rating': '8',
       'How late is the photographer scheduled?': 'Through the sparkler exit',
       Photographer: 'Northlight Photo',
+      'Cocktail hour songs': JSON.stringify([
+        { title: 'Lovely Day', artist: 'Bill Withers', artwork: '', mustPlay: true, note: '' },
+        { title: 'September', artist: 'Earth, Wind & Fire', artwork: '', mustPlay: false, note: '' },
+      ]),
+      'Dinner songs': JSON.stringify([{ title: 'The Way You Look Tonight', artist: 'Frank Sinatra', artwork: '', mustPlay: false, note: '' }]),
+      'Open dancing songs': JSON.stringify([
+        { title: 'September', artist: 'Earth, Wind & Fire', artwork: '', mustPlay: true, note: '' },
+        { title: 'Dancing Queen', artist: 'ABBA', artwork: '', mustPlay: false, note: '' },
+        { title: 'I Wanna Dance with Somebody', artist: 'Whitney Houston', artwork: '', mustPlay: false, note: '' },
+      ]),
+      'Private last dance wanted': 'Yes',
+      'Private last dance': 'God Only Knows – The Beach Boys',
+      'Private last dance format': "DJ, Full",
     },
   }),
   couple({

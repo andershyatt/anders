@@ -50,3 +50,9 @@ test('list refresh keeps a cached thumbnail when the server omitted photos', () 
   const merged = mergeCouplePhotos([couple('a', '')], [couple('a', cached)])
   assert.equal(merged[0]?.photo, cached)
 })
+
+test('list refresh drops a cached thumbnail when the photo key changed', () => {
+  const cached = { ...couple('a', 'data:image/jpeg;base64,abc'), photoKey: 'old-file' }
+  const fresh = { ...couple('a', ''), photoKey: 'new-file' }
+  assert.equal(mergeCouplePhotos([fresh], [cached])[0]?.photo, '')
+})

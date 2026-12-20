@@ -4,7 +4,7 @@ import { formatCoupleDate } from '../planner/format'
 import type { PipelineDetail } from './types'
 import { usesDjOnlyTemplate, usesLiveOnlyTemplate } from '../planner/fields'
 import { sheetTitle } from './files'
-import { field, parseSongList, songLine } from './songs'
+import { field, parseSongList, privateLastDanceCheatLines, songLine } from './songs'
 
 function escapeXml(text: string): string {
   return text
@@ -137,6 +137,7 @@ export function cheatSheetParagraphs(detail: PipelineDetail): string[] {
       lines: [field(detail, 'Slow songs preference'), ...linesOf(field(detail, 'Slow dance songs'))].filter(Boolean),
     },
     { label: 'LAST SONG OF THE NIGHT', lines: linesOf(field(detail, 'Last song of the night with guests')) },
+    { label: 'PRIVATE LAST DANCE', lines: privateLastDanceCheatLines(detail) },
     { label: 'DO NOT PLAY', lines: linesOf(field(detail, 'Do not play songs')).concat(linesOf(field(detail, 'Do-not-play list'))).slice(0, 20) },
   ]
   const liveOnlySkip = new Set([
@@ -146,6 +147,7 @@ export function cheatSheetParagraphs(detail: PipelineDetail): string[] {
     'OPEN DANCING',
     'SLOW SONGS',
     'LAST SONG OF THE NIGHT',
+    'PRIVATE LAST DANCE',
     'DO NOT PLAY',
   ])
   for (const section of sections) {

@@ -21,8 +21,7 @@ export function prefetchBookedPlanners(key: string, couples: PipelineCouple[]) {
         if (!parsed || !parsed.ok) continue
         const token = item && typeof item === 'object' && 'token' in item && typeof item.token === 'string' ? item.token : ''
         if (!token) continue
-        const previous = readPlannerCache(token)
-        writePlannerCache(token, parsed.photo ? parsed : { ...parsed, photo: previous?.photo ?? null })
+        writePlannerCache(token, parsed)
       }
     })
     .catch(() => {
