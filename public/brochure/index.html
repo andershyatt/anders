@@ -154,8 +154,8 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .fields{display:grid;gap:14px;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
 .field label{display:block;font-weight:500;margin:0 0 4px}
 .field .hint{display:block;color:var(--muted);font-size:.86rem;margin:-2px 0 6px}
-.field input,.field textarea{width:100%;font:inherit;color:inherit;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fffdfa;min-height:46px}
-.field input:focus,.field textarea:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(--accent-soft)}
+.field input,.field textarea,.field select{width:100%;font:inherit;color:inherit;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fffdfa;min-height:46px}
+.field input:focus,.field textarea:focus,.field select:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(--accent-soft)}
 .field textarea{min-height:90px;resize:vertical}
 .row2{display:grid;gap:14px;grid-template-columns:1fr 1fr}
 .tip{margin:0;padding:12px 14px;background:var(--accent-soft);border-radius:10px;color:#5a4330;font-size:.92rem}
@@ -194,6 +194,8 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .btn{font-family:inherit}
 .btn:disabled{cursor:progress;opacity:.8}
 .field input.invalid{border-color:#a8452a}
+.field select{-webkit-appearance:none;appearance:none;padding-right:38px;cursor:pointer;background-color:#fffdfa;background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 20 20%27 fill=%27none%27 stroke=%27%234a4036%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M5 7.5l5 5 5-5%27/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:18px 18px}
+.field select:invalid,.field select option[value=""]{color:inherit}
 .field .field-err{display:block;color:#8a3b1f;font-size:.88rem;margin:6px 0 0}
 .field .field-err:empty{display:none}
 .req{color:var(--accent);font-weight:600}
@@ -234,6 +236,8 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
   .head{grid-template-areas:"title title" "unit price";grid-template-columns:minmax(0,1fr) auto;padding-right:0}
   .opt:not(.noimg) .head{grid-column:1 / -1;grid-row:2;margin-top:8px}
   .opt:not(.noimg) .detail{grid-row:3}
+  /* Phones: stack start/end times so "Select a time" is never cut off in the dropdowns. */
+  .row2{grid-template-columns:1fr;gap:12px}
 }
 /* Tablet-width desktop with the summary sidebar (960-1019px): same stacked header */
 @media (min-width:960px) and (max-width:1019px){
@@ -348,11 +352,12 @@ a[href^="tel:"]{white-space:nowrap}
 
   <section class="block" aria-labelledby="whenH">
     <h2 id="whenH">3. When is this happening?</h2>
-    <p class="lede">Optional for now. An estimate is fine; the times can always be adjusted later.</p>
+    <p class="lede">An estimate for the times is fine; they can always be adjusted later.</p>
     <div class="fields">
       <div class="field">
-        <label for="fName">Your names</label>
-        <input id="fName" type="text" autocomplete="name" placeholder="e.g. Sarah &amp; Mike">
+        <label for="fName">Your names <span class="req" aria-hidden="true">*</span></label>
+        <input id="fName" type="text" autocomplete="name" placeholder="e.g. Sarah &amp; Mike" required aria-required="true" aria-describedby="nameErr">
+        <span class="field-err" id="nameErr" role="alert"></span>
       </div>
       <div class="field">
         <label for="fEmail">Your email <span class="req" aria-hidden="true">*</span></label>
@@ -360,28 +365,29 @@ a[href^="tel:"]{white-space:nowrap}
         <span class="field-err" id="emailErr" role="alert"></span>
       </div>
       <div class="field">
-        <label for="fDate">Wedding date</label>
-        <input id="fDate" type="date">
+        <label for="fDate">Wedding date <span class="req" aria-hidden="true">*</span></label>
+        <input id="fDate" type="date" required aria-required="true" aria-describedby="dateErr">
+        <span class="field-err" id="dateErr" role="alert"></span>
       </div>
       <p class="tip">Most couples book music to start up to 30 minutes prior to the ceremony start time, so that there is music playing as guests arrive.</p>
       <div class="row2">
         <div class="field">
           <label for="fStart">Music start time</label>
-          <input id="fStart" type="time" step="900">
+          <select id="fStart"><option value="">Select a time</option><option value="09:00">9:00 AM</option><option value="09:30">9:30 AM</option><option value="10:00">10:00 AM</option><option value="10:30">10:30 AM</option><option value="11:00">11:00 AM</option><option value="11:30">11:30 AM</option><option value="12:00">12:00 PM</option><option value="12:30">12:30 PM</option><option value="13:00">1:00 PM</option><option value="13:30">1:30 PM</option><option value="14:00">2:00 PM</option><option value="14:30">2:30 PM</option><option value="15:00">3:00 PM</option><option value="15:30">3:30 PM</option><option value="16:00">4:00 PM</option><option value="16:30">4:30 PM</option><option value="17:00">5:00 PM</option><option value="17:30">5:30 PM</option><option value="18:00">6:00 PM</option><option value="18:30">6:30 PM</option><option value="19:00">7:00 PM</option><option value="19:30">7:30 PM</option><option value="20:00">8:00 PM</option><option value="20:30">8:30 PM</option><option value="21:00">9:00 PM</option><option value="21:30">9:30 PM</option><option value="22:00">10:00 PM</option><option value="22:30">10:30 PM</option><option value="23:00">11:00 PM</option><option value="23:30">11:30 PM</option><option value="00:00">12:00 AM</option><option value="00:30">12:30 AM</option><option value="01:00">1:00 AM</option><option value="01:30">1:30 AM</option><option value="02:00">2:00 AM</option></select>
         </div>
         <div class="field">
           <label for="fEnd">Music end time</label>
-          <input id="fEnd" type="time" step="900">
+          <select id="fEnd"><option value="">Select a time</option><option value="09:00">9:00 AM</option><option value="09:30">9:30 AM</option><option value="10:00">10:00 AM</option><option value="10:30">10:30 AM</option><option value="11:00">11:00 AM</option><option value="11:30">11:30 AM</option><option value="12:00">12:00 PM</option><option value="12:30">12:30 PM</option><option value="13:00">1:00 PM</option><option value="13:30">1:30 PM</option><option value="14:00">2:00 PM</option><option value="14:30">2:30 PM</option><option value="15:00">3:00 PM</option><option value="15:30">3:30 PM</option><option value="16:00">4:00 PM</option><option value="16:30">4:30 PM</option><option value="17:00">5:00 PM</option><option value="17:30">5:30 PM</option><option value="18:00">6:00 PM</option><option value="18:30">6:30 PM</option><option value="19:00">7:00 PM</option><option value="19:30">7:30 PM</option><option value="20:00">8:00 PM</option><option value="20:30">8:30 PM</option><option value="21:00">9:00 PM</option><option value="21:30">9:30 PM</option><option value="22:00">10:00 PM</option><option value="22:30">10:30 PM</option><option value="23:00">11:00 PM</option><option value="23:30">11:30 PM</option><option value="00:00">12:00 AM</option><option value="00:30">12:30 AM</option><option value="01:00">1:00 AM</option><option value="01:30">1:30 AM</option><option value="02:00">2:00 AM</option></select>
         </div>
       </div>
       <div class="row2" id="boothTimes" hidden>
         <div class="field">
           <label for="fBoothStart">Photo booth start time</label>
-          <input id="fBoothStart" type="time" step="900">
+          <select id="fBoothStart"><option value="">Select a time</option><option value="09:00">9:00 AM</option><option value="09:30">9:30 AM</option><option value="10:00">10:00 AM</option><option value="10:30">10:30 AM</option><option value="11:00">11:00 AM</option><option value="11:30">11:30 AM</option><option value="12:00">12:00 PM</option><option value="12:30">12:30 PM</option><option value="13:00">1:00 PM</option><option value="13:30">1:30 PM</option><option value="14:00">2:00 PM</option><option value="14:30">2:30 PM</option><option value="15:00">3:00 PM</option><option value="15:30">3:30 PM</option><option value="16:00">4:00 PM</option><option value="16:30">4:30 PM</option><option value="17:00">5:00 PM</option><option value="17:30">5:30 PM</option><option value="18:00">6:00 PM</option><option value="18:30">6:30 PM</option><option value="19:00">7:00 PM</option><option value="19:30">7:30 PM</option><option value="20:00">8:00 PM</option><option value="20:30">8:30 PM</option><option value="21:00">9:00 PM</option><option value="21:30">9:30 PM</option><option value="22:00">10:00 PM</option><option value="22:30">10:30 PM</option><option value="23:00">11:00 PM</option><option value="23:30">11:30 PM</option><option value="00:00">12:00 AM</option><option value="00:30">12:30 AM</option><option value="01:00">1:00 AM</option><option value="01:30">1:30 AM</option><option value="02:00">2:00 AM</option></select>
         </div>
         <div class="field">
           <label for="fBoothEnd">Photo booth end time</label>
-          <input id="fBoothEnd" type="time" step="900">
+          <select id="fBoothEnd"><option value="">Select a time</option><option value="09:00">9:00 AM</option><option value="09:30">9:30 AM</option><option value="10:00">10:00 AM</option><option value="10:30">10:30 AM</option><option value="11:00">11:00 AM</option><option value="11:30">11:30 AM</option><option value="12:00">12:00 PM</option><option value="12:30">12:30 PM</option><option value="13:00">1:00 PM</option><option value="13:30">1:30 PM</option><option value="14:00">2:00 PM</option><option value="14:30">2:30 PM</option><option value="15:00">3:00 PM</option><option value="15:30">3:30 PM</option><option value="16:00">4:00 PM</option><option value="16:30">4:30 PM</option><option value="17:00">5:00 PM</option><option value="17:30">5:30 PM</option><option value="18:00">6:00 PM</option><option value="18:30">6:30 PM</option><option value="19:00">7:00 PM</option><option value="19:30">7:30 PM</option><option value="20:00">8:00 PM</option><option value="20:30">8:30 PM</option><option value="21:00">9:00 PM</option><option value="21:30">9:30 PM</option><option value="22:00">10:00 PM</option><option value="22:30">10:30 PM</option><option value="23:00">11:00 PM</option><option value="23:30">11:30 PM</option><option value="00:00">12:00 AM</option><option value="00:30">12:30 AM</option><option value="01:00">1:00 AM</option><option value="01:30">1:30 AM</option><option value="02:00">2:00 AM</option></select>
         </div>
       </div>
       <p class="warn" id="timeWarn" role="status" hidden></p>
@@ -405,11 +411,10 @@ a[href^="tel:"]{white-space:nowrap}
     <div><dt>Remaining balance</dt><dd id="tBal">$0</dd></div>
   </dl>
   <p class="fine">Your date is reserved once the contract is signed and the retainer is paid. This is an estimate; final pricing is confirmed in your proposal, which will include the description of services, the contract and payment terms.</p>
-  <button type="button" class="btn" id="sendBtn" aria-describedby="sendNote">
+  <button type="button" class="btn" id="sendBtn">
     <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>
     Send my selections
   </button>
-  <span class="btn-note" id="sendNote">Sends your selections straight to Anders. Please include your email in section 3 so he can reply with your proposal.</span>
   <p class="sent" id="sendOk" role="status" hidden></p>
   <p class="msg" id="sendMsg" role="alert"></p>
   <div class="talk">
@@ -570,7 +575,7 @@ a[href^="tel:"]{white-space:nowrap}
     return L.join("\n");
   }
 
-  document.addEventListener("change", function(e){ if (e.target.matches("input")) render(); });
+  document.addEventListener("change", function(e){ if (e.target.matches("input, select")) render(); });
 
   // "Show more" / "Show less" on repeated service sections. The button sits inside the card's <label>,
   // so every event is stopped (and the click's default cancelled) to never select or toggle the card.
@@ -603,11 +608,17 @@ a[href^="tel:"]{white-space:nowrap}
   var sending = false;
   var SEND_LABEL = "Send my selections";
   var FAIL_MSG = "Something went wrong sending your selections — please try again, or email " + C.email + " directly.";
-  function setEmailError(msg){
-    $("emailErr").textContent = msg || "";
-    $("fEmail").classList.toggle("invalid", !!msg);
-    if (msg) $("fEmail").setAttribute("aria-invalid", "true"); else $("fEmail").removeAttribute("aria-invalid");
+  function setFieldError(id, errId, msg){
+    $(errId).textContent = msg || "";
+    $(id).classList.toggle("invalid", !!msg);
+    if (msg) $(id).setAttribute("aria-invalid", "true"); else $(id).removeAttribute("aria-invalid");
   }
+  function setEmailError(msg){ setFieldError("fEmail", "emailErr", msg); }
+  function setNameError(msg){ setFieldError("fName", "nameErr", msg); }
+  function setDateError(msg){ setFieldError("fDate", "dateErr", msg); }
+  // Clear a required-field error as soon as the couple types or picks a value.
+  $("fName").addEventListener("input", function(){ if ($("nameErr").textContent && $("fName").value.trim()) setNameError(""); });
+  ["input","change"].forEach(function(ev){ $("fDate").addEventListener(ev, function(){ if ($("dateErr").textContent && parseDate($("fDate").value)) setDateError(""); }); });
   $("fEmail").addEventListener("input", function(){ if ($("emailErr").textContent && EMAIL_RE.test($("fEmail").value.trim())) setEmailError(""); });
 
   function payload(s){
@@ -662,16 +673,26 @@ a[href^="tel:"]{white-space:nowrap}
       setTimeout(function(){ f.focus({preventScroll:true}); }, 400);
       return;
     }
+    // Required Section 3 fields, checked in visual order: Your names -> Your email -> Wedding date.
+    // Every missing/invalid one is marked; the page scrolls to and focuses the first.
+    var firstBad = null, firstMsg = "";
+    function bad(el, msg){ if (!firstBad){ firstBad = el; firstMsg = msg; } }
+    if (!$("fName").value.trim()){ var nm = "Please add your names so Anders knows who this is from."; setNameError(nm); bad($("fName"), nm); }
+    else setNameError("");
     var email = $("fEmail").value.trim();
     if (!EMAIL_RE.test(email)){
       var m = email ? "Please check your email address — it should look like you@example.com." : "Please add your email so Anders can send you your proposal.";
-      setEmailError(m);
-      $("sendMsg").textContent = m;
-      $("fEmail").scrollIntoView({behavior:"smooth", block:"center"});
-      setTimeout(function(){ $("fEmail").focus({preventScroll:true}); }, 400);
+      setEmailError(m); bad($("fEmail"), m);
+    } else setEmailError("");
+    if (!parseDate($("fDate").value)){ var dm = "Please add your wedding date."; setDateError(dm); bad($("fDate"), dm); }
+    else setDateError("");
+    if (firstBad){
+      $("sendMsg").textContent = firstMsg;
+      firstBad.scrollIntoView({behavior:"smooth", block:"center"});
+      setTimeout(function(){ firstBad.focus({preventScroll:true}); }, 400);
       return;
     }
-    setEmailError(""); $("sendMsg").textContent = "";
+    $("sendMsg").textContent = "";
     var data = payload(s);
     setSending(true);
     fetch(C.submitUrl, {
