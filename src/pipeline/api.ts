@@ -166,7 +166,7 @@ function coupleOf(value: unknown): PipelineCouple | null {
     genderNeutral: record.genderNeutral === true,
     knownVenue: record.knownVenue !== false,
     photo: text(record.photo),
-    photoKey: text(record.photoKey),
+    photoKey: typeof record.photoKey === 'string' ? record.photoKey.trim() : undefined,
     fields: fieldsOf(record.fields),
     gigType: gigTypeOf(text(record.gigType) || text(record.eventType)),
     moreInfo: text(record.moreInfo),
@@ -226,23 +226,64 @@ export async function adminList(key: string): Promise<{ couples: PipelineCouple[
   return { couples: withPhotos, leadSources }
 }
 
-const PHOTO_BATCH = 8
+export const PHOTO_BATCH = 8
 
-/** Load pipeline thumbnails after the list is already on screen. */
-export async function adminPhotos(key: string, tokens: string[]): Promise<Record<string, string>> {
+export interface AdminPhotoBatch {
+  photos: Record<string, string>
+  photoKeys: Record<string, string>
+}
+
+function photoKeysOf(value: unknown): Record<string, string> {
+  const record = asRecord(value) ?? {}
+  const keys: Record<string, string> = {}
+  for (const [token, item] of Object.entries(record)) {
+    if (!token) continue
+    keys[token] = text(item).trim()
+  }
+  return keys
+}
+
+async function photosOf(value: unknown): Promise<Record<string, string>> {
+  const record = asRecord(value) ?? {}
   const photos: Record<string, string> = {}
+  for (const [token, item] of Object.entries(record)) {
+    const photo = text(item)
+    if (!token || !photo) continue
+    photos[token] = photo.startsWith('data:image') ? await thumbnailDataUrl(photo) : photo
+  }
+  return photos
+}
+
+function authFailure(reason: unknown): boolean {
+  return reason instanceof Error && (reason.message === 'unauthorized' || reason.message === 'forbidden')
+}
+
+/** Load pipeline thumbnails after the list is already on screen. Failed batches keep earlier photos. */
+export async function adminPhotos(
+  key: string,
+  tokens: string[],
+  onBatch?: (batch: AdminPhotoBatch) => void | Promise<void>,
+): Promise<AdminPhotoBatch> {
+  const photos: Record<string, string> = {}
+  const photoKeys: Record<string, string> = {}
   for (let index = 0; index < tokens.length; index += PHOTO_BATCH) {
     const chunk = tokens.slice(index, index + PHOTO_BATCH)
     if (!chunk.length) continue
-    const data = await postAdmin({ action: 'adminPhotos', key, tokens: chunk })
-    const record = asRecord(data.photos) ?? {}
-    for (const [token, value] of Object.entries(record)) {
-      const photo = text(value)
-      if (!token || !photo) continue
-      photos[token] = photo.startsWith('data:image') ? await thumbnailDataUrl(photo) : photo
+    try {
+      const data = await postAdmin({ action: 'adminPhotos', key, tokens: chunk })
+      const batch: AdminPhotoBatch = {
+        photos: await photosOf(data.photos),
+        photoKeys: photoKeysOf(data.photoKeys),
+      }
+      Object.assign(photos, batch.photos)
+      Object.assign(photoKeys, batch.photoKeys)
+      await onBatch?.(batch)
+    } catch (reason) {
+      if (authFailure(reason)) throw reason
+      /* Keep photos from earlier batches if this request fails or times out. */
     }
   }
-  return photos
+  return { photos, photoKeys }
 }
 
 export async function adminCouple(key: string, token: string): Promise<PipelineDetail> {

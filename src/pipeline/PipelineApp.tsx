@@ -24,7 +24,7 @@ import { clearPipelineCache, coupleLocallyEdited, readPipelineCache, writePipeli
 import { keepCachedPhoto, mergeCouplePhotos } from './photoMerge'
 import {
   couplePhotoKey,
-  deleteCachedPhoto,
+  hydrateCouplePhoto,
   readCachedPhotos,
   tokensNeedingPhotoFetch,
   writeCachedPhoto,
@@ -286,22 +286,27 @@ export default function PipelineApp() {
 
   async function hydrateCachedPhotos(list: PipelineCouple[]) {
     const cached = await readCachedPhotos(list.map((couple) => couple.token).filter(Boolean))
+    return list.map((couple) => {
+      const next = hydrateCouplePhoto(couple, cached[couple.token])
+      const photoKey = couplePhotoKey(next)
+      if (photoKey && next.photo.startsWith('data:image') && !cached[couple.token]?.dataUrl) {
+        void writeCachedPhoto(couple.token, photoKey, next.photo)
+      }
+      return next
+    })
+  }
+
+  function applyPhotoBatch(batch: { photos: Record<string, string>; photoKeys: Record<string, string> }) {
     const apply = (couple: PipelineCouple) => {
-      const photoKey = couplePhotoKey(couple)
-      const hit = cached[couple.token]
-      if (!photoKey) {
-        if (hit) void deleteCachedPhoto(couple.token)
-        return { ...couple, photoKey, photo: '' }
-      }
-      if (hit?.dataUrl && (!hit.photoKey || hit.photoKey === photoKey)) return { ...couple, photoKey, photo: hit.dataUrl }
-      if (hit && hit.photoKey && hit.photoKey !== photoKey) return { ...couple, photoKey, photo: '' }
-      if (couple.photo.startsWith('data:image')) {
-        void writeCachedPhoto(couple.token, photoKey, couple.photo)
-        return { ...couple, photoKey }
-      }
-      return { ...couple, photoKey }
+      const photo = batch.photos[couple.token]
+      if (!photo) return couple
+      const photoKey = (batch.photoKeys[couple.token] || couplePhotoKey(couple)).trim()
+      void writeCachedPhoto(couple.token, photoKey, photo)
+      return { ...couple, photo, photoKey: photoKey || couple.photoKey }
     }
-    return list.map(apply)
+    setCouples((current) => current.map(apply))
+    serverList.current = serverList.current.map(apply)
+    writePipelineCache(serverList.current)
   }
 
   async function fillPhotos(nextKey: string, epoch: number) {
@@ -315,17 +320,10 @@ export default function PipelineApp() {
     const tokens = tokensNeedingPhotoFetch(serverList.current, cached)
     if (!tokens.length) return
     try {
-      const photos = await adminPhotos(nextKey, tokens)
-      if (epoch !== loadEpoch.current) return
-      const apply = (couple: PipelineCouple) => {
-        const photo = photos[couple.token]
-        if (!photo) return couple
-        void writeCachedPhoto(couple.token, couplePhotoKey(couple), photo)
-        return { ...couple, photo }
-      }
-      setCouples((current) => current.map(apply))
-      serverList.current = serverList.current.map(apply)
-      writePipelineCache(serverList.current)
+      await adminPhotos(nextKey, tokens, (batch) => {
+        if (epoch !== loadEpoch.current) return
+        applyPhotoBatch(batch)
+      })
     } catch {
       /* Cached thumbnails stay on the cards if the photo request fails. */
     }

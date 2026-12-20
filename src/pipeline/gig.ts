@@ -471,7 +471,7 @@ export function ensureCouple(couple: PipelineCouple): PipelineCouple {
     attendant: couple.attendant ?? { ...EMPTY_ATTENDANT },
     pskPaid: couple.pskPaid === true,
     bookingTasks: normalizeBookingTasks(couple.bookingTasks),
-    photoKey: couple.photoKey ?? '',
+    photoKey: couple.photoKey,
   }
 }
 
