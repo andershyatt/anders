@@ -420,6 +420,10 @@ function doPost(e) {
       try { return json_(publicPlaylist_(body)); }
       catch (err) { return json_({ ok: false, error: 'send_failed' }); }
     }
+    if (body.action === 'brochureSelection') {
+      try { return json_(brochureSelection_(body)); }
+      catch (err) { return json_({ ok: false, error: 'send_failed' }); }
+    }
     if (body.action === 'resolveSlug') return resolveSlug_(body.slug);
     if (body.action === 'load') return loadResponse_(body.c);
     if (body.action === 'loadPhoto') return loadPhoto_(body.c);
@@ -3363,6 +3367,99 @@ function publicPlaylist_(body) {
   if (typeof body.email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim())) {
     mail.replyTo = body.email.trim();
   }
+  MailApp.sendEmail(mail);
+  return { ok: true };
+}
+
+/**
+ * Package builder (/brochure/) "Send my selections". No couple token.
+ * Emails the couple's package, add-ons, estimate, timeline answers and notes to NOTIFY_EMAIL,
+ * with Reply-To set to the couple's email so Anders can reply directly.
+ * eventDate arrives as YYYY-MM-DD. Prices arrive as numbers.
+ */
+function brochureSelection_(body) {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'bad_request' };
+  var email = typeof body.email === 'string' ? body.email.trim() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return { ok: false, error: 'invalid_email' };
+
+  function textOr_(value, fallback, max) {
+    var text = value == null ? '' : String(value).trim();
+    if (max && text.length > max) text = text.substring(0, max);
+    return text || fallback;
+  }
+  function money_(value) {
+    var n = Number(value);
+    if (value == null || value === '' || !isFinite(n)) return '';
+    return '$' + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+  function yes_(value) { return value === true || value === 'true'; }
+  // Overtime is automatic from the entered times, in 30-minute steps (0.5 or 1). Older submissions without hours get no label.
+  function hoursLabel_(value) {
+    var n = Number(value);
+    if (!isFinite(n) || n <= 0) return '';
+    if (n === 0.5) return ' (30 min)';
+    return ' (' + n + (n === 1 ? ' hour' : ' hours') + ')';
+  }
+  function withPrice_(label, price) {
+    var m = money_(price);
+    return label + (m ? ' - ' + m : '');
+  }
+
+  var name = textOr_(body.coupleNames, '', 200);
+  var rawDate = textOr_(body.eventDate, '', 40);
+  var eventDate = rawDate ? friendlyDate_(rawDate) : '';
+  var venue = textOr_(body.venue, '', 300);
+  var packageName = textOr_(body.packageName, '(no package selected)', 200);
+
+  var timeline = body.timeline;
+  var musicStart = '', musicEnd = '', boothStart = '', boothEnd = '', timelineText = '';
+  if (timeline && typeof timeline === 'object') {
+    musicStart = textOr_(timeline.musicStart, '', 40);
+    musicEnd = textOr_(timeline.musicEnd, '', 40);
+    if (yes_(body.photoBooth)) {
+      boothStart = textOr_(timeline.photoBoothStart, '', 40);
+      boothEnd = textOr_(timeline.photoBoothEnd, '', 40);
+    }
+  } else {
+    timelineText = textOr_(timeline, '', 1000);
+  }
+  var notes = textOr_(body.notes, '(none)', 5000);
+  var summary = textOr_(body.summaryText, '', 10000);
+  var pageUrl = textOr_(body.pageUrl, '', 2000);
+
+  var lines = [
+    'Anders Hyatt Music - Package Builder Selections',
+    '',
+    'Names: ' + (name || '(not provided)'),
+    'Email: ' + email,
+    'Wedding date: ' + (eventDate || '(not provided)')
+  ];
+  if (venue) lines.push('Venue: ' + venue);
+
+  lines.push('', 'Selections:');
+  lines.push('Package: ' + withPrice_(packageName, body.packagePrice));
+  if (yes_(body.musicExtraHour)) lines.push('Add-on: ' + withPrice_('Music overtime' + hoursLabel_(body.musicExtraHours), body.musicExtraHourPrice));
+  if (yes_(body.photoBooth)) lines.push('Add-on: ' + withPrice_('Photo Booth', body.photoBoothPrice));
+  if (yes_(body.photoBooth) && yes_(body.photoBoothExtraHour)) lines.push('Add-on: ' + withPrice_('Photo Booth overtime' + hoursLabel_(body.photoBoothExtraHours), body.photoBoothExtraHourPrice));
+  var total = money_(body.estimateTotal), retainer = money_(body.retainer);
+  lines.push('', 'Estimated total: ' + (total || '(not provided)'));
+  lines.push('Retainer to hold the date: ' + (retainer || '(not provided)'));
+
+  lines.push('', 'Timeline:');
+  if (timelineText) {
+    lines.push(timelineText);
+  } else {
+    lines.push('Music start time: ' + (musicStart || '(not provided)'));
+    lines.push('Music end time: ' + (musicEnd || '(not provided)'));
+    if (boothStart) lines.push('Photo booth start time: ' + boothStart);
+    if (boothEnd) lines.push('Photo booth end time: ' + boothEnd);
+  }
+  lines.push('', 'Notes:', notes);
+  if (summary) lines.push('', '----------', "Couple's summary as shown on the page:", '', summary);
+  if (pageUrl) lines.push('', 'Sent from: ' + pageUrl);
+
+  var subject = 'Package selections' + (name ? ' from ' + name : '') + (eventDate ? ' (' + eventDate + ')' : '');
+  var mail = { to: NOTIFY_EMAIL, subject: subject, body: lines.join('\n'), replyTo: email };
   MailApp.sendEmail(mail);
   return { ok: true };
 }
