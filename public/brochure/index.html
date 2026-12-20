@@ -15,8 +15,8 @@
    Per-inquiry URL options (add to the link you send a couple):
      ?standard=4000            the "standard" price for this date
      &booth=1000               photo booth price override
-     &name=Sarah%20%26%20Mike  greeting name(s)
-     &date=2027-06-12          wedding date (YYYY-MM-DD)
+     &names=Sarah%20%26%20Mike greeting name(s), and pre-fills "Your names" (&name= also works)
+     &date=2027-06-12          wedding date, pre-fills "Wedding date" (YYYY-MM-DD, or MM/DD/YYYY)
      &package=angella          optional preselected package id
      &email=sarah%40example.com  optional prefill for "Your email"
    ===================================================================== */
@@ -30,7 +30,6 @@ window.AHM_CONFIG = {
   email: "anders@andershyattmusic.com",
   // "Send my selections" posts straight to the planner Apps Script (action: brochureSelection), which emails Anders.
   submitUrl: "https://script.google.com/macros/s/AKfycbweDhJdOC9RAn3TFy2G9ez4W0vyaMWF4MyNoyyE3KZvxLd0M8mZD-58X9ez9PqEf45GDQ/exec",
-  phone: "215-407-8454",
   consultUrl: "https://calendar.app.google/BjbJd19PsrgPRLuj7",
 
   // Each package = standard + offset (fixed dollar gaps). Hours = what it includes.
@@ -145,7 +144,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 /* General note (About Song Requests), shown once at the bottom of Section 1 */
 .note{background:var(--accent-soft);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:10px;padding:14px 18px;margin:0 0 20px}
 .note-after{margin:16px 0 0}
-/* Overtime is automatic, based on the start/end times entered in Section 3 */
+/* Overtime is automatic, based on the start/end times entered in Section 4 */
 .row2[hidden]{display:none}
 .note h3{font:var(--hw) calc(1.25rem * var(--hs))/1.2 var(--serif);margin:0 0 4px;color:var(--ink)}
 .note p{margin:0;color:var(--muted);font-size:.95rem;text-wrap:pretty}
@@ -177,6 +176,9 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .totals .grand{font:var(--hw) calc(1.5rem * var(--hs))/1.2 var(--serif);padding:4px 0}
 .totals .grand dd{font-family:var(--sans);font-size:1.25rem;font-weight:600}
 .totals dt,.totals dd{margin:0}
+.totals .bal{align-items:baseline}
+.totals .bal dd{white-space:nowrap}
+.totals .bal-note{font-weight:400;font-size:.86em;color:var(--muted);white-space:nowrap}
 .totals .ret dd{color:var(--accent);font-weight:600}
 .fine{color:var(--muted);font-size:.84rem;margin:12px 0 0}
 /* Sidebar consultation button: secondary to the brown Send button */
@@ -246,7 +248,6 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
   .opt:not(.noimg) .head{grid-column:1;grid-row:2;margin-top:8px;padding-right:0}
   .opt:not(.noimg) .detail{grid-column:1;grid-row:3}
 }
-a[href^="tel:"]{white-space:nowrap}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media print{.bar,.btn,.btn-note,.skip{display:none!important}.summary{position:static;box-shadow:none}}
 </style>
@@ -337,7 +338,6 @@ a[href^="tel:"]{white-space:nowrap}
 
   <section class="block" aria-labelledby="addH">
     <h2 id="addH">2. Optional Add-on Services</h2>
-    <p class="lede">Add as many as you like.</p>
     <div class="opts">
       
 <label class="opt" data-kind="check">
@@ -350,9 +350,8 @@ a[href^="tel:"]{white-space:nowrap}
     </div>
   </section>
 
-  <section class="block" aria-labelledby="whenH">
-    <h2 id="whenH">3. When is this happening?</h2>
-    <p class="lede">An estimate for the times is fine; they can always be adjusted later.</p>
+  <section class="block" aria-labelledby="detailsH">
+    <h2 id="detailsH">3. Basic details</h2>
     <div class="fields">
       <div class="field">
         <label for="fName">Your names <span class="req" aria-hidden="true">*</span></label>
@@ -369,6 +368,18 @@ a[href^="tel:"]{white-space:nowrap}
         <input id="fDate" type="date" required aria-required="true" aria-describedby="dateErr">
         <span class="field-err" id="dateErr" role="alert"></span>
       </div>
+      <div class="field">
+        <label for="fNotes">Anything else Anders should know?</label>
+        <span class="hint" id="notesHint">Venue, ceremony location, must-play songs, questions…</span>
+        <textarea id="fNotes" aria-describedby="notesHint"></textarea>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="whenH">
+    <h2 id="whenH">4. When is this happening?</h2>
+    <p class="lede">An estimate for the times is fine; they can always be adjusted later.</p>
+    <div class="fields">
       <p class="tip">Most couples book music to start up to 30 minutes prior to the ceremony start time, so that there is music playing as guests arrive.</p>
       <div class="row2">
         <div class="field">
@@ -396,11 +407,6 @@ a[href^="tel:"]{white-space:nowrap}
       </div>
       <p class="warn" id="timeWarn" role="status" hidden></p>
       <p class="warn" id="boothTimeNote" role="status" hidden></p>
-      <div class="field">
-        <label for="fNotes">Anything else Anders should know?</label>
-        <span class="hint" id="notesHint">Venue, ceremony location, must-play songs, questions…</span>
-        <textarea id="fNotes" aria-describedby="notesHint"></textarea>
-      </div>
     </div>
   </section>
 
@@ -412,7 +418,7 @@ a[href^="tel:"]{white-space:nowrap}
   <dl class="totals" aria-live="polite">
     <div class="grand"><dt>Estimated total</dt><dd id="tTotal">$0</dd></div>
     <div class="ret"><dt>Retainer to hold your date</dt><dd id="tRet">$0</dd></div>
-    <div><dt>Remaining balance</dt><dd id="tBal">$0</dd></div>
+    <div class="bal"><dt>Remaining balance <span class="bal-note">(due one month prior to wedding)</span></dt><dd id="tBal">$0</dd></div>
   </dl>
   <p class="fine">Your date is reserved once the contract is signed and the retainer is paid. This is an estimate; final pricing is confirmed in your proposal, which will include the description of services, the contract and payment terms.</p>
   <button type="button" class="btn" id="sendBtn">
@@ -438,7 +444,7 @@ a[href^="tel:"]{white-space:nowrap}
 
 <footer>
   <span class="brand">Anders Hyatt Music</span>
-  <a href="tel:+12154078454">215-407-8454</a> · <a href="mailto:anders@andershyattmusic.com">anders@andershyattmusic.com</a>
+  <a href="mailto:anders@andershyattmusic.com">anders@andershyattmusic.com</a>
 </footer>
 
 <script>
@@ -467,12 +473,22 @@ a[href^="tel:"]{white-space:nowrap}
   document.querySelectorAll("[data-booth]").forEach(function(el){ el.textContent = fmt(booth); });
 
   // Personalization
-  var name = (q.get("name") || "").trim().slice(0,80);
+  var name = (q.get("names") || q.get("name") || "").trim().slice(0,80);
   if (name){ $("hello").textContent = "Hello, " + name + "!"; $("fName").value = name; }
   function parseDate(s){ var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s||""); if(!m) return null; var d = new Date(+m[1], +m[2]-1, +m[3]); return isNaN(d) ? null : d; }
+  // URL pre-fill dates: accept YYYY-MM-DD, or MM/DD/YYYY / M/D/YYYY (also dashes or dots), and return YYYY-MM-DD.
+  function urlDate(s){
+    s = String(s || "").trim();
+    var m = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/.exec(s);
+    if (m) s = m[3] + "-" + ("0" + m[1]).slice(-2) + "-" + ("0" + m[2]).slice(-2);
+    var d = parseDate(s);
+    // Reject impossible dates such as 2027-02-30.
+    if (!d || d.getFullYear() !== +s.slice(0,4) || d.getMonth() !== +s.slice(5,7) - 1 || d.getDate() !== +s.slice(8,10)) return "";
+    return s;
+  }
   function longDate(s){ var d = parseDate(s); return d ? d.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric"}) : ""; }
-  var qd = q.get("date");
-  if (parseDate(qd)){ $("fDate").value = qd; $("dateLine").textContent = "Your wedding day: " + longDate(qd); $("dateLine").hidden = false; }
+  var qd = urlDate(q.get("date"));
+  if (qd){ $("fDate").value = qd; $("dateLine").textContent = "Your wedding day: " + longDate(qd); $("dateLine").hidden = false; }
 
   var qe = (q.get("email") || "").trim().slice(0,200);
   if (qe) $("fEmail").value = qe;
@@ -687,7 +703,7 @@ a[href^="tel:"]{white-space:nowrap}
       setTimeout(function(){ f.focus({preventScroll:true}); }, 400);
       return;
     }
-    // Required Section 3 fields, checked in visual order: Your names -> Your email -> Wedding date
+    // Required fields in Sections 3 and 4, checked in visual order: Your names -> Your email -> Wedding date
     // -> Music start -> Music end -> Photo booth start -> Photo booth end.
     // Every missing/invalid one is marked; the page scrolls to and focuses the first.
     var firstBad = null, firstMsg = "";

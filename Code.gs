@@ -3377,6 +3377,7 @@ function publicPlaylist_(body) {
  * Package builder (/brochure/) "Send my selections". No couple token.
  * Emails the couple's package, add-ons, estimate, timeline answers and notes to NOTIFY_EMAIL,
  * with Reply-To set to the couple's email so Anders can reply directly.
+ * Then emails the couple a confirmation with a summary of their selections (Reply-To Anders).
  * eventDate arrives as YYYY-MM-DD. Prices arrive as numbers.
  */
 function brochureSelection_(body) {
@@ -3406,6 +3407,10 @@ function brochureSelection_(body) {
     var m = money_(price);
     return label + (m ? ' - ' + m : '');
   }
+  function num_(value) {
+    var n = Number(value);
+    return (value == null || value === '' || !isFinite(n)) ? null : n;
+  }
 
   var name = textOr_(body.coupleNames, '', 200);
   var rawDate = textOr_(body.eventDate, '', 40);
@@ -3429,6 +3434,7 @@ function brochureSelection_(body) {
   var summary = textOr_(body.summaryText, '', 10000);
   var pageUrl = textOr_(body.pageUrl, '', 2000);
 
+  // ---------- 1) Notification to Anders (unchanged) ----------
   var lines = [
     'Anders Hyatt Music - Package Builder Selections',
     '',
@@ -3463,5 +3469,61 @@ function brochureSelection_(body) {
   var subject = 'Package selections' + (name ? ' from ' + name : '') + (eventDate ? ' (' + eventDate + ')' : '');
   var mail = { to: NOTIFY_EMAIL, subject: subject, body: lines.join('\n'), replyTo: email };
   MailApp.sendEmail(mail);
+
+  // ---------- 2) Confirmation to the couple ----------
+  // Sent after Anders's notification. If it ever fails, Anders already has the selections;
+  // the error is logged and the couple still sees "Selections sent!" on the page.
+  try {
+    var c = [];
+    c.push(name ? 'Hi ' + name + ',' : 'Hi there,');
+    c.push('');
+    c.push('Thank you for sending over your selections! We\'ll get back to you soon with a proposal, customized based on the details you shared with us.');
+    c.push('');
+    c.push('Here\'s a summary of what you requested:');
+    c.push('');
+    c.push('Package: ' + withPrice_(packageName, body.packagePrice));
+    if (yes_(body.photoBooth)) c.push('Add-on: ' + withPrice_('Photo Booth', body.photoBoothPrice));
+    if (yes_(body.musicExtraHour)) c.push('Add-on: ' + withPrice_('Music overtime' + hoursLabel_(body.musicExtraHours), body.musicExtraHourPrice));
+    if (yes_(body.photoBooth) && yes_(body.photoBoothExtraHour)) c.push('Add-on: ' + withPrice_('Photo Booth overtime' + hoursLabel_(body.photoBoothExtraHours), body.photoBoothExtraHourPrice));
+
+    c.push('');
+    if (eventDate) c.push('Wedding date: ' + eventDate);
+    if (venue) c.push('Venue: ' + venue);
+    if (timelineText) {
+      c.push('Timing: ' + timelineText);
+    } else {
+      if (musicStart || musicEnd) c.push('Music timing: ' + (musicStart || '(not provided)') + ' \u2013 ' + (musicEnd || '(not provided)'));
+      if (yes_(body.photoBooth) && (boothStart || boothEnd)) c.push('Photo booth timing: ' + (boothStart || '(not provided)') + ' \u2013 ' + (boothEnd || '(not provided)'));
+    }
+
+    var totalN = num_(body.estimateTotal), retN = num_(body.retainer);
+    c.push('');
+    c.push('Estimated total: ' + (total || '(not provided)'));
+    c.push('Retainer to hold your date: ' + (retainer || '(not provided)'));
+    if (totalN !== null && retN !== null) c.push('Remaining balance (due one month prior to wedding): ' + money_(totalN - retN));
+
+    var coupleNotes = textOr_(body.notes, '', 5000);
+    if (coupleNotes) c.push('', 'Your notes:', coupleNotes);
+
+    c.push('');
+    c.push('This is an estimate; final pricing will be confirmed in your proposal.');
+    c.push('');
+    c.push('If you\'d like to change anything, just reply to this email.');
+    c.push('');
+    c.push('Cheers,');
+    c.push('Anders');
+    c.push('Anders Hyatt Music');
+    c.push('andershyattmusic.com');
+
+    MailApp.sendEmail({
+      to: email,
+      subject: 'Thanks for your selections' + (name ? ', ' + name : '') + '!',
+      body: c.join('\n'),
+      name: 'Anders Hyatt Music',
+      replyTo: 'anders@andershyattmusic.com'
+    });
+  } catch (err) {
+    Logger.log('brochureSelection_: confirmation email to couple failed for ' + email + ': ' + (err && err.message ? err.message : err));
+  }
   return { ok: true };
 }
