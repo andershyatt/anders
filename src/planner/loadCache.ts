@@ -3,8 +3,6 @@ import type { PlannerLoadSuccess } from './api'
 const PREFIX = 'anders-planner-cache:'
 
 function slim(result: PlannerLoadSuccess): PlannerLoadSuccess {
-  const photo = result.photo
-  if (!photo || photo.dataUrl.length <= 80_000) return result
   return { ...result, photo: null }
 }
 

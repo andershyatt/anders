@@ -22,9 +22,16 @@ import {
 import { completionTone, coupleProgress } from './progress'
 import { clearPipelineCache, coupleLocallyEdited, readPipelineCache, writePipelineCache } from './listCache'
 import { keepCachedPhoto, mergeCouplePhotos } from './photoMerge'
+import {
+  couplePhotoKey,
+  deleteCachedPhoto,
+  readCachedPhotos,
+  tokensNeedingPhotoFetch,
+  writeCachedPhoto,
+} from '../photoCache'
 import { isScriptTimeout } from '../planner/scriptFetch'
 import { prefetchBookedPlanners } from './prefetchPlanners'
-import { couplePlaylistName, playlistChoices } from './songs'
+import { couplePlaylistName, playlistChoices, playlistSongCountLabel } from './songs'
 import type { PendingPlaylist, SpotifyPlaylistResult } from './spotify'
 import { stageOf, type BookingStage, type PipelineCouple, type PipelineDetail } from './types'
 import { useStandalone } from '../standalone'
@@ -265,22 +272,57 @@ export default function PipelineApp() {
       withPhotos.map((item) => {
         const local = current.find((couple) => couple.token === item.token)
         const baseline = serverList.current.find((couple) => couple.token === item.token)
-        const photo = keepCachedPhoto(item.photo, local?.photo)
+        const photo =
+          item.photoKey && local?.photoKey && item.photoKey !== local.photoKey
+            ? item.photo
+            : keepCachedPhoto(item.photo, local?.photo)
         if (!local || !baseline || !coupleLocallyEdited(local, baseline)) return { ...item, photo }
-        return { ...item, ...local, photo: photo || local.photo, fields: { ...item.fields, ...local.fields } }
+        return { ...item, ...local, photo: photo || local.photo, photoKey: item.photoKey, fields: { ...item.fields, ...local.fields } }
       }),
     )
     serverList.current = withPhotos
     writePipelineCache(withPhotos)
   }
 
+  async function hydrateCachedPhotos(list: PipelineCouple[]) {
+    const cached = await readCachedPhotos(list.map((couple) => couple.token).filter(Boolean))
+    const apply = (couple: PipelineCouple) => {
+      const photoKey = couplePhotoKey(couple)
+      const hit = cached[couple.token]
+      if (!photoKey) {
+        if (hit) void deleteCachedPhoto(couple.token)
+        return { ...couple, photoKey, photo: '' }
+      }
+      if (hit?.dataUrl && (!hit.photoKey || hit.photoKey === photoKey)) return { ...couple, photoKey, photo: hit.dataUrl }
+      if (hit && hit.photoKey && hit.photoKey !== photoKey) return { ...couple, photoKey, photo: '' }
+      if (couple.photo.startsWith('data:image')) {
+        void writeCachedPhoto(couple.token, photoKey, couple.photo)
+        return { ...couple, photoKey }
+      }
+      return { ...couple, photoKey }
+    }
+    return list.map(apply)
+  }
+
   async function fillPhotos(nextKey: string, epoch: number) {
-    const tokens = serverList.current.map((couple) => couple.token).filter(Boolean)
-    if (!tokens.length || nextKey === 'fixture') return
+    if (nextKey === 'fixture') return
+    const hydrated = await hydrateCachedPhotos(serverList.current)
+    if (epoch !== loadEpoch.current) return
+    const applyHydrated = (couple: PipelineCouple) => hydrated.find((item) => item.token === couple.token) ?? couple
+    setCouples((current) => current.map(applyHydrated))
+    serverList.current = serverList.current.map(applyHydrated)
+    const cached = await readCachedPhotos(serverList.current.map((couple) => couple.token))
+    const tokens = tokensNeedingPhotoFetch(serverList.current, cached)
+    if (!tokens.length) return
     try {
       const photos = await adminPhotos(nextKey, tokens)
       if (epoch !== loadEpoch.current) return
-      const apply = (couple: PipelineCouple) => (photos[couple.token] ? { ...couple, photo: photos[couple.token] } : couple)
+      const apply = (couple: PipelineCouple) => {
+        const photo = photos[couple.token]
+        if (!photo) return couple
+        void writeCachedPhoto(couple.token, couplePhotoKey(couple), photo)
+        return { ...couple, photo }
+      }
       setCouples((current) => current.map(apply))
       serverList.current = serverList.current.map(apply)
       writePipelineCache(serverList.current)
@@ -405,6 +447,26 @@ export default function PipelineApp() {
       }
     })()
   }, [])
+
+  useEffect(() => {
+    if (fixture || !cachedCouples?.length) return
+    let cancelled = false
+    void hydrateCachedPhotos(cachedCouples).then((hydrated) => {
+      if (cancelled) return
+      const byToken = new Map(hydrated.map((couple) => [couple.token, couple]))
+      const apply = (couple: PipelineCouple) => {
+        const cached = byToken.get(couple.token)
+        if (!cached || couple.photo.startsWith('data:image')) return couple
+        if (couple.photoKey && cached.photoKey && couple.photoKey !== cached.photoKey) return couple
+        return { ...couple, photo: cached.photo, photoKey: couple.photoKey || cached.photoKey }
+      }
+      setCouples((current) => current.map(apply))
+      serverList.current = serverList.current.map(apply)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [cachedCouples, fixture])
 
   useEffect(() => {
     if (!adding) return
@@ -938,7 +1000,11 @@ export default function PipelineApp() {
                   onChange={(next) => setCouples((current) => current.map((item) => (item.token === next.token ? next : item)))}
                   onReplace={(next) => {
                     const previous = serverList.current.find((item) => item.token === next.token)
-                    const merged = { ...next, photo: keepCachedPhoto(next.photo, previous?.photo) }
+                    const photo =
+                      next.photoKey && previous?.photoKey && next.photoKey !== previous.photoKey
+                        ? next.photo
+                        : keepCachedPhoto(next.photo, previous?.photo)
+                    const merged = { ...next, photo }
                     setCouples((current) => current.map((item) => (item.token === merged.token ? merged : item)))
                     serverList.current = serverList.current.map((item) => (item.token === merged.token ? merged : item))
                     if (!serverList.current.some((item) => item.token === merged.token)) serverList.current = [...serverList.current, merged]
@@ -1584,12 +1650,16 @@ function CoupleCard({
                 setMakeOpen(false)
                 setMenu('playlist')
                 if (!detail) {
-                  void adminCouple(adminKey, couple.token)
-                    .then((full) => {
-                      setDetail(full)
-                      onChange({ ...couple, fields: full.fields })
-                    })
-                    .catch((reason: unknown) => onError(messageFor(reason)))
+                  if (adminKey === 'fixture') {
+                    setDetail({ ...couple, fields: couple.fields ?? {} })
+                  } else {
+                    void adminCouple(adminKey, couple.token)
+                      .then((full) => {
+                        setDetail(full)
+                        onChange({ ...couple, fields: full.fields })
+                      })
+                      .catch((reason: unknown) => onError(messageFor(reason)))
+                  }
                 }
               }}
             >
@@ -1603,8 +1673,10 @@ function CoupleCard({
               <p className="pipeline-note">The first playlist signs this browser into Spotify. Later playlists are created directly.</p>
             )}
             {(detail ? playlistChoices(detail) : []).map((list) => (
-              <p key={list.key}>
-                {list.label}{' '}
+              <p key={list.key} className="pipeline-playlist-choice">
+                <span>
+                  {list.label} · {playlistSongCountLabel(list.songs.length)}
+                </span>{' '}
                 <button
                   type="button"
                   className="gold"

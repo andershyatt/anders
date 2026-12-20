@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerLoadSuccess, type PlannerPayment } from './api'
+import { deleteCachedPhoto, photoKeyFromSource, readCachedPhoto, writeCachedPhoto } from '../photoCache'
 import { plannerHasLocalEdits, preservePlannerEdits } from './preserveEdits'
 import ParentDanceList from './ParentDanceList'
 import {
@@ -918,12 +919,17 @@ export default function PlannerApp() {
   useEffect(() => {
     if (fixtureKind || !token) return
     let cancelled = false
+    void readCachedPhoto(token).then((cached) => {
+      if (cancelled || !cached?.dataUrl) return
+      setCouplePhotoUrl((current) => current || cached.dataUrl)
+    })
 
     loadPlanner(token).then((result) => {
       if (cancelled) return
       if (!result.ok) {
         if (isInvalidLink(result.error)) {
           clearPlannerCache(token)
+          void deleteCachedPhoto(token)
           setStatus({ kind: 'invalid' })
         } else if (!readPlannerCache(token)) {
           setStatus({ kind: 'unavailable' })
@@ -932,11 +938,9 @@ export default function PlannerApp() {
         }
         return
       }
-      const previous = readPlannerCache(token)
-      const cachedPhoto = result.photo ?? previous?.photo ?? null
-      writePlannerCache(token, cachedPhoto ? { ...result, photo: cachedPhoto } : result)
+      writePlannerCache(token, result)
       setCopy('live')
-      const view = plannerView(cachedPhoto ? { ...result, photo: cachedPhoto } : result, previewServices)
+      const view = plannerView(result, previewServices)
       timelineWasEmpty.current = view.timelineEmpty
       const coupleLocked = plannerLocked(view.basics.date, undefined, view.lockOverride, view.lockDays) && !adminEditing
       const restored = restorePlannerDraft(token, view.fields, String(view.lastUpdated ?? ''), coupleLocked)
@@ -947,15 +951,26 @@ export default function PlannerApp() {
       setFields(edited ? preservePlannerEdits(view.fields, current, saved) : restored.fields)
       setDraftNote(edited || restored.restored)
       setCouplePhoto(view.couplePhoto)
-      if (view.couplePhotoUrl) setCouplePhotoUrl(view.couplePhotoUrl)
-      if (!result.photo) {
-        void loadPlannerPhoto(token).then((photo) => {
-          if (cancelled || !photo) return
-          setCouplePhotoUrl(photo.dataUrl)
-          const latest = readPlannerCache(token)
-          if (latest) writePlannerCache(token, { ...latest, photo })
-        })
-      }
+      const photoKey =
+        (result.photoKey ?? '').trim() ||
+        photoKeyFromSource(typeof result.fields[COUPLE_PHOTO_FIELD] === 'string' ? String(result.fields[COUPLE_PHOTO_FIELD]) : view.couplePhoto)
+      void (async () => {
+        if (!photoKey) {
+          await deleteCachedPhoto(token)
+          if (!cancelled) setCouplePhotoUrl(null)
+          return
+        }
+        const cached = await readCachedPhoto(token, photoKey)
+        if (cancelled) return
+        if (cached?.dataUrl) {
+          setCouplePhotoUrl(cached.dataUrl)
+          return
+        }
+        const photo = result.photo ?? (await loadPlannerPhoto(token))
+        if (cancelled || !photo) return
+        setCouplePhotoUrl(photo.dataUrl)
+        await writeCachedPhoto(token, photoKey, photo.dataUrl)
+      })()
       setFloorPlan(view.floorPlan)
       setTimelinePdf(view.timelinePdf)
       setBasics(view.basics)
@@ -1882,7 +1897,6 @@ export default function PlannerApp() {
                       {section.id === 'reception' ? (
                         <div className={`${boxClass} planner-section-box--heading`}>
                           <span className="planner-section-box__name">{section.title}</span>
-                          {status && <span className="planner-section-box__pct">{status}</span>}
                         </div>
                       ) : (
                         <button

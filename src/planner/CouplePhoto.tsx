@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { uploadCouplePhoto } from './api'
 import { DEFAULT_COUPLE_PHOTO } from './couplePhotoFrame'
 import { PhotoTooLargeError, blobToBase64, prepareCouplePhoto } from './preparePhoto'
+import { photoKeyFromSource, writeCachedPhoto } from '../photoCache'
 
 const SUBTITLE = 'Wedding Music'
 const LEAD =
@@ -96,7 +97,10 @@ export default function CouplePhoto({ token, savedValue, savedDataUrl, title, me
         setMessage("We couldn't send that photo. Please try again.")
         return
       }
-      if (result.photo.dataUrl) setUploadedDataUrl(result.photo.dataUrl)
+      if (result.photo.dataUrl) {
+        setUploadedDataUrl(result.photo.dataUrl)
+        void writeCachedPhoto(token, photoKeyFromSource(result.photo.url), result.photo.dataUrl)
+      }
       setPhase('thankyou')
       setMessage('Photo received, thank you!')
     })()

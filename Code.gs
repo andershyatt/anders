@@ -391,6 +391,7 @@ function loadResponse_(token) {
       couple: { names: couple.names, date: couple.date, venue: couple.venue },
       fields: fields,
       photo: null,
+      photoKey: photoKey_(fields[PHOTO_FIELD] || ''),
       floorPlan: fields[FLOORPLAN_FIELD] ? floorPlanInfo_(fields[FLOORPLAN_FIELD], couple.token) : null,
       timelinePdf: fields[TIMELINE_FIELD] ? floorPlanInfo_(fields[TIMELINE_FIELD], couple.token) : null,
       services: couple.services,
@@ -537,6 +538,14 @@ function wideThumbDataUrl_(file) {
   } catch (e) {
     return null;
   }
+}
+
+/** Cheap photo identity from the sheet URL. Does not open Drive. */
+function photoKey_(url) {
+  var raw = String(url || '').trim();
+  if (!raw) return '';
+  var m = /\/d\/([\w-]{10,})/.exec(raw) || /[?&]id=([\w-]{10,})/.exec(raw);
+  return m ? m[1] : raw;
 }
 
 /** Small inline preview for a stored Drive URL; null on any problem. */
@@ -1999,6 +2008,7 @@ function batchPlanner_(headers, row, hit, pHeaders, lastUpdated) {
     couple: { names: basics.names, date: date, venue: basics.venue },
     fields: fields,
     photo: null,
+    photoKey: photoKey_(fields[PHOTO_FIELD] || ''),
     floorPlan: batchLink_(fields[FLOORPLAN_FIELD], 'Floor plan.pdf'),
     timelinePdf: batchLink_(fields[TIMELINE_FIELD], 'Timeline.pdf'),
     services: {
@@ -2117,7 +2127,7 @@ function loadPhoto_(token) {
     if (!couple) return json_({ ok: false, error: 'invalid_token' });
     var fields = plannerFieldsFor_(couple.token);
     var photo = fields[PHOTO_FIELD] ? photoPreview_(fields[PHOTO_FIELD]) : null;
-    return json_({ ok: true, photo: photo });
+    return json_({ ok: true, photo: photo, photoKey: photoKey_(fields[PHOTO_FIELD] || '') });
   } catch (err) {
     return json_({ ok: false, error: 'server_error', message: String(err) });
   }
@@ -2660,21 +2670,24 @@ function adminPhotos_(body) {
   var photos = plannerPhotoUrls_();
   var tokens = body.tokens;
   var out = {};
+  var keys = {};
   if (tokens && tokens.length) {
     for (var i = 0; i < tokens.length; i++) {
       var raw = String(tokens[i] || '').trim();
       var asked = norm_(raw);
       if (!asked) continue;
+      keys[raw] = photoKey_(photos[asked] || '');
       var thumb = listThumb_(photos[asked] || '');
       if (thumb) out[raw] = thumb;
     }
-    return json_({ ok: true, photos: out });
+    return json_({ ok: true, photos: out, photoKeys: keys });
   }
   Object.keys(photos).forEach(function (token) {
+    keys[token] = photoKey_(photos[token] || '');
     var thumb = listThumb_(photos[token] || '');
     if (thumb) out[token] = thumb;
   });
-  return json_({ ok: true, photos: out });
+  return json_({ ok: true, photos: out, photoKeys: keys });
 }
 
 function adminList_() {
@@ -2696,6 +2709,7 @@ function adminList_() {
       var summary = coupleSummary_(get, txt, date);
       summary.photo = '';
       summary.fields = fieldMap[norm_(summary.token)] || {};
+      summary.photoKey = photoKey_(summary.fields[PHOTO_FIELD] || '');
       couples.push(summary);
     });
   }
@@ -3216,9 +3230,19 @@ function cheatNodes_(detail) {
     ['OPEN DANCING', songLines_(sf_(detail, 'Open dancing songs')).slice(0, 24)],
     ['SLOW SONGS', [sf_(detail, 'Slow songs preference')].concat(songLines_(sf_(detail, 'Slow dance songs'))).filter(Boolean)],
     ['LAST SONG OF THE NIGHT', songLines_(sf_(detail, 'Last song of the night with guests'))],
+    ['PRIVATE LAST DANCE', (function () {
+      if (String(sf_(detail, 'Private last dance wanted')).toLowerCase() === 'no') return [];
+      var format = sf_(detail, 'Private last dance format');
+      var lines = songLines_(sf_(detail, 'Private last dance')).map(function (line) {
+        return format ? line + ' [' + format + ']' : line;
+      });
+      var notes = sf_(detail, 'Private last dance notes');
+      if (notes) lines.push(notes);
+      return lines;
+    })()],
     ['DO NOT PLAY', songLines_(sf_(detail, 'Do not play songs')).concat(songLines_(sf_(detail, 'Do-not-play list'))).slice(0, 20)]
   ];
-  var skip = { INTRODUCTIONS: 1, 'DJ NOTES': 1, 'MUST PLAYS': 1, 'OPEN DANCING': 1, 'SLOW SONGS': 1, 'LAST SONG OF THE NIGHT': 1, 'DO NOT PLAY': 1 };
+  var skip = { INTRODUCTIONS: 1, 'DJ NOTES': 1, 'MUST PLAYS': 1, 'OPEN DANCING': 1, 'SLOW SONGS': 1, 'LAST SONG OF THE NIGHT': 1, 'PRIVATE LAST DANCE': 1, 'DO NOT PLAY': 1 };
   sections.forEach(function (section) {
     if (liveOnly_(detail) && skip[section[0]]) return;
     if (!section[1].length) return;

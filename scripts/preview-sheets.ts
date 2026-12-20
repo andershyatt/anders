@@ -132,5 +132,8 @@ writeFileSync('/tmp/cheat-sheet.html', cheatHtml)
 for (const expected of ['9:30 PM', '10:00 PM', 'Password protected', 'olive-cream', 'https://lauraandcarmen.example']) {
   if (!infoHtml.includes(expected)) throw new Error(`Info sheet is missing ${expected}`)
 }
+if (!cheatHtml.includes('PRIVATE LAST DANCE') || !cheatHtml.includes('God Only Knows')) {
+  throw new Error('Cheat sheet is missing the private last dance')
+}
 if (infoHtml.includes('1899')) throw new Error('Info sheet still shows a Sheets time date')
 console.log('wrote previews')
