@@ -381,6 +381,38 @@ export function uploadTimelinePdf(
 export interface ImportedTrack {
   title: string
   artist: string
+  artwork: string
+  id?: string
+}
+
+function importedArtworkUrl(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  const url = value.trim()
+  return url.startsWith('https://') ? url : ''
+}
+
+function importedTrackId(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  const id = value.trim()
+  return /^[A-Za-z0-9]+$/.test(id) ? id : ''
+}
+
+export function parseImportedTracks(value: unknown): ImportedTrack[] {
+  const tracks = Array.isArray(value) ? value : []
+  const parsed: ImportedTrack[] = []
+  for (const item of tracks) {
+    const song = asRecord(item)
+    const title = typeof song?.title === 'string' ? song.title.trim() : ''
+    if (!title) continue
+    const id = importedTrackId(song?.id)
+    parsed.push({
+      title,
+      artist: typeof song?.artist === 'string' ? song.artist.trim() : '',
+      artwork: importedArtworkUrl(song?.artwork),
+      ...(id ? { id } : {}),
+    })
+  }
+  return parsed
 }
 
 export async function importPlaylist(
@@ -393,14 +425,7 @@ export async function importPlaylist(
     if (!record || record.ok !== true) {
       return { ok: false, error: typeof record?.error === 'string' ? record.error : 'server_error' }
     }
-    const tracks = Array.isArray(record.tracks) ? record.tracks : []
-    const parsed: ImportedTrack[] = []
-    for (const item of tracks) {
-      const song = asRecord(item)
-      const title = typeof song?.title === 'string' ? song.title.trim() : ''
-      if (!title) continue
-      parsed.push({ title, artist: typeof song?.artist === 'string' ? song.artist.trim() : '' })
-    }
+    const parsed = parseImportedTracks(record.tracks)
     if (parsed.length === 0) return { ok: false, error: 'no_tracks' }
     return { ok: true, tracks: parsed }
   } catch {
