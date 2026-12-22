@@ -60,7 +60,7 @@ export const LIVE_DJ_EXTRA: PlannerField[] = [
     label: 'What kind of performance would you like during this time?',
     kind: 'checks',
     heading: 'Pre-ceremony music / Guest arrival',
-    note: 'Music to be played before ceremony while guests arrive. Music typically begins up to 30 minutes prior to ceremony start time.',
+    note: 'Background music while guests arrive and take their seats, typically starting up to 30 minutes before the ceremony.',
     options: ['DJ playing music', 'Instrumental live music', 'Live music with vocals', 'Up to Anders'],
     allowOther: false,
   },
@@ -394,7 +394,7 @@ export function liveDjCeremony(find: FindField): PlannerSection {
     id: 'ceremony',
     title: 'Ceremony',
     blurb:
-      'Music for walking down (processional) and back up (recessional) the aisle, plus music before the ceremony to set the mood.',
+      'Plan the music for your ceremony, from guest arrival to walking down the aisle (processional) and your exit (recessional).',
     fields: [
       take(find, 'Pre-ceremony performance'),
       take(find, 'Pre-ceremony music type'),

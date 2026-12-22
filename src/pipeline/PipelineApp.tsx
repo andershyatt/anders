@@ -2,7 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { shortPlannerUrl } from '../planner/config'
 import { plannerLocked } from '../planner/format'
 import '../planner/planner.css'
-import { loadGooglePlace, searchVenues, type VenueMatch } from '../planner/venueSearch'
+import {
+  isPrivateResidenceMatch,
+  isPrivateResidenceQuery,
+  loadGooglePlace,
+  PRIVATE_RESIDENCE_NAME,
+  searchVenues,
+  withPrivateResidenceOption,
+  type VenueMatch,
+} from '../planner/venueSearch'
 import {
   adminAddCouple,
   adminCouple,
@@ -602,12 +610,16 @@ export default function PipelineApp() {
 
   useEffect(() => {
     const query = venueQuery.trim()
-    if (query.length < 3) return
+    if (query.length < 3) {
+      setVenues([])
+      return
+    }
+    if (isPrivateResidenceQuery(query)) setVenues(withPrivateResidenceOption(query, []))
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       void searchVenues(query, controller.signal, crypto.randomUUID())
         .then((result) => setVenues(result.matches))
-        .catch(() => setVenues([]))
+        .catch(() => setVenues(withPrivateResidenceOption(query, [])))
     }, 250)
     return () => {
       window.clearTimeout(timer)
@@ -894,13 +906,21 @@ export default function PipelineApp() {
                             type="button"
                             onClick={() => {
                               setVenues([])
+                              if (isPrivateResidenceMatch(place)) {
+                                setForm((current) => ({ ...current, venue: PRIVATE_RESIDENCE_NAME, venueAddress: '' }))
+                                return
+                              }
                               void loadGooglePlace(place, crypto.randomUUID(), new AbortController().signal)
                                 .then((detailed) => setForm((current) => ({ ...current, venue: detailed.name, venueAddress: detailed.address })))
                                 .catch(() => setForm((current) => ({ ...current, venue: place.name, venueAddress: place.address })))
                             }}
                           >
                             <strong>{place.name}</strong>
-                            {place.address && <span> — {place.address}</span>}
+                            {isPrivateResidenceMatch(place) ? (
+                              <span> — enter the address below</span>
+                            ) : (
+                              place.address && <span> — {place.address}</span>
+                            )}
                           </button>
                         </li>
                       ))}
@@ -1784,7 +1804,10 @@ function CoupleCard({
                   onClick={() => {
                     const next = pendingVenue
                     setPendingVenue(null)
-                    void save({ venue: next.name, venueAddress: next.address }).catch((reason: unknown) => onError(messageFor(reason)))
+                    void save({
+                      venue: next.name,
+                      venueAddress: isPrivateResidenceMatch(next) ? '' : next.address,
+                    }).catch((reason: unknown) => onError(messageFor(reason)))
                   }}
                 >
                   Change venue

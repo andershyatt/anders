@@ -147,19 +147,6 @@ export const PHOTO_BOOTH_ITEMS: BoothItem[] = [
   },
   {
     kind: 'field',
-    key: 'Photo Booth: Attendant food',
-    label: 'Will food be provided to the photo booth attendant?',
-    input: 'choice',
-    options: YES_NO_UNSURE,
-  },
-  {
-    kind: 'field',
-    key: 'Photo Booth: Other info',
-    label: 'Please provide any other relevant info for your event',
-    input: 'textarea',
-  },
-  {
-    kind: 'field',
     key: 'Photo Booth: Backdrop',
     label: 'What kind of backdrop would you like?',
     help: 'Our backdrops are 8 feet wide by 8 feet tall',
@@ -193,6 +180,19 @@ export const PHOTO_BOOTH_ITEMS: BoothItem[] = [
     label: 'Props - which, if any, of the following prop collections would you like?',
     input: 'checks',
     options: PROPS,
+  },
+  {
+    kind: 'field',
+    key: 'Photo Booth: Attendant food',
+    label: 'Will food be provided to the photo booth attendant?',
+    input: 'choice',
+    options: YES_NO_UNSURE,
+  },
+  {
+    kind: 'field',
+    key: 'Photo Booth: Other info',
+    label: 'Please provide any other relevant info for your event',
+    input: 'textarea',
   },
   {
     kind: 'note',
