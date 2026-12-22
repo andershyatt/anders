@@ -126,6 +126,7 @@ const SECTION_FOLD: Record<string, string> = {
 }
 import './planner.css'
 import PullToRefresh from '../PullToRefresh'
+import ThemeToggle from '../lib/ThemeToggle'
 import { usePullToRefresh, useStandalone } from '../standalone'
 
 const LINK_MESSAGE = "This planner link doesn't look right, please check the link Anders sent you."
@@ -1428,13 +1429,14 @@ export default function PlannerApp() {
           </p>
           {fromPipeline && basics.names.trim() && <p className="planner-top__names">{basics.names.trim()}</p>}
         </div>
-        {standalone ? (
-          <button type="button" className="app-refresh" onClick={() => window.location.reload()}>
-            Refresh
-          </button>
-        ) : (
-          <span />
-        )}
+        <div className="planner-top__actions">
+          <ThemeToggle />
+          {standalone && (
+            <button type="button" className="app-refresh" onClick={() => window.location.reload()}>
+              Refresh
+            </button>
+          )}
+        </div>
         {fromPipeline && (
           <a className="planner-back" href={pipelineHome.toString()}>
             Back to pipeline

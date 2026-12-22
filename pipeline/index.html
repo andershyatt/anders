@@ -2,6 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      try {
+        if (localStorage.getItem('anders-apps-theme') === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark')
+          document.documentElement.style.colorScheme = 'dark'
+        } else {
+          document.documentElement.style.colorScheme = 'light'
+        }
+      } catch (e) {}
+    </script>
     <link rel="icon" href="/pipeline/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="/pipeline/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/pipeline/ahm-text-apple-touch-icon.png?v=ahm-text" />

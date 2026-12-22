@@ -56,6 +56,13 @@
   min-width: 0;
 }
 
+.planner-top__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
 .planner-top__brand {
   display: flex;
   align-items: baseline;
@@ -2771,4 +2778,399 @@
 .planner-suggest button.is-added {
   padding: 0.2rem 0.55rem;
   border-radius: 999px;
+}
+
+/* Dark mode. Light-mode rules above stay unchanged. */
+html[data-theme='dark'] .planner {
+  --color-bg: #1c1916;
+  --color-white: #f4efe6;
+  --color-border: #6f675e;
+  --color-accent: #8aa35a;
+  --color-accent-dark: #c5d4a0;
+  --color-text: #f4efe6;
+  --color-muted: #c4bbb0;
+  --color-navy: #d5dde4;
+  --color-navy-dark: #e8eef2;
+  background: #1c1916;
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner a,
+html[data-theme='dark'] .planner-basics dd.is-booked,
+html[data-theme='dark'] .planner-songlist__add {
+  color: #c5d4a0;
+}
+
+html[data-theme='dark'] .planner-top {
+  background: #161412;
+  color: #f4efe6;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+html[data-theme='dark'] .planner-top a.planner-back {
+  background: #2a2521;
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-top a.planner-back:hover {
+  background: #3a332c;
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-menu__list {
+  background: #26221e;
+  border-color: #6f675e;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4);
+}
+
+html[data-theme='dark'] .planner-top .planner-menu__list a,
+html[data-theme='dark'] .planner-top .planner-menu__list a:hover {
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-top .planner-menu__list a:hover {
+  background: #3a332c;
+}
+
+html[data-theme='dark'] .planner-top .planner-menu__list a.is-nested {
+  color: #c4bbb0;
+}
+
+html[data-theme='dark'] .planner-status,
+html[data-theme='dark'] .planner-panel,
+html[data-theme='dark'] .planner-welcome-info,
+html[data-theme='dark'] .planner-section,
+html[data-theme='dark'] .planner-removed,
+html[data-theme='dark'] .planner-photo-card,
+html[data-theme='dark'] .planner-playlist,
+html[data-theme='dark'] .planner-gallery__card,
+html[data-theme='dark'] .planner-learn-live__results,
+html[data-theme='dark'] .planner-venue__list,
+html[data-theme='dark'] .planner-picker__bar {
+  background: #26221e;
+  border-color: #6f675e;
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-section {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+}
+
+html[data-theme='dark'] .planner-panel h1,
+html[data-theme='dark'] .planner-welcome h1,
+html[data-theme='dark'] .planner-event-head h1,
+html[data-theme='dark'] .planner-photo-card h2,
+html[data-theme='dark'] .planner-photo-card p {
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-jump a,
+html[data-theme='dark'] .planner-section-box,
+html[data-theme='dark'] .planner-section-box__pct,
+html[data-theme='dark'] .planner-no-music,
+html[data-theme='dark'] .planner-section__tools button,
+html[data-theme='dark'] .planner-removed button,
+html[data-theme='dark'] .planner-learn-live button,
+html[data-theme='dark'] .planner-rating__row button,
+html[data-theme='dark'] .planner-choices span,
+html[data-theme='dark'] .planner-songlist__actions button,
+html[data-theme='dark'] .planner-lineup button,
+html[data-theme='dark'] .planner-live-picker button,
+html[data-theme='dark'] .planner-fold-prompt button,
+html[data-theme='dark'] .planner-folded button,
+html[data-theme='dark'] .planner-songcompact__open,
+html[data-theme='dark'] .planner-picker__back {
+  background: #2a2521;
+  color: #f4efe6;
+  border-color: #6f675e;
+}
+
+html[data-theme='dark'] .planner-jump a:hover,
+html[data-theme='dark'] .planner-choices label.is-selected span,
+html[data-theme='dark'] .planner-rating__row button.is-selected,
+html[data-theme='dark'] .planner-songlist__actions button.is-selected,
+html[data-theme='dark'] .planner-lineup button.is-selected,
+html[data-theme='dark'] .planner-no-music.is-on,
+html[data-theme='dark'] .planner-learn-live button.is-on {
+  background: #6f8440;
+  border-color: #8aa35a;
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-collapsed-songs,
+html[data-theme='dark'] .planner-learn-live button.planner-learn-live__result,
+html[data-theme='dark'] .planner-songcompact__must {
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-learn-live p,
+html[data-theme='dark'] .planner-learn-live__note,
+html[data-theme='dark'] .planner-learn-live__status,
+html[data-theme='dark'] .planner-learn-live__requested button,
+html[data-theme='dark'] .planner-hold-note,
+html[data-theme='dark'] .planner-songlist__sort,
+html[data-theme='dark'] .planner-songcompact__note,
+html[data-theme='dark'] .planner-venue__google {
+  color: #c4bbb0;
+}
+
+html[data-theme='dark'] .planner-learn-live button.planner-learn-live__prompt,
+html[data-theme='dark'] .planner-learn-live__requested,
+html[data-theme='dark'] .planner-song__requested {
+  color: #d5dde4;
+}
+
+html[data-theme='dark'] .planner-learn-live button.planner-learn-live__result:hover,
+html[data-theme='dark'] .planner-learn-live button.planner-learn-live__result:focus,
+html[data-theme='dark'] .planner-venue__option.is-active,
+html[data-theme='dark'] .planner-venue__option:hover {
+  background: #3a332c;
+}
+
+html[data-theme='dark'] .planner-venue__option,
+html[data-theme='dark'] .planner-venue__name {
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-songlist__sort select,
+html[data-theme='dark'] .planner-repertoire__filters select,
+html[data-theme='dark'] .planner-mix button {
+  background: #1f1c19;
+  color: #f4efe6;
+  border-color: #6f675e;
+}
+
+html[data-theme='dark'] .planner-basics,
+html[data-theme='dark'] .planner-no-music__note,
+html[data-theme='dark'] .planner-folded {
+  background: #2a2521;
+  border-color: #6f675e;
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-basics__row {
+  border-bottom-color: #4a433c;
+}
+
+html[data-theme='dark'] .planner-booth-form legend,
+html[data-theme='dark'] .planner-booth-form .planner-field > span,
+html[data-theme='dark'] .planner-booth-form .planner-gallery legend,
+html[data-theme='dark'] .planner-booth-form .planner-choices legend,
+html[data-theme='dark'] .planner-field.is-filled input,
+html[data-theme='dark'] .planner-field.is-filled textarea,
+html[data-theme='dark'] .planner-songcompact li,
+html[data-theme='dark'] .planner-field.is-picked input,
+html[data-theme='dark'] .planner-field.is-picked textarea,
+html[data-theme='dark'] .planner-songlist__row.is-picked,
+html[data-theme='dark'] .planner-gallery__card.is-selected,
+html[data-theme='dark'] .planner-gallery__card.is-selected .planner-gallery__caption {
+  background: #3a332c;
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-ig-btn,
+html[data-theme='dark'] .planner-ig-btn:hover {
+  background:
+    linear-gradient(#26221e, #26221e) padding-box,
+    linear-gradient(45deg, #f9ce34, #ee2a7b 55%, #6228d7) border-box;
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-hero.is-request {
+  background-color: #2a3324;
+  background-image: repeating-linear-gradient(-45deg, #2a3324 0 16px, #3d4a32 16px 32px);
+}
+
+html[data-theme='dark'] .planner-hero.is-default,
+html[data-theme='dark'] .planner-hero__image.is-default {
+  background: #26221e;
+}
+
+html[data-theme='dark'] .planner-photo-card {
+  border-color: #8aa0ae;
+}
+
+html[data-theme='dark'] .planner-photo-add,
+html[data-theme='dark'] .planner-song__add,
+html[data-theme='dark'] .planner .btn,
+html[data-theme='dark'] .planner-browse,
+html[data-theme='dark'] .planner-import button,
+html[data-theme='dark'] .planner-suggest button,
+html[data-theme='dark'] .planner-show-more,
+html[data-theme='dark'] .planner-lightbox__close,
+html[data-theme='dark'] .planner-lightbox__choose,
+html[data-theme='dark'] .planner-section__back {
+  background: #3d5566;
+  border-color: #3d5566;
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner .btn:hover,
+html[data-theme='dark'] .planner-browse:hover,
+html[data-theme='dark'] .planner-import button:hover,
+html[data-theme='dark'] .planner-suggest button:hover,
+html[data-theme='dark'] .planner-show-more:hover,
+html[data-theme='dark'] .planner-songcompact__open:hover,
+html[data-theme='dark'] .planner-picker__back:hover,
+html[data-theme='dark'] .planner-fold-prompt button:hover,
+html[data-theme='dark'] .planner-folded button:hover,
+html[data-theme='dark'] .planner-section__back:hover {
+  background: #4d687a;
+  border-color: #4d687a;
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-callout,
+html[data-theme='dark'] .planner-photo__hint {
+  background: #3a3220;
+  border-color: #c4a24a;
+  color: #f3e6c4;
+}
+
+html[data-theme='dark'] .planner-callout__mark {
+  background: #c9a227;
+  color: #2a220c;
+}
+
+html[data-theme='dark'] .planner-field input,
+html[data-theme='dark'] .planner-field textarea,
+html[data-theme='dark'] .planner-field select,
+html[data-theme='dark'] .planner-other,
+html[data-theme='dark'] .planner-songlist .planner-venue__control input,
+html[data-theme='dark'] .planner-songlist__note input,
+html[data-theme='dark'] .planner-repertoire input,
+html[data-theme='dark'] .planner-picker__body > input,
+html[data-theme='dark'] .planner-import input,
+html[data-theme='dark'] .planner-rename,
+html[data-theme='dark'] .planner-learn-live__search {
+  background: #1f1c19;
+  color: #f4efe6;
+  border-color: #6f675e;
+}
+
+html[data-theme='dark'] .planner-field input::placeholder,
+html[data-theme='dark'] .planner-field textarea::placeholder,
+html[data-theme='dark'] .planner-other::placeholder,
+html[data-theme='dark'] .planner-import input::placeholder,
+html[data-theme='dark'] .planner-repertoire input::placeholder {
+  color: #a89f94;
+}
+
+html[data-theme='dark'] .planner-field input[type='date'] {
+  color-scheme: dark;
+}
+
+html[data-theme='dark'] .planner-pdf__error,
+html[data-theme='dark'] .planner-photo__status--error,
+html[data-theme='dark'] .planner-savebar__error {
+  color: #e8a39a;
+}
+
+html[data-theme='dark'] .planner-progress,
+html[data-theme='dark'] .planner-booth__progress,
+html[data-theme='dark'] .planner-song__art {
+  background: #3d3832;
+}
+
+html[data-theme='dark'] .planner-progress span,
+html[data-theme='dark'] .planner-booth__progress span {
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-section-box--heading {
+  background: #3a332c;
+}
+
+html[data-theme='dark'] .planner-section-box.is-tone-ceremony {
+  background: #2a3324;
+}
+
+html[data-theme='dark'] .planner-section-box.is-tone-cocktail {
+  background: #243038;
+}
+
+html[data-theme='dark'] .planner-section-box.is-mid .planner-section-box__pct,
+html[data-theme='dark'] .planner-section-box.is-late .planner-section-box__pct {
+  color: #292929;
+}
+
+@media (max-width: 899px) {
+  html[data-theme='dark'] .planner-section.is-selected,
+  html[data-theme='dark'] .planner-section.is-selected .planner-section__head {
+    background: #1c1916;
+  }
+}
+
+html[data-theme='dark'] .planner-savebar {
+  background: rgba(28, 25, 22, 0.96);
+  border-color: #6f675e;
+  box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.28);
+}
+
+html[data-theme='dark'] .planner-picker {
+  background: #1c1916;
+}
+
+html[data-theme='dark'] .planner-songlist__must,
+html[data-theme='dark'] .planner-song-removed,
+html[data-theme='dark'] .planner-live-picker p,
+html[data-theme='dark'] .planner-basics dd.is-pending {
+  color: #e0b15a;
+  border-color: #e0b15a;
+}
+
+html[data-theme='dark'] .planner-songlist__must.is-selected {
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-basics dd.is-done {
+  color: #d4b8a4;
+}
+
+html[data-theme='dark'] .planner-songcompact__must {
+  background: #5a4a28;
+}
+
+html[data-theme='dark'] .planner-gallery__zoom,
+html[data-theme='dark'] .planner-gallery__card.is-text::before {
+  background: #2a2521;
+}
+
+html[data-theme='dark'] .planner-gallery__card.is-selected {
+  border-color: #8aa35a;
+}
+
+html[data-theme='dark'] .planner-lightbox img {
+  background: #26221e;
+}
+
+html[data-theme='dark'] .planner-suggest li,
+html[data-theme='dark'] .planner-songlist__row,
+html[data-theme='dark'] .planner-subhead-row,
+html[data-theme='dark'] .planner-subhead {
+  border-color: #4a433c;
+}
+
+html[data-theme='dark'] .planner-suggest button.is-added,
+html[data-theme='dark'] .planner-suggest button.is-added:hover,
+html[data-theme='dark'] .planner-songlist__add.is-added,
+html[data-theme='dark'] .planner-songlist__add.is-added:hover,
+html[data-theme='dark'] .planner-song__added,
+html[data-theme='dark'] .planner-mix button.is-selected {
+  background: #6f8440;
+  border-color: #8aa35a;
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-check input {
+  accent-color: #8aa35a;
+}
+
+html[data-theme='dark'] .planner-welcome-info__toggle,
+html[data-theme='dark'] .planner-welcome-info__body h2,
+html[data-theme='dark'] .planner-section h2,
+html[data-theme='dark'] .planner-removed h2,
+html[data-theme='dark'] .planner-subhead,
+html[data-theme='dark'] .planner-pdf__pick {
+  color: #c5d4a0;
 }

@@ -43,6 +43,7 @@ import { couplePlaylistName, playlistChoices, playlistSongCountLabel } from './s
 import type { PendingPlaylist, SpotifyPlaylistResult } from './spotify'
 import { stageOf, type BookingStage, type PipelineCouple, type PipelineDetail } from './types'
 import { useStandalone } from '../standalone'
+import ThemeToggle from '../lib/ThemeToggle'
 import GigNotebook from './GigNotebook'
 import { applyCardPatch, deferredEdits, hasEdits, withBase } from './cardEdits'
 import { cardHeading } from './gig'
@@ -678,6 +679,7 @@ export default function PipelineApp() {
           <p>AH Music</p>
         </div>
         <div className="pipeline-top__actions">
+          <ThemeToggle />
           {status === 'ready' && (
             <div className="pipeline-filters">
               <div className="pipeline-stage">
