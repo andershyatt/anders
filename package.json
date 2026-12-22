@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build && node scripts/emit-route-pages.mjs",
     "lint": "eslint .",
-    "test": "node --experimental-strip-types --import ./scripts/register-ts-ext.mjs --test src/photoCache.test.ts src/pipeline/payKey.test.ts src/pipeline/photoMerge.test.ts src/pipeline/cheatSheet.test.ts src/pipeline/songs.test.ts src/pipeline/gig.test.ts src/pipeline/adminPhotos.test.ts src/pipeline/adminListPhotoKey.test.ts src/planner/scriptFetch.test.ts src/planner/preserveEdits.test.ts",
+    "test": "node --experimental-strip-types --import ./scripts/register-ts-ext.mjs --test src/photoCache.test.ts src/pipeline/payKey.test.ts src/pipeline/photoMerge.test.ts src/pipeline/cheatSheet.test.ts src/pipeline/songs.test.ts src/pipeline/gig.test.ts src/pipeline/adminPhotos.test.ts src/pipeline/adminListPhotoKey.test.ts src/planner/scriptFetch.test.ts src/planner/preserveEdits.test.ts src/planner/venueSearch.test.ts src/planner/photoBooth.test.ts src/planner/liveDj.test.ts",
     "preview": "vite preview",
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist",

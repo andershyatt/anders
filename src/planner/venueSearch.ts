@@ -1,4 +1,5 @@
 import { GOOGLE_PLACES_API_KEY, googlePlacesConfigured } from './googlePlacesKey'
+import { withPrivateResidenceOption } from './privateResidence'
 
 export type VenueProvider = 'google' | 'photon'
 
@@ -14,6 +15,15 @@ export interface VenueSearchResult {
   matches: VenueMatch[]
   provider: VenueProvider
 }
+
+export {
+  isPrivateResidenceMatch,
+  isPrivateResidenceQuery,
+  PRIVATE_RESIDENCE_ID,
+  PRIVATE_RESIDENCE_NAME,
+  privateResidenceMatch,
+  withPrivateResidenceOption,
+} from './privateResidence'
 
 interface PhotonProperties {
   osm_id?: number
@@ -158,13 +168,13 @@ export async function searchVenues(
   if (googlePlacesConfigured()) {
     try {
       const matches = await searchGoogle(query, sessionToken, signal)
-      return { matches, provider: 'google' }
+      return { matches: withPrivateResidenceOption(query, matches), provider: 'google' }
     } catch (error) {
       if (isAbort(error)) throw error
     }
   }
   const matches = await searchPhoton(query, signal)
-  return { matches, provider: 'photon' }
+  return { matches: withPrivateResidenceOption(query, matches), provider: 'photon' }
 }
 
 /** Place Details for a picked autocomplete prediction. The venue address stays one string. */

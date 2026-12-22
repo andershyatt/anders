@@ -1,6 +1,14 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { googlePlacesConfigured } from './googlePlacesKey'
-import { loadGooglePlace, searchVenues, type VenueMatch, type VenueProvider } from './venueSearch'
+import {
+  isPrivateResidenceMatch,
+  isPrivateResidenceQuery,
+  loadGooglePlace,
+  searchVenues,
+  withPrivateResidenceOption,
+  type VenueMatch,
+  type VenueProvider,
+} from './venueSearch'
 import { useSuggestionTap } from './useSuggestionTap'
 
 const MIN_QUERY = 3
@@ -79,7 +87,7 @@ export default function VenueField({ id, value, onChange, onPick, readOnly = fal
     setResults([])
     setStatus('idle')
     onPick(place)
-    if (place.source !== 'google' || !place.placeId) return
+    if (isPrivateResidenceMatch(place) || place.source !== 'google' || !place.placeId) return
 
     const token = sessionRef.current
     sessionRef.current = newSessionToken()
@@ -96,10 +104,13 @@ export default function VenueField({ id, value, onChange, onPick, readOnly = fal
       })
   }
 
-  const showList = open && value.trim().length >= MIN_QUERY && status !== 'idle'
+  const query = value.trim()
+  const displayedResults = withPrivateResidenceOption(query, results)
+  const showPrivateResidence = isPrivateResidenceQuery(query)
+  const showList = open && query.length >= MIN_QUERY && (status !== 'idle' || showPrivateResidence)
   useEffect(() => {
     pickResult.current = (index) => {
-      const place = results[index]
+      const place = displayedResults[index]
       if (place) choose(place)
     }
   })
@@ -108,14 +119,14 @@ export default function VenueField({ id, value, onChange, onPick, readOnly = fal
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       setOpen(true)
-      setActiveIndex((current) => (results.length === 0 ? 0 : (current + 1) % results.length))
+      setActiveIndex((current) => (displayedResults.length === 0 ? 0 : (current + 1) % displayedResults.length))
       return
     }
     if (event.key === 'ArrowUp') {
       event.preventDefault()
       setOpen(true)
       setActiveIndex((current) =>
-        results.length === 0 ? 0 : (current - 1 + results.length) % results.length,
+        displayedResults.length === 0 ? 0 : (current - 1 + displayedResults.length) % displayedResults.length,
       )
       return
     }
@@ -123,9 +134,9 @@ export default function VenueField({ id, value, onChange, onPick, readOnly = fal
       setOpen(false)
       return
     }
-    if (event.key === 'Enter' && showList && results[activeIndex]) {
+    if (event.key === 'Enter' && showList && displayedResults[activeIndex]) {
       event.preventDefault()
-      choose(results[activeIndex])
+      choose(displayedResults[activeIndex])
     }
   }
 
@@ -140,7 +151,7 @@ export default function VenueField({ id, value, onChange, onPick, readOnly = fal
         aria-expanded={showList}
         aria-controls={listId}
         aria-autocomplete="list"
-        aria-activedescendant={showList && results[activeIndex] ? `${listId}-${activeIndex}` : undefined}
+        aria-activedescendant={showList && displayedResults[activeIndex] ? `${listId}-${activeIndex}` : undefined}
         value={value}
         placeholder="Start typing a venue name"
         autoComplete="off"
@@ -163,14 +174,7 @@ export default function VenueField({ id, value, onChange, onPick, readOnly = fal
       />
       {showList && (
         <ul className="planner-venue__list" id={listId} role="listbox" {...suggestionTap}>
-          {status === 'loading' && <li className="planner-venue__status">Searching places…</li>}
-          {status === 'error' && (
-            <li className="planner-venue__status">Place search is unavailable. You can still type the venue.</li>
-          )}
-          {status === 'done' && results.length === 0 && (
-            <li className="planner-venue__status">No matching places. Keep typing, or enter the venue yourself.</li>
-          )}
-          {results.map((place, index) => (
+          {displayedResults.map((place, index) => (
             <li key={place.id} role="presentation">
               <button
                 type="button"
@@ -182,10 +186,21 @@ export default function VenueField({ id, value, onChange, onPick, readOnly = fal
                 onMouseEnter={() => setActiveIndex(index)}
               >
                 <span className="planner-venue__name">{place.name}</span>
-                {place.address && <span className="planner-venue__address">{place.address}</span>}
+                {isPrivateResidenceMatch(place) ? (
+                  <span className="planner-venue__address">Enter the address below after choosing this</span>
+                ) : (
+                  place.address && <span className="planner-venue__address">{place.address}</span>
+                )}
               </button>
             </li>
           ))}
+          {status === 'loading' && <li className="planner-venue__status">Searching places…</li>}
+          {status === 'error' && (
+            <li className="planner-venue__status">Place search is unavailable. You can still type the venue.</li>
+          )}
+          {status === 'done' && displayedResults.length === 0 && (
+            <li className="planner-venue__status">No matching places. Keep typing, or enter the venue yourself.</li>
+          )}
           {provider === 'google' && status !== 'loading' && (
             <li className="planner-venue__attrib">
               <span className="planner-venue__google" translate="no">
