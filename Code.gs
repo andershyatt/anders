@@ -1660,7 +1660,84 @@ function tracksFromHtml_(html, pattern) {
   while ((match = re.exec(html)) && tracks.length < 100) {
     var title = spotifyText_(match[1]);
     var artist = spotifyText_(match[2]);
-    if (title) tracks.push({ title: title, artist: artist });
+    if (title) tracks.push({ title: title, artist: artist, artwork: '' });
+  }
+  return tracks;
+}
+
+function spotifyTrackId_(value) {
+  var match = /spotify:track:([A-Za-z0-9]+)/.exec(String(value || ''));
+  return match ? match[1] : '';
+}
+
+function spotifyArtworkUrl_(value) {
+  var url = String(value || '').trim();
+  return /^https:\/\//i.test(url) ? url : '';
+}
+
+/** Playlist embeds list track ids, but not per-song album art. */
+function attachSpotifyTrackIds_(html, tracks) {
+  var ids = [];
+  var seen = {};
+  var re = /spotify:track:([A-Za-z0-9]+)/g;
+  var match;
+  while ((match = re.exec(html)) && ids.length < 100) {
+    if (seen[match[1]]) continue;
+    seen[match[1]] = true;
+    ids.push(match[1]);
+  }
+  for (var i = 0; i < tracks.length; i++) {
+    if (!tracks[i].id && ids[i]) tracks[i].id = ids[i];
+    if (!tracks[i].artwork) tracks[i].artwork = '';
+  }
+  return tracks;
+}
+
+function spotifyOembedRequest_(id) {
+  return {
+    url: 'https://open.spotify.com/oembed?url=' + encodeURIComponent('https://open.spotify.com/track/' + id),
+    muteHttpExceptions: true,
+    headers: { 'User-Agent': 'Mozilla/5.0' }
+  };
+}
+
+function artworkFromSpotifyOembed_(response) {
+  if (!response || response.getResponseCode() !== 200) return '';
+  try {
+    var data = JSON.parse(response.getContentText());
+    return spotifyArtworkUrl_(data && data.thumbnail_url);
+  } catch (e) {
+    return '';
+  }
+}
+
+/** Album art comes from Spotify oEmbed, keyed by the embed track id. */
+function fillSpotifyArtwork_(tracks) {
+  var pending = [];
+  for (var i = 0; i < tracks.length; i++) {
+    if (!tracks[i].artwork) tracks[i].artwork = '';
+    if (!tracks[i].artwork && tracks[i].id) pending.push(i);
+  }
+  for (var start = 0; start < pending.length; start += 20) {
+    var slice = pending.slice(start, start + 20);
+    var requests = [];
+    for (var s = 0; s < slice.length; s++) requests.push(spotifyOembedRequest_(tracks[slice[s]].id));
+    var responses = null;
+    try {
+      responses = UrlFetchApp.fetchAll(requests);
+    } catch (e) {
+      responses = null;
+    }
+    for (var r = 0; r < slice.length; r++) {
+      var artwork = '';
+      if (responses && responses[r]) artwork = artworkFromSpotifyOembed_(responses[r]);
+      else {
+        try {
+          artwork = artworkFromSpotifyOembed_(UrlFetchApp.fetch(requests[r].url, requests[r]));
+        } catch (e2) {}
+      }
+      if (artwork) tracks[slice[r]].artwork = artwork;
+    }
   }
   return tracks;
 }
@@ -1678,7 +1755,12 @@ function tracksFromSpotifyNextData_(html) {
     var row = trackList[i] || {};
     var title = spotifyText_(row.title);
     if (!title) continue;
-    tracks.push({ title: title, artist: spotifyText_(row.subtitle) });
+    tracks.push({
+      title: title,
+      artist: spotifyText_(row.subtitle),
+      id: spotifyTrackId_(row.uri),
+      artwork: ''
+    });
   }
   return tracks;
 }
@@ -1691,11 +1773,14 @@ function fetchSpotifyPlaylist_(id) {
   if (response.getResponseCode() !== 200) return [];
   var html = response.getContentText();
   var tracks = tracksFromSpotifyNextData_(html);
-  if (tracks.length) return tracks;
-  return tracksFromHtml_(
-    html,
-    'data-testid="tracklist-row-\\d+"[\\s\\S]*?<h3[^>]*>([\\s\\S]*?)</h3>[\\s\\S]*?<h4[^>]*>([\\s\\S]*?)</h4>'
-  );
+  if (!tracks.length) {
+    tracks = tracksFromHtml_(
+      html,
+      'data-testid="tracklist-row-\\d+"[\\s\\S]*?<h3[^>]*>([\\s\\S]*?)</h3>[\\s\\S]*?<h4[^>]*>([\\s\\S]*?)</h4>'
+    );
+    attachSpotifyTrackIds_(html, tracks);
+  }
+  return fillSpotifyArtwork_(tracks);
 }
 
 /** Pull a music.apple.com playlist URL out of pasted share text. */

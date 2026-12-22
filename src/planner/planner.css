@@ -1927,6 +1927,25 @@
   font-size: 14px;
 }
 
+.planner-import__summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.7rem;
+}
+
+.planner-import__summary-head p {
+  margin: 0;
+}
+
+.planner-import button.planner-import__undo {
+  min-height: 36px;
+  padding: 0.28rem 0.75rem;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .planner-import__summary ul {
   margin: 0.25rem 0 0;
   padding-left: 1.1rem;

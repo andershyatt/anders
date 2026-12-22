@@ -55,15 +55,32 @@ export interface ImportSkip {
   reason: string
 }
 
+export interface ImportedPlaylistTrack {
+  title: string
+  artist: string
+  artwork?: string
+}
+
+export interface PlannedImportSong {
+  title: string
+  artist: string
+  artwork: string
+}
+
+function importedArtwork(value: string | undefined): string {
+  const url = (value ?? '').trim()
+  return url.startsWith('https://') ? url : ''
+}
+
 /** Reasons the importer already uses: Apple drops a repeated title, live matching leaves ambiguous songs out, and the list stops at its maximum. */
 export function planPlaylistImport(
-  tracks: Array<{ title: string; artist: string }>,
+  tracks: ImportedPlaylistTrack[],
   existing: Array<{ title: string; artist: string }>,
   maxSongs: number,
   match: (title: string, artist: string) => { title: string; artist: string } | null,
   spotify: boolean,
-): { added: Array<{ title: string; artist: string }>; skipped: ImportSkip[] } {
-  const added: Array<{ title: string; artist: string }> = []
+): { added: PlannedImportSong[]; skipped: ImportSkip[] } {
+  const added: PlannedImportSong[] = []
   const skipped: ImportSkip[] = []
   const seen = new Set<string>()
   const have = new Set(existing.map((song) => songKey(song)))
@@ -94,10 +111,20 @@ export function planPlaylistImport(
       skipped.push({ ...label, reason: 'list maximum reached' })
       continue
     }
-    added.push(matched)
+    added.push({ title: matched.title, artist: matched.artist, artwork: importedArtwork(track.artwork) })
     have.add(key)
   }
   return { added, skipped }
+}
+
+/** Copy the current rows so a playlist import can be undone exactly. */
+export function snapshotSongRows<T>(rows: readonly T[]): T[] {
+  return rows.map((row) => ({ ...row }))
+}
+
+/** Spotify playlist imports that actually added songs can be undone in one step. */
+export function canUndoPlaylistImport(spotify: boolean, addedCount: number): boolean {
+  return spotify && addedCount > 0
 }
 
 function songKey(song: { title: string; artist: string }): string {
