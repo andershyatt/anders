@@ -11,7 +11,7 @@ export function readPipelineCache(): PipelineCouple[] | null {
     if (!Array.isArray(parsed)) return null
     return parsed.filter((item): item is PipelineCouple => {
       return Boolean(item && typeof item === 'object' && typeof (item as PipelineCouple).token === 'string')
-    }).map((item) => ensureCouple(item))
+    }).map((item) => ensureCouple({ ...item, photo: '' }))
   } catch {
     return null
   }

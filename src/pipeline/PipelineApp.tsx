@@ -305,13 +305,22 @@ export default function PipelineApp() {
     })
   }
 
-  function applyPhotoBatch(batch: { photos: Record<string, string>; photoKeys: Record<string, string> }) {
+  async function applyPhotoBatch(batch: { photos: Record<string, string>; photoKeys: Record<string, string> }) {
+    const kept = new Map<string, { photo: string; photoKey: string }>()
+    await Promise.all(
+      Object.keys(batch.photos).map(async (token) => {
+        const photo = batch.photos[token]
+        if (!photo) return
+        const couple = serverList.current.find((item) => item.token === token)
+        const photoKey = (batch.photoKeys[token] || (couple ? couplePhotoKey(couple) : '')).trim()
+        const stored = await writeCachedPhoto(token, photoKey, photo)
+        kept.set(token, { photo: stored?.dataUrl || photo, photoKey: photoKey || couple?.photoKey || '' })
+      }),
+    )
     const apply = (couple: PipelineCouple) => {
-      const photo = batch.photos[couple.token]
-      if (!photo) return couple
-      const photoKey = (batch.photoKeys[couple.token] || couplePhotoKey(couple)).trim()
-      void writeCachedPhoto(couple.token, photoKey, photo)
-      return { ...couple, photo, photoKey: photoKey || couple.photoKey }
+      const next = kept.get(couple.token)
+      if (!next) return couple
+      return { ...couple, photo: next.photo, photoKey: next.photoKey || couple.photoKey }
     }
     setCouples((current) => current.map(apply))
     serverList.current = serverList.current.map(apply)
@@ -331,7 +340,7 @@ export default function PipelineApp() {
     try {
       await adminPhotos(nextKey, tokens, (batch) => {
         if (epoch !== loadEpoch.current) return
-        applyPhotoBatch(batch)
+        return applyPhotoBatch(batch)
       })
     } catch {
       /* Cached thumbnails stay on the cards if the photo request fails. */
