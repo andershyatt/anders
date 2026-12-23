@@ -3469,6 +3469,13 @@ function publicPlaylist_(body) {
  * Then emails the couple a confirmation with a summary of their selections (Reply-To Anders).
  * eventDate arrives as YYYY-MM-DD. Prices arrive as numbers.
  */
+
+/**
+ * UPDATED for contract autofill: same two emails as before, plus an automatic
+ * draft contract. The draft link, template and "Still to fill" list are appended
+ * ONLY to Anders's notification email, never to the couple's confirmation.
+ * Draft creation is wrapped in try/catch so both emails still send if Drive/Docs fails.
+ */
 function brochureSelection_(body) {
   if (!body || typeof body !== 'object') return { ok: false, error: 'bad_request' };
   var email = typeof body.email === 'string' ? body.email.trim() : '';
@@ -3555,6 +3562,19 @@ function brochureSelection_(body) {
   if (summary) lines.push('', '----------', "Couple's summary as shown on the page:", '', summary);
   if (pageUrl) lines.push('', 'Sent from: ' + pageUrl);
 
+  // ---------- 1a) Auto-draft the contract (never blocks the emails) ----------
+  var draftLines = [];
+  try {
+    var draftInput = {};
+    for (var dk in body) if (Object.prototype.hasOwnProperty.call(body, dk)) draftInput[dk] = body[dk];
+    draftInput.email = email;
+    draftLines = contractDraftEmailLines_(generateContractDraft_(draftInput), null);
+  } catch (draftErr) {
+    try { draftLines = contractDraftEmailLines_(null, draftErr); }
+    catch (noteErr) { draftLines = ['', '----------', 'Draft contract: could not be created automatically.']; }
+  }
+  lines = lines.concat(draftLines);
+
   var subject = 'Package selections' + (name ? ' from ' + name : '') + (eventDate ? ' (' + eventDate + ')' : '');
   var mail = { to: NOTIFY_EMAIL, subject: subject, body: lines.join('\n'), replyTo: email };
   MailApp.sendEmail(mail);
@@ -3615,4 +3635,554 @@ function brochureSelection_(body) {
     Logger.log('brochureSelection_: confirmation email to couple failed for ' + email + ': ' + (err && err.message ? err.message : err));
   }
   return { ok: true };
+}
+
+/* ==========================================================================
+ * AHM contract autofill (draft contracts for Google Docs eSignature)
+ *
+ * Append this block to Code.gs. It relies on existing globals:
+ *   NOTIFY_EMAIL, SPREADSHEET_ID, COUPLES_SHEET
+ * and on DriveApp / DocumentApp (already used by makeClientDoc_).
+ *
+ * Entry points
+ *   generateContractDraft_(input)  - on demand. Accepts a brochure-shaped object
+ *                                    (coupleNames, email, eventDate, packageName, ...)
+ *                                    plus optional overrides (see contractValues_).
+ *   testContractDraftSample()      - run from the Apps Script editor; creates the
+ *                                    SAMPLE Smith & Jones draft in Bookings.
+ *   brochureSelection_(body)       - UPDATED below: auto-drafts on /brochure/ submit.
+ *
+ * Nothing here emails or shares anything with clients. The draft link only goes
+ * into Anders's own notification email.
+ * ========================================================================== */
+
+var CONTRACT_BOOKINGS_FOLDER_ID = '1pkTa09tUzbtjgZKnnFmGMsLapeDsng-p';
+var CONTRACT_BOOKING_SUBFOLDERS = ['Contract', 'Correspondence', 'Invoices & Payments', 'Timeline & Song Requests'];
+var CONTRACT_TEMPLATES = {
+  liveDj: { id: '1dTQsQq9dmkuB8z2gsdGf0Jic3EgrtHSOst3-Rs5MIRc', name: 'Live & DJ - AHM contract (clean)' },
+  liveOnly: { id: '1iXTUzdYGQECsZzLe0uTQT5Z9TTrR80oj9SVMRzIHbZc', name: 'Live Music Only - AHM contract (clean)' },
+  djOnly: { id: '1_M-MrnV5HqZvazx1i7XbzMOmX-kj31i16RB7cgGFdLo', name: 'DJ Only - AHM contract (clean)' },
+  boothOnly: { id: '1Aoylq205BVG5JcmfrLSVwDS3t4bW3PtSY4P_Qdo17b0', name: 'Photo booth only - AHM contract (clean)' }
+};
+// Brochure package IDs and the exact packageName the /brochure/ page posts.
+var CONTRACT_PACKAGES = {
+  ben: { template: 'liveDj', name: 'Full Wedding Package: Guitar & Violin Duo',
+    description: 'Live music and DJ services for up to 6 hours with Anders and Ben. You decide how the day is split between live sets and DJ sets.',
+    liveTitle: 'Live Duo Music', liveDescription: 'Anders sings lead and plays guitar, and Ben adds violin and backup vocals.' },
+  angella: { template: 'liveDj', name: 'Full Wedding Package: Guitar & Percussion Duo',
+    description: 'Live music and DJ services for up to 6 hours with Anders and Angella. You decide how the day is split between live sets and DJ sets.',
+    liveTitle: 'Live Duo Music', liveDescription: 'Anders sings lead and plays guitar, and Angella adds light percussion and vocals, mostly harmonies with a few leads.' },
+  trio: { template: 'liveDj', name: 'Full Wedding Package: Trio (Guitar, Violin & Percussion)',
+    description: 'Live music and DJ services for up to 6 hours with Anders, Ben and Angella. You decide how the day is split between live sets and DJ sets.',
+    liveTitle: 'Live Trio Music', liveDescription: 'Anders sings lead and plays guitar, Ben adds violin and backup vocals, and Angella adds light percussion and vocals, mostly harmonies with a few leads.' },
+  solo: { template: 'liveDj', name: 'Full Wedding Package: Solo Guitar & Vocals',
+    description: 'Live music and DJ services for up to 6 hours with Anders. You decide how the day is split between live sets and DJ sets.',
+    liveTitle: 'Live Solo Music', liveDescription: 'Anders on vocals and guitar.' },
+  live: { template: 'liveOnly', name: 'Live Music Only: Ceremony & Cocktail Hour' },
+  dj: { template: 'djOnly', name: 'DJ Only: DJ & Emcee' },
+  booth: { template: 'boothOnly', name: 'Photo Booth Only' }
+};
+var CONTRACT_PB_HEADING = 'OPTIONAL ADD-ON: PHOTO BOOTH';
+var CONTRACT_PB_LAST_PREFIX = 'Photo Booth Failure.';
+var CONTRACT_FILLED_COLOR = '#000000';
+var CONTRACT_BODY_COLOR = '#262626';
+
+/* ---------- small helpers ---------- */
+
+function contractText_(value, max) {
+  var text = value == null ? '' : String(value).trim();
+  if (max && text.length > max) text = text.substring(0, max);
+  return text;
+}
+
+function contractYes_(value) { return value === true || value === 'true' || value === 'yes' || value === 'Yes'; }
+
+function contractNum_(value) {
+  if (value == null || value === '') return null;
+  var n = Number(String(value).replace(/[$,\s]/g, ''));
+  return isFinite(n) ? n : null;
+}
+
+// 4000 -> "4,000"; 5750.5 -> "5,750.50". Never includes "$" (templates already print it).
+function contractAmount_(value) {
+  var n = contractNum_(value);
+  if (n === null) return '';
+  var neg = n < 0;
+  n = Math.abs(n);
+  var whole = Math.floor(n + 1e-9);
+  var cents = Math.round((n - whole) * 100);
+  if (cents === 100) { whole += 1; cents = 0; }
+  var s = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  if (cents) s += '.' + (cents < 10 ? '0' : '') + cents;
+  return (neg ? '-' : '') + s;
+}
+
+function contractPad2_(n) { return (n < 10 ? '0' : '') + n; }
+
+function contractTodayIso_() {
+  return Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd');
+}
+
+// Accepts YYYY-MM-DD (or a Date). Returns YYYY-MM-DD or ''.
+function contractIso_(value) {
+  if (value instanceof Date) return Utilities.formatDate(value, 'America/New_York', 'yyyy-MM-dd');
+  var s = contractText_(value);
+  var m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+  if (m) return m[1] + '-' + contractPad2_(Number(m[2])) + '-' + contractPad2_(Number(m[3]));
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+  if (m) return m[3] + '-' + contractPad2_(Number(m[1])) + '-' + contractPad2_(Number(m[2]));
+  return '';
+}
+
+function contractDaysInMonth_(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+
+// Adds months, clamping the day (May 31 - 1 month -> Apr 30).
+function contractAddMonths_(iso, months) {
+  var p = iso.split('-');
+  var y = Number(p[0]), m = Number(p[1]) - 1 + months, d = Number(p[2]);
+  y += Math.floor(m / 12);
+  m = ((m % 12) + 12) % 12;
+  d = Math.min(d, contractDaysInMonth_(y, m + 1));
+  return y + '-' + contractPad2_(m + 1) + '-' + contractPad2_(d);
+}
+
+// "2027-06-12" -> "June 12, 2027". Other text (e.g. "Upon signing") passes through.
+function contractLongDate_(value) {
+  var iso = contractIso_(value);
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(contractText_(value)) && !(value instanceof Date)) return contractText_(value);
+  var months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var p = iso.split('-');
+  return months[Number(p[1]) - 1] + ' ' + Number(p[2]) + ', ' + p[0];
+}
+
+function contractNormName_(s) {
+  return contractText_(s).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function contractSafeFileName_(s) {
+  return contractText_(s).replace(/[\\\/:*?"<>|]/g, '').replace(/\s+/g, ' ');
+}
+
+function contractPackageId_(input) {
+  var id = contractText_(input.packageId).toLowerCase();
+  if (id && CONTRACT_PACKAGES[id]) return id;
+  var name = contractNormName_(input.packageName);
+  if (!name) return '';
+  for (var key in CONTRACT_PACKAGES) {
+    if (contractNormName_(CONTRACT_PACKAGES[key].name) === name) return key;
+  }
+  if (/photo ?booth only/.test(name)) return 'booth';
+  if (/live music only/.test(name)) return 'live';
+  if (/^dj only/.test(name)) return 'dj';
+  if (/violin duo/.test(name)) return 'ben';
+  if (/percussion duo/.test(name)) return 'angella';
+  if (/trio/.test(name)) return 'trio';
+  if (/solo/.test(name)) return 'solo';
+  return '';
+}
+
+/* ---------- read-only lookup of known venue / phone details ---------- */
+
+// Looks in the planner Couples sheet (by client email, else by couple names) for
+// Venue, Venue Address, Guest Count, Event Type and Client phone. Never writes.
+// Any error returns {} so a draft is still created.
+function contractLookupKnownDetails_(email, names, eventIso) {
+  var out = {};
+  try {
+    var sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(COUPLES_SHEET);
+    if (!sheet || sheet.getLastRow() < 2) return out;
+    var values = sheet.getRange(1, 1, sheet.getLastRow(), sheet.getLastColumn()).getDisplayValues();
+    var headers = values[0].map(function (h) { return contractText_(h); });
+    var col = function (h) { return headers.indexOf(h); };
+    var iNames = col('Couple Names'), iDate = col('Event Date'), iVenue = col('Venue'), iAddr = col('Venue Address'),
+      iGuests = col('Guest Count'), iType = col('Event Type'), iEmail = col('Client email'), iPhone = col('Client phone');
+    var wantEmail = contractText_(email).toLowerCase();
+    var wantNames = contractNormName_(names);
+    var matches = [];
+    for (var r = 1; r < values.length; r++) {
+      var row = values[r];
+      var rowEmail = iEmail >= 0 ? contractText_(row[iEmail]).toLowerCase() : '';
+      var rowNames = iNames >= 0 ? contractNormName_(row[iNames]) : '';
+      var byEmail = wantEmail && rowEmail && rowEmail === wantEmail;
+      var byNames = wantNames && rowNames && rowNames === wantNames;
+      if (byEmail || byNames) matches.push(row);
+    }
+    if (matches.length > 1 && eventIso && iDate >= 0) {
+      var sameDate = matches.filter(function (row) { return contractIso_(row[iDate]) === eventIso; });
+      if (sameDate.length) matches = sameDate;
+    }
+    if (matches.length !== 1) return out;
+    var hit = matches[0];
+    var pick = function (i) { return i >= 0 ? contractText_(hit[i]) : ''; };
+    out.venueName = pick(iVenue);
+    out.venueAddress = pick(iAddr);
+    out.guestCount = pick(iGuests);
+    out.eventType = pick(iType);
+    out.clientPhone = pick(iPhone);
+  } catch (err) {
+    Logger.log('contractLookupKnownDetails_: ' + (err && err.message ? err.message : err));
+  }
+  return out;
+}
+
+/* ---------- build every token value ---------- */
+
+function contractValues_(input, options) {
+  input = input || {};
+  options = options || {};
+  var pkgId = contractPackageId_(input);
+  if (!pkgId) throw new Error('Unknown package: ' + contractText_(input.packageName || input.packageId));
+  var pkg = CONTRACT_PACKAGES[pkgId];
+  var templateKey = pkg.template;
+  var boothOnly = templateKey === 'boothOnly';
+
+  var names = contractText_(input.coupleNames || input.clientFullName, 200);
+  var email = contractText_(input.email || input.clientEmail, 254);
+  var eventIso = contractIso_(input.eventDate);
+  var bookedIso = contractIso_(input.bookingDate) || contractTodayIso_();
+
+  var known = options.lookup === false ? {} : contractLookupKnownDetails_(email, names, eventIso);
+
+  var eventType = contractText_(input.eventType) || contractText_(known.eventType) || 'Wedding';
+  var isWedding = /^wedding/i.test(eventType);
+
+  var timeline = input.timeline && typeof input.timeline === 'object' ? input.timeline : {};
+  var photoBooth = boothOnly || contractYes_(input.photoBooth);
+
+  // Photo booth hours: 4 base + overtime (0.5 or 1). Booth-only may pass pbHours.
+  var pbExtra = contractYes_(input.photoBoothExtraHour) ? (contractNum_(input.photoBoothExtraHours) || 1) : 0;
+  var pbHoursNum = contractNum_(input.pbHours);
+  if (pbHoursNum === null) pbHoursNum = 4 + pbExtra;
+  var pbHours = String(pbHoursNum);
+
+  var pbAmount = '';
+  if (!boothOnly && photoBooth) {
+    var base = contractNum_(input.photoBoothPrice);
+    if (base !== null) pbAmount = contractAmount_(base + (contractYes_(input.photoBoothExtraHour) ? (contractNum_(input.photoBoothExtraHourPrice) || 0) : 0));
+    if (contractNum_(input.pbAmount) !== null) pbAmount = contractAmount_(input.pbAmount);
+  }
+
+  var total = contractNum_(input.estimateTotal != null && input.estimateTotal !== '' ? input.estimateTotal : input.totalAmount);
+  var retainer = contractNum_(input.retainer != null && input.retainer !== '' ? input.retainer : input.retainerAmount);
+  var balance = contractNum_(input.balanceAmount);
+  if (balance === null && total !== null && retainer !== null) balance = total - retainer;
+
+  // Final balance due: weddings booked 3+ months out -> one month before the event.
+  // Non-weddings and weddings booked within 3 months -> ask Anders (left amber).
+  var balanceDue = contractText_(input.finalBalanceDueDate);
+  if (!balanceDue && eventIso && isWedding && bookedIso <= contractAddMonths_(eventIso, -3)) {
+    balanceDue = contractAddMonths_(eventIso, -1);
+  }
+
+  var setup = contractNum_(input.setupMinutes);
+  var strike = contractNum_(input.strikeMinutes);
+  if (setup === null) setup = isWedding ? 120 : 60;
+  if (strike === null) strike = 30;
+
+  var client2 = contractText_(input.client2FullName, 200);
+  var pbStart = contractText_(timeline.photoBoothStart || input.photoBoothStart || (boothOnly ? input.startTime : ''), 40);
+  var pbEnd = contractText_(timeline.photoBoothEnd || input.photoBoothEnd || (boothOnly ? input.endTime : ''), 40);
+
+  var values = {
+    AGREEMENT_DATE: contractLongDate_(contractIso_(input.agreementDate) || bookedIso),
+    PROJECT_NAME: contractText_(input.projectName) || (names ? names + ' ' + eventType : ''),
+    EVENT_TYPE: eventType,
+    EVENT_DATE: eventIso ? contractLongDate_(eventIso) : '',
+    START_TIME: contractText_(timeline.musicStart || input.musicStart || input.startTime, 40),
+    END_TIME: contractText_(timeline.musicEnd || input.musicEnd || input.endTime, 40),
+    TOTAL_AMOUNT: total === null ? '' : contractAmount_(total),
+    VENUE_NAME: contractText_(input.venueName || input.venue, 300) || contractText_(known.venueName),
+    VENUE_ADDRESS: contractText_(input.venueAddress, 300) || contractText_(known.venueAddress),
+    CLIENT_FULL_NAME: contractText_(input.clientFullName, 200) || names,
+    CLIENT_2_FULL_NAME: client2,
+    CLIENT_EMAIL: email,
+    CLIENT_STREET_ADDRESS: contractText_(input.clientStreetAddress, 300),
+    CLIENT_CITY_STATE_ZIP: contractText_(input.clientCityStateZip, 300),
+    CLIENT_PHONE: contractText_(input.clientPhone, 60) || contractText_(known.clientPhone),
+    ESTIMATED_GUEST_COUNT: contractText_(input.estimatedGuestCount || input.guestCount, 40) || contractText_(known.guestCount),
+    OVERTIME_RATE: contractAmount_(contractNum_(input.overtimeRate) !== null ? input.overtimeRate : (boothOnly ? 250 : 500)),
+    SETUP_MINUTES: String(setup),
+    STRIKE_MINUTES: String(strike),
+    RETAINER_DUE_DATE: contractLongDate_(contractText_(input.retainerDueDate) || 'Upon signing'),
+    RETAINER_AMOUNT: retainer === null ? '' : contractAmount_(retainer),
+    FINAL_BALANCE_DUE_DATE: balanceDue ? contractLongDate_(balanceDue) : '',
+    BALANCE_AMOUNT: balance === null ? '' : contractAmount_(balance)
+  };
+  if (templateKey === 'liveDj') {
+    values.PACKAGE_NAME = pkg.name;
+    values.PACKAGE_DESCRIPTION = pkg.description;
+    values.LIVE_MUSIC_TITLE = pkg.liveTitle;
+    values.LIVE_MUSIC_DESCRIPTION = pkg.liveDescription;
+  }
+  if (photoBooth) {
+    values.PB_HOURS = pbHours;
+    values.PB_START_TIME = pbStart;
+    values.PB_END_TIME = pbEnd;
+    if (!boothOnly) {
+      values.PB_PACKAGE_NAME = contractText_(input.pbPackageName) || (pbHours + ' hours');
+      values.PB_AMOUNT = pbAmount;
+    }
+  }
+  // Never let a "$", "{" or "}" slip into a value (templates already print "$").
+  for (var vk in values) {
+    if (values[vk]) values[vk] = String(values[vk]).replace(/[$\{\}]/g, '').trim();
+  }
+
+  return {
+    packageId: pkgId,
+    templateKey: templateKey,
+    template: CONTRACT_TEMPLATES[templateKey],
+    names: names,
+    eventIso: eventIso,
+    eventType: eventType,
+    photoBooth: photoBooth,
+    singleSigner: !client2,
+    values: values
+  };
+}
+
+/* ---------- Drive folders ---------- */
+
+function contractChildFolder_(parent, name, create) {
+  var it = parent.getFoldersByName(name);
+  while (it.hasNext()) {
+    var f = it.next();
+    if (!f.isTrashed()) return f;
+  }
+  return create ? parent.createFolder(name) : null;
+}
+
+// Finds Bookings/YYYY-MM-DD – <Names> <Event Type>/Contract (creating the booking
+// folder and its 4 standard subfolders when missing). input.bookingFolderName
+// can point at an existing folder with a different name.
+function contractFolderFor_(plan, input) {
+  var bookings = DriveApp.getFolderById(CONTRACT_BOOKINGS_FOLDER_ID);
+  var folderName = contractText_(input.bookingFolderName) ||
+    (plan.eventIso + ' \u2013 ' + contractSafeFileName_(plan.names) + ' ' + contractSafeFileName_(plan.eventType));
+  var booking = contractChildFolder_(bookings, folderName, false);
+  var created = false;
+  if (!booking) {
+    // Loose match: same date and names, any event-type suffix.
+    var prefix = plan.eventIso + ' \u2013 ' + contractSafeFileName_(plan.names);
+    var all = bookings.getFolders();
+    while (all.hasNext()) {
+      var cand = all.next();
+      if (!cand.isTrashed() && cand.getName().indexOf(prefix) === 0) { booking = cand; break; }
+    }
+  }
+  if (!booking) {
+    booking = bookings.createFolder(folderName);
+    created = true;
+    for (var i = 0; i < CONTRACT_BOOKING_SUBFOLDERS.length; i++) booking.createFolder(CONTRACT_BOOKING_SUBFOLDERS[i]);
+  }
+  var contract = contractChildFolder_(booking, 'Contract', true);
+  return { booking: booking, contract: contract, created: created };
+}
+
+/* ---------- document edits ---------- */
+
+function contractRegexEscape_(s) { return s.replace(/[.*+?^$\{\}()|\[\]\\]/g, '\\$&'); }
+
+function contractNormColor_(c) { return c ? String(c).toLowerCase() : ''; }
+
+// Replacement: always search from the beginning. always search from the beginning. Safe because the
+// replacement value never contains "{{".
+function contractReplaceTokenSafe_(body, token, value) {
+  var pattern = contractRegexEscape_('{{' + token + '}}');
+  var count = 0, guard = 0;
+  while (guard++ < 500) {
+    var hit = body.findText(pattern);
+    if (!hit) break;
+    var el = hit.getElement().asText();
+    var start = hit.getStartOffset(), end = hit.getEndOffsetInclusive();
+    var bold = el.isBold(start);
+    var color = contractNormColor_(el.getForegroundColor(start));
+    var amber = !!bold && color === '#9a5b13';
+    el.deleteText(start, end);
+    el.insertText(start, value);
+    var last = start + value.length - 1;
+    if (amber) {
+      el.setBold(start, last, false);
+      el.setForegroundColor(start, last, CONTRACT_FILLED_COLOR);
+    }
+    count++;
+  }
+  return count;
+}
+
+function contractParagraphText_(child) {
+  var t = child.getType();
+  if (t === DocumentApp.ElementType.PARAGRAPH) return child.asParagraph().getText().trim();
+  return null;
+}
+
+// Removes the optional Photo Booth section: from the "OPTIONAL ADD-ON: PHOTO BOOTH"
+// heading through the "Photo Booth Failure. ..." paragraph (table included).
+function contractRemovePhotoBoothSection_(body) {
+  var n = body.getNumChildren();
+  var startIdx = -1, endIdx = -1;
+  for (var i = 0; i < n; i++) {
+    var text = contractParagraphText_(body.getChild(i));
+    if (startIdx === -1) {
+      if (text === CONTRACT_PB_HEADING) startIdx = i;
+    } else if (text !== null && text.indexOf(CONTRACT_PB_LAST_PREFIX) === 0) {
+      endIdx = i;
+      break;
+    }
+  }
+  if (startIdx === -1 || endIdx === -1) return false;
+  for (var j = endIdx; j >= startIdx; j--) body.removeChild(body.getChild(j));
+  return true;
+}
+
+// Single signer: drop the Client 2 column of the signature table, and drop the
+// {{CLIENT_2_FULL_NAME}} line from the client info block.
+function contractRemoveClient2_(body) {
+  var removedColumns = 0;
+  for (var i = 0; i < body.getNumChildren(); i++) {
+    var child = body.getChild(i);
+    if (child.getType() !== DocumentApp.ElementType.TABLE) continue;
+    var table = child.asTable();
+    if (table.getNumRows() < 1) continue;
+    var headerRow = table.getRow(0);
+    var cols = headerRow.getNumCells();
+    if (cols < 3) continue;
+    if (headerRow.getCell(cols - 1).getText().trim() !== 'CLIENT 2 SIGNATURE') continue;
+    for (var r = 0; r < table.getNumRows(); r++) {
+      var row = table.getRow(r);
+      if (row.getNumCells() === cols) row.removeCell(cols - 1);
+    }
+    removedColumns++;
+  }
+  // Client block line: "{{CLIENT_FULL_NAME}}\n{{CLIENT_2_FULL_NAME}}\n{{CLIENT_EMAIL}}"
+  var guard = 0;
+  while (guard++ < 10) {
+    var hit = body.findText('\\{\\{CLIENT_2_FULL_NAME\\}\\}');
+    if (!hit) break;
+    var el = hit.getElement().asText();
+    var s = hit.getStartOffset(), e = hit.getEndOffsetInclusive();
+    var txt = el.getText();
+    if (s > 0 && (txt.charAt(s - 1) === '\n' || txt.charAt(s - 1) === '\u000b')) s -= 1;
+    else if (e + 1 < txt.length && (txt.charAt(e + 1) === '\n' || txt.charAt(e + 1) === '\u000b')) e += 1;
+    el.deleteText(s, e);
+  }
+  return removedColumns;
+}
+
+// Every distinct {{TOKEN}} still in the document (body, header, footer).
+function contractScanLeftovers_(doc) {
+  var parts = [doc.getBody().getText()];
+  try { var h = doc.getHeader(); if (h) parts.push(h.getText()); } catch (e1) {}
+  try { var f = doc.getFooter(); if (f) parts.push(f.getText()); } catch (e2) {}
+  var text = parts.join('\n');
+  var re = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g, m, seen = {}, out = [];
+  while ((m = re.exec(text)) !== null) {
+    if (!seen[m[1]]) { seen[m[1]] = true; out.push('{{' + m[1] + '}}'); }
+  }
+  if (text.indexOf('{{') !== -1 && !out.length) out.push('{{...}}');
+  return out;
+}
+
+/* ---------- main ---------- */
+
+/**
+ * Creates a DRAFT contract Google Doc from the matching clean template.
+ * input: brochure-shaped fields plus optional overrides:
+ *   packageId | packageName, coupleNames, email, eventDate (YYYY-MM-DD), photoBooth,
+ *   photoBoothPrice, photoBoothExtraHour, photoBoothExtraHours, photoBoothExtraHourPrice,
+ *   estimateTotal, retainer, timeline {musicStart, musicEnd, photoBoothStart, photoBoothEnd},
+ *   eventType, projectName, clientFullName, client2FullName, venueName/venue, venueAddress,
+ *   clientStreetAddress, clientCityStateZip, clientPhone, estimatedGuestCount,
+ *   setupMinutes, strikeMinutes, retainerDueDate, finalBalanceDueDate, bookingDate,
+ *   agreementDate, overtimeRate, pbHours, pbAmount, pbPackageName,
+ *   bookingFolderName, fileName, lookup (false skips the Couples sheet lookup).
+ * Returns { ok, url, docId, fileName, folderName, folderUrl, template, packageId,
+ *           photoBoothSection, client2Removed, stillToFill, readyForSignature }.
+ */
+function generateContractDraft_(input) {
+  input = input || {};
+  var plan = contractValues_(input, { lookup: input.lookup !== false });
+  if (!plan.names) throw new Error('Missing couple names');
+  if (!plan.eventIso) throw new Error('Missing or invalid event date');
+
+  var folders = contractFolderFor_(plan, input);
+  var fileName = contractText_(input.fileName) ||
+    ('DRAFT Contract \u2013 ' + contractSafeFileName_(plan.names) + ' (' + plan.eventIso + ')');
+  var copy = DriveApp.getFileById(plan.template.id).makeCopy(fileName, folders.contract);
+  var doc = DocumentApp.openById(copy.getId());
+  var body = doc.getBody();
+
+  var boothRemoved = false;
+  if (plan.templateKey !== 'boothOnly' && !plan.photoBooth) boothRemoved = contractRemovePhotoBoothSection_(body);
+  var client2Removed = 0;
+  if (plan.singleSigner) client2Removed = contractRemoveClient2_(body);
+
+  var filled = {};
+  for (var token in plan.values) {
+    var v = plan.values[token];
+    if (v === '' || v == null) continue;
+    filled[token] = contractReplaceTokenSafe_(body, token, String(v));
+  }
+  doc.saveAndClose();
+
+  var stillToFill = contractScanLeftovers_(doc);
+  return {
+    ok: true,
+    url: doc.getUrl(),
+    docId: copy.getId(),
+    fileName: fileName,
+    folderName: folders.booking.getName(),
+    folderUrl: folders.contract.getUrl(),
+    bookingFolderCreated: folders.created,
+    template: plan.template.name,
+    packageId: plan.packageId,
+    photoBoothSection: plan.templateKey === 'boothOnly' ? 'n/a (booth only)' : (plan.photoBooth ? 'kept' : (boothRemoved ? 'removed' : 'not found')),
+    client2Removed: !!client2Removed,
+    filled: filled,
+    stillToFill: stillToFill,
+    readyForSignature: stillToFill.length === 0
+  };
+}
+
+// Lines appended to Anders's brochure notification email.
+function contractDraftEmailLines_(draft, error) {
+  var lines = ['', '----------', 'Draft contract'];
+  if (error || !draft || !draft.ok) {
+    lines.push('Could not create the draft contract automatically: ' + (error ? String(error && error.message ? error.message : error) : 'unknown error'));
+    lines.push('You can still make one by hand from the Templates folder.');
+    return lines;
+  }
+  lines.push('Template: ' + draft.template);
+  lines.push('Draft: ' + draft.url);
+  lines.push('Folder: ' + draft.folderName + ' / Contract');
+  lines.push('Photo Booth section: ' + draft.photoBoothSection);
+  if (draft.stillToFill && draft.stillToFill.length) {
+    lines.push('Still to fill (highlighted amber in the draft):');
+    for (var i = 0; i < draft.stillToFill.length; i++) lines.push('  - ' + draft.stillToFill[i]);
+  } else {
+    lines.push('Still to fill: nothing, every field is filled.');
+  }
+  lines.push('Review the draft, fill anything still amber, then use Tools > eSignature in Google Docs to send it.');
+  return lines;
+}
+
+// Manual test: creates the SAMPLE Smith & Jones draft (Guitar & Violin Duo + Photo Booth).
+function testContractDraftSample() {
+  var result = generateContractDraft_({
+    packageId: 'ben',
+    coupleNames: 'SAMPLE Smith & Jones',
+    email: 'sample@example.com',
+    eventDate: '2027-06-12',
+    eventType: 'Wedding',
+    photoBooth: true,
+    photoBoothPrice: 1000,
+    estimateTotal: 5750,
+    retainer: 2500,
+    timeline: { musicStart: '4:30 PM', musicEnd: '11:30 PM', photoBoothStart: '6:00 PM', photoBoothEnd: '11:00 PM' },
+    bookingFolderName: '2027-06-12 \u2013 SAMPLE Smith & Jones Wedding',
+    fileName: 'DRAFT Contract \u2013 Sample Smith & Jones (2027-06-12)',
+    lookup: false
+  });
+  Logger.log(JSON.stringify(result, null, 2));
+  return result;
 }
