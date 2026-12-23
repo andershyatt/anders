@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerLoadSuccess, type PlannerPayment } from './api'
-import { deleteCachedPhoto, photoKeyFromSource, readCachedPhoto, writeCachedPhoto } from '../photoCache'
+import { cachedPhotoIsCurrent, deleteCachedPhoto, photoKeyFromSource, readCachedPhoto, writeCachedPhoto } from '../photoCache'
 import { plannerHasLocalEdits, preservePlannerEdits } from './preserveEdits'
 import ParentDanceList from './ParentDanceList'
 import {
@@ -965,12 +965,12 @@ export default function PlannerApp() {
         if (cancelled) return
         if (cached?.dataUrl) {
           setCouplePhotoUrl(cached.dataUrl)
-          return
+          if (cachedPhotoIsCurrent(cached, photoKey)) return
         }
         const photo = result.photo ?? (await loadPlannerPhoto(token))
         if (cancelled || !photo) return
-        setCouplePhotoUrl(photo.dataUrl)
-        await writeCachedPhoto(token, photoKey, photo.dataUrl)
+        const stored = await writeCachedPhoto(token, photoKey, photo.dataUrl)
+        if (!cancelled) setCouplePhotoUrl(stored?.dataUrl || photo.dataUrl)
       })()
       setFloorPlan(view.floorPlan)
       setTimelinePdf(view.timelinePdf)

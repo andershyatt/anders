@@ -528,9 +528,9 @@ function thumbDataUrl_(file) {
 }
 
 /** Drive's default thumbnail is about 160px. A card hero needs closer to 1600px or it looks soft on retina screens. */
-function wideThumbDataUrl_(file) {
+function driveThumbDataUrl_(file, size) {
   try {
-    var response = UrlFetchApp.fetch('https://drive.google.com/thumbnail?id=' + encodeURIComponent(file.getId()) + '&sz=w1600', {
+    var response = UrlFetchApp.fetch('https://drive.google.com/thumbnail?id=' + encodeURIComponent(file.getId()) + '&sz=w' + size, {
       headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
       muteHttpExceptions: true
     });
@@ -542,6 +542,10 @@ function wideThumbDataUrl_(file) {
   } catch (e) {
     return null;
   }
+}
+
+function wideThumbDataUrl_(file) {
+  return driveThumbDataUrl_(file, 1600) || driveThumbDataUrl_(file, 1000);
 }
 
 /** Cheap photo identity from the sheet URL. Does not open Drive. */
@@ -558,7 +562,7 @@ function photoPreview_(url) {
     var m = /\/d\/([\w-]{10,})/.exec(String(url || '')) || /[?&]id=([\w-]{10,})/.exec(String(url || ''));
     if (!m) return null;
     var file = DriveApp.getFileById(m[1]);
-    // Prefer the full photo (sharp enough for a banner); fall back to Drive's small thumbnail.
+    // Prefer the full photo (sharp enough for a banner); then a large Drive thumbnail; then the small fallback.
     var type = String(file.getMimeType() || '');
     if (file.getSize() > 0 && file.getSize() <= PHOTO_INLINE_MAX && !/heic|heif/i.test(type)) return { dataUrl: dataUrl_(file.getBlob()) };
     var wide = wideThumbDataUrl_(file);
@@ -627,7 +631,7 @@ function uploadPhoto_(couple, body, lock) {
     try {
       dataUrl = bytes.length <= PHOTO_INLINE_MAX
         ? 'data:' + mime + ';base64,' + Utilities.base64Encode(bytes)
-        : thumbDataUrl_(file);
+        : (wideThumbDataUrl_(file) || thumbDataUrl_(file));
     } catch (x) { dataUrl = null; }
     return json_({ ok: true, photo: { url: url, name: name, dataUrl: dataUrl } });
   } catch (err) {
