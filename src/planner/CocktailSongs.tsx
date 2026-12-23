@@ -2,14 +2,17 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import {
   MAX_COCKTAIL_MUST_PLAYS,
   MAX_COCKTAIL_SONGS,
+  canUndoPlaylistImport,
   parseCocktailSongs,
   planPlaylistImport,
   serializeCocktailSongs,
+  snapshotSongRows,
   typedCocktailSong,
   type CocktailSong,
   type ImportSkip,
 } from './cocktailSongs'
 import { importPlaylist } from './api'
+import { fillMissingImportedArtwork } from './importArtwork'
 import RepertoireBrowser from './RepertoireBrowser'
 import { useSongCatalog } from '../lib/songCatalog'
 import { matchLiveRepertoireSong, repertoireMatch, songInRepertoire } from './repertoire'
@@ -121,6 +124,7 @@ export default function CocktailSongs({
   const [importUrl, setImportUrl] = useState('')
   const [importMessage, setImportMessage] = useState('')
   const [importSummary, setImportSummary] = useState<{ added: number; total: number; skipped: ImportSkip[] } | null>(null)
+  const [importUndo, setImportUndo] = useState<CocktailRow[] | null>(null)
   const [sortBy, setSortBy] = useState<'custom' | 'title' | 'artist'>('custom')
   const [heldLearn, setHeldLearn] = useState('')
   const [importing, setImporting] = useState(false)
@@ -140,9 +144,23 @@ export default function CocktailSongs({
   const searchingLive = repertoireOnly || pickerMode === 'live' || (pickerMode === 'mix' && mixView === 'live')
   const learn = useLearnLive()
 
+  const clearPlaylistImportNotice = () => {
+    setImportUndo(null)
+    setImportSummary(null)
+    setImportMessage('')
+  }
+
   useEffect(() => {
     if (!picker) return
-    const onPop = () => setScreen(window.history.state?.plannerSongPicker === pickerKey)
+    const onPop = () => {
+      const open = window.history.state?.plannerSongPicker === pickerKey
+      setScreen(open)
+      if (!open) {
+        setImportUndo(null)
+        setImportSummary(null)
+        setImportMessage('')
+      }
+    }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [picker, pickerKey])
@@ -178,6 +196,7 @@ export default function CocktailSongs({
   }
 
   const closeScreen = () => {
+    clearPlaylistImportNotice()
     if (window.history.state?.plannerSongPicker === pickerKey) window.history.back()
     else setScreen(false)
   }
@@ -267,7 +286,10 @@ export default function CocktailSongs({
       setImportMessage(full ? `This list already has ${maxSongs} songs.` : 'Those songs are already on the list.')
       return
     }
-    commit([...rows, ...plan.added.map((song) => ({ ...song, id: songId(), artwork: '', mustPlay: false, note: '' }))])
+    commit([
+      ...rows,
+      ...plan.added.map((song) => ({ ...song, id: songId(), artwork: song.artwork, mustPlay: false, note: '' })),
+    ])
     setImportMessage(plan.added.length + rows.length >= maxSongs ? `Added songs up to the ${maxSongs} song limit.` : 'Added those songs.')
   }
 
@@ -277,9 +299,10 @@ export default function CocktailSongs({
     setImporting(true)
     setImportMessage('')
     setImportSummary(null)
+    setImportUndo(null)
     const result = await importPlaylist(token, link)
-    setImporting(false)
     if (!result.ok) {
+      setImporting(false)
       setImportMessage(
         result.error === 'unsupported_link'
           ? 'Paste a Spotify or Apple Music playlist link.'
@@ -292,8 +315,18 @@ export default function CocktailSongs({
       return
     }
     const spotify = /spotify\.com/i.test(link)
+    let tracks = result.tracks
+    if (spotify) {
+      try {
+        tracks = await fillMissingImportedArtwork(result.tracks)
+      } catch {
+        tracks = result.tracks
+      }
+    }
+    setImporting(false)
+    const previous = snapshotSongRows(rows)
     const plan = planPlaylistImport(
-      result.tracks,
+      tracks,
       rows,
       maxSongs,
       repertoireOnly ? matchLiveRepertoireSong : (title, artist) => ({ title, artist }),
@@ -302,10 +335,19 @@ export default function CocktailSongs({
     if (plan.added.length > 0) {
       commit([
         ...rows,
-        ...plan.added.map((song) => ({ ...song, id: songId(), artwork: '', mustPlay: false, note: '' })),
+        ...plan.added.map((song) => ({ ...song, id: songId(), artwork: song.artwork, mustPlay: false, note: '' })),
       ])
     }
-    setImportSummary({ added: plan.added.length, total: result.tracks.length, skipped: plan.skipped })
+    setImportSummary({ added: plan.added.length, total: tracks.length, skipped: plan.skipped })
+    if (canUndoPlaylistImport(spotify, plan.added.length)) setImportUndo(previous)
+  }
+
+  const undoPlaylistImport = () => {
+    if (!importUndo) return
+    commit(snapshotSongRows(importUndo))
+    setImportUndo(null)
+    setImportSummary(null)
+    setImportMessage('')
   }
 
   const trimmedQuery = query.trim()
@@ -673,9 +715,16 @@ export default function CocktailSongs({
             {importMessage && <p>{importMessage}</p>}
             {importSummary && (
               <div className="planner-import__summary" role="status">
-                <p>
-                  Added {importSummary.added} of {importSummary.total} {importSummary.total === 1 ? 'song' : 'songs'}.
-                </p>
+                <div className="planner-import__summary-head">
+                  <p>
+                    Added {importSummary.added} of {importSummary.total} {importSummary.total === 1 ? 'song' : 'songs'}.
+                  </p>
+                  {importUndo && (
+                    <button type="button" className="planner-import__undo" onClick={undoPlaylistImport}>
+                      Undo
+                    </button>
+                  )}
+                </div>
                 {importSummary.skipped.length > 0 && (
                   <>
                     <p>Not added:</p>

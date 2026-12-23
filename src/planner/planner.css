@@ -1934,6 +1934,25 @@
   font-size: 14px;
 }
 
+.planner-import__summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.7rem;
+}
+
+.planner-import__summary-head p {
+  margin: 0;
+}
+
+.planner-import button.planner-import__undo {
+  min-height: 36px;
+  padding: 0.28rem 0.75rem;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .planner-import__summary ul {
   margin: 0.25rem 0 0;
   padding-left: 1.1rem;
@@ -3008,6 +3027,7 @@ html[data-theme='dark'] .planner-section__back {
 html[data-theme='dark'] .planner .btn:hover,
 html[data-theme='dark'] .planner-browse:hover,
 html[data-theme='dark'] .planner-import button:hover,
+html[data-theme='dark'] .planner-import button.planner-import__undo:hover,
 html[data-theme='dark'] .planner-suggest button:hover,
 html[data-theme='dark'] .planner-show-more:hover,
 html[data-theme='dark'] .planner-songcompact__open:hover,
@@ -3054,6 +3074,20 @@ html[data-theme='dark'] .planner-other::placeholder,
 html[data-theme='dark'] .planner-import input::placeholder,
 html[data-theme='dark'] .planner-repertoire input::placeholder {
   color: #a89f94;
+}
+
+html[data-theme='dark'] .planner-import,
+html[data-theme='dark'] .planner-import > p,
+html[data-theme='dark'] .planner-import__summary,
+html[data-theme='dark'] .planner-import__summary p,
+html[data-theme='dark'] .planner-import__summary li {
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-import button.planner-import__undo {
+  background: #3d5566;
+  border-color: #3d5566;
+  color: #f4efe6;
 }
 
 html[data-theme='dark'] .planner-field input[type='date'] {
