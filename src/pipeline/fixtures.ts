@@ -134,8 +134,10 @@ export const FIXTURE_COUPLES: PipelineCouple[] = [
   }),
   couple({
     token: 'party-preview',
-    names: 'Avery Chen',
+    names: 'Avery',
+    clientFullName: 'Avery Chen',
     gigType: 'Party' as GigType,
+    eventType: 'Party',
     date: '2027-08-02',
     bookingStatus: 'Inquiry',
     moreInfo: '40th birthday',
@@ -162,7 +164,9 @@ export const FIXTURE_COUPLES: PipelineCouple[] = [
   couple({
     token: 'corporate-preview',
     names: 'Northwind',
+    clientFullName: 'Northwind',
     gigType: 'Corporate',
+    eventType: 'Corporate Event',
     date: '2027-09-18',
     bookingStatus: 'Booked',
     moreInfo: 'Annual client dinner',

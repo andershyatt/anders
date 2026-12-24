@@ -1493,7 +1493,7 @@ function CoupleCard({
           </div>
         )}
       </div>
-      <span className="pipeline-pill pipeline-pill--event">{couple.gigType}</span>
+      <span className="pipeline-pill pipeline-pill--event">{couple.eventType.trim() || gigTypeLabel(couple.gigType)}</span>
       <div className="pipeline-services">
         <button
           type="button"
@@ -1523,9 +1523,7 @@ function CoupleCard({
                 ['dj', 'DJ'],
                 ['photobooth', 'Photo booth'],
               ] as const
-            )
-              .filter(([key]) => couple.gigType === 'Wedding' || key !== 'dj')
-              .map(([key, label]) => (
+            ).map(([key, label]) => (
                 <button
                   key={key}
                   type="button"

@@ -168,7 +168,7 @@ export default function GigNotebook({
         />
         {wedding && (
           <>
-            <label htmlFor={`full-name-${couple.token}`}>Full name</label>
+            <label htmlFor={`full-name-${couple.token}`}>Partner 1 full name</label>
             <input
               id={`full-name-${couple.token}`}
               value={couple.clientFullName ?? ''}
@@ -176,7 +176,7 @@ export default function GigNotebook({
               readOnly={readOnly}
               onChange={(event) => change({ ...couple, clientFullName: event.target.value })}
             />
-            <label htmlFor={`partner-full-name-${couple.token}`}>Partner's full name</label>
+            <label htmlFor={`partner-full-name-${couple.token}`}>Partner 2 full name</label>
             <input
               id={`partner-full-name-${couple.token}`}
               value={partnerFullNameOf(couple)}
@@ -190,6 +190,14 @@ export default function GigNotebook({
         )}
         {!wedding && (
           <>
+            <label htmlFor={`full-name-${couple.token}`}>Full name</label>
+            <input
+              id={`full-name-${couple.token}`}
+              value={couple.clientFullName ?? ''}
+              placeholder="First and last name"
+              readOnly={readOnly}
+              onChange={(event) => change({ ...couple, clientFullName: event.target.value })}
+            />
             <label htmlFor={`more-${couple.token}`}>More info</label>
             <input
               id={`more-${couple.token}`}
@@ -200,6 +208,12 @@ export default function GigNotebook({
             />
           </>
         )}
+        <label htmlFor={`event-type-${couple.token}`}>Event type</label>
+        <input
+          id={`event-type-${couple.token}`}
+          value={couple.eventType.trim() || (couple.gigType === 'Corporate' ? 'Corporate Event' : couple.gigType)}
+          readOnly
+        />
         <div className="pipeline-pair pipeline-pair--date">
           <div>
             <label htmlFor={`date-${couple.token}`}>{wedding ? 'Wedding date' : 'Event date'}</label>

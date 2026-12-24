@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="googlebot" content="noindex, nofollow" />
+<title>Ready to start planning? · Anders Hyatt Music</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@100..700&family=Open+Sans:wght@400;600;700&family=Roboto:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f8f7f4; color: #1a1a1a; font-family: "Open Sans", Arial, sans-serif; }
+  .hero { position: relative; height: 340px; background: #3b3226 url("hero.jpg") center 35% / cover no-repeat; }
+  main { max-width: 960px; margin: 0 auto; padding: 22px 20px 60px; text-align: center; }
+  h1 { font-family: "Josefin Sans", "Avenir Next", sans-serif; font-weight: 340; text-transform: uppercase; font-size: clamp(30px, 6vw, 62px); margin: 10px 0 18px; letter-spacing: 0; }
+  .intro { font-size: 1.2em; line-height: 1.55; margin: 0 auto 20px; max-width: 720px; }
+  .card { background: #fff; max-width: 720px; margin: 0 auto; padding: 36px 56px 40px; text-align: left; font-family: Roboto, Arial, sans-serif; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  @media (max-width: 640px) { .card { padding: 24px 20px 28px; } .hero { height: 220px; } }
+  .field { margin: 0 0 34px; }
+  label.lbl { display: block; font-size: 18px; margin-bottom: 14px; }
+  .req { color: #1a1a1a; }
+  input[type=text], input[type=email], input[type=date], select, textarea {
+    width: 100%; border: 0; border-bottom: 1px solid #666; background: transparent; font: inherit; font-size: 16px;
+    padding: 6px 2px; color: #1a1a1a; outline: none; border-radius: 0;
+  }
+  input:focus, select:focus, textarea:focus { border-bottom-color: #1a1a1a; border-bottom-width: 2px; padding-bottom: 5px; }
+  ::placeholder { color: #b3b3b3; }
+  textarea { border: 1px solid #666; min-height: 96px; resize: vertical; padding: 8px; }
+  select { appearance: none; background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'><path d='M1 1l6 6 6-6' fill='none' stroke='%23000' stroke-width='1.6'/></svg>") no-repeat right 6px center; padding-right: 28px; }
+  select:invalid, select option[value=""] { color: #b3b3b3; }
+  select option { color: #1a1a1a; }
+  .checks label { display: flex; align-items: center; gap: 14px; font-size: 15px; margin: 8px 0; cursor: pointer; }
+  .checks input { width: 17px; height: 17px; margin: 0; accent-color: #243746; }
+  .error { color: #b3261e; font-size: 13px; margin-top: 6px; display: none; }
+  .field.invalid .error { display: block; }
+  .field.invalid input, .field.invalid select { border-bottom-color: #b3261e; }
+  .actions { display: flex; justify-content: flex-end; }
+  button.send { background: #cfe0b8; color: #fff; border: 0; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 12px 22px; font-size: 15px; cursor: not-allowed; }
+  button.send.ready { background: #1da356; cursor: pointer; }
+  .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+  .result { display: none; max-width: 720px; margin: 0 auto; background: #fff; padding: 32px 40px; text-align: left; font-family: Roboto, Arial, sans-serif; }
+  .result h2 { font-family: "Josefin Sans", sans-serif; font-weight: 400; text-transform: uppercase; margin-top: 0; }
+  .result button { margin-top: 18px; background: #243746; color: #fff; border: 0; padding: 10px 18px; cursor: pointer; text-transform: uppercase; letter-spacing: .04em; }
+  .status { font-size: 15px; color: #555; }
+  .status.err { color: #b3261e; }
+  footer { text-align: center; padding: 24px; font-size: 13px; color: #555; }
+  .hidden { display: none !important; }
+  .adapt-hint { font-size: 15px; color: #777; margin: -10px 0 30px; }
+</style>
+</head>
+<body>
+<div class="hero" role="img" aria-label="Anders Hyatt playing acoustic guitar"></div>
+<main>
+  <h1>Ready to start planning?</h1>
+  <p class="intro">Share a few details below and we’ll be in touch.</p>
+
+  <form class="card" id="inquiry" novalidate>
+    <div class="field" data-name="event_type">
+      <label class="lbl" for="event_type">What type of event are you planning? <span class="req">*</span></label>
+      <select id="event_type" name="event_type" required>
+        <option value="">Select an option</option>
+        <option>Wedding</option>
+        <option>Party</option>
+        <option>Corporate Event</option>
+      </select>
+      <div class="error">Please choose an event type.</div>
+    </div>
+
+    <p class="adapt-hint" id="adapt-hint">Choose your event type to continue.</p>
+
+    <div id="rest" class="hidden">
+    <div class="field" data-name="partner1_full_name" data-for="wedding">
+      <label class="lbl" for="partner1_full_name">Partner 1 full name <span class="req">*</span></label>
+      <input id="partner1_full_name" name="partner1_full_name" type="text" placeholder="First and last name" autocomplete="name" />
+      <div class="error">Please enter Partner 1's full name.</div>
+    </div>
+
+    <div class="field" data-name="partner2_full_name" data-for="wedding">
+      <label class="lbl" for="partner2_full_name">Partner 2 full name <span class="req">*</span></label>
+      <input id="partner2_full_name" name="partner2_full_name" type="text" placeholder="First and last name" />
+      <div class="error">Please enter Partner 2's full name.</div>
+    </div>
+
+    <div class="field" data-name="full_name" data-for="single">
+      <label class="lbl" for="full_name">Full name <span class="req">*</span></label>
+      <input id="full_name" name="full_name" type="text" placeholder="John Doe" autocomplete="name" />
+      <div class="error">Please enter your full name.</div>
+    </div>
+
+    <div class="field" data-name="more_info" data-for="single">
+      <label class="lbl" for="more_info">More info</label>
+      <input id="more_info" name="more_info" type="text" maxlength="300" placeholder="Company, or the reason for the party" />
+    </div>
+
+    <div class="field" data-name="email">
+      <label class="lbl" for="email">Email address <span class="req">*</span></label>
+      <input id="email" name="email" type="email" placeholder="me@email.com" autocomplete="email" required />
+      <div class="error">Please enter a valid email address.</div>
+    </div>
+
+    <div class="field" data-name="event_date">
+      <label class="lbl" for="event_date">Event Date <span class="req">*</span></label>
+      <input id="event_date" name="event_date" type="date" required />
+      <div class="error">Please choose your event date.</div>
+    </div>
+
+    <div class="field" data-name="event_location">
+      <label class="lbl" for="event_location">Event Location <span class="req">*</span></label>
+      <input id="event_location" name="event_location" type="text" placeholder="City/State or Venue Name" required />
+      <div class="error">Please enter your event location.</div>
+    </div>
+
+    <div class="field" data-name="guest_count">
+      <label class="lbl" for="guest_count">What is your estimated guest count?</label>
+      <input id="guest_count" name="guest_count" type="text" inputmode="numeric" />
+    </div>
+
+    <div class="field" data-name="event_details">
+      <label class="lbl" for="event_details">Tell us about your event</label>
+      <textarea id="event_details" name="event_details"></textarea>
+    </div>
+
+    <div class="field checks" data-name="services">
+      <span class="lbl">What services are you interested in? (check all that apply)</span>
+      <label><input type="checkbox" name="services" value="Live music" /> Live music</label>
+      <label><input type="checkbox" name="services" value="DJ services" /> DJ services</label>
+      <label><input type="checkbox" name="services" value="Photo Booth" /> Photo Booth</label>
+    </div>
+
+    <div class="field" data-name="heard_about">
+      <label class="lbl" for="heard_about">How did you hear about Anders Hyatt Music?</label>
+      <select id="heard_about" name="heard_about">
+      <option value="">Select an option</option>
+        <option>Internet research</option>
+        <option>Terrain</option>
+        <option>HollyHedge Estate</option>
+        <option>The Farm Bakery and Events</option>
+        <option>Historic Stonebrook</option>
+        <option>The Knot</option>
+        <option>WeddingWire</option>
+        <option>GigSalad</option>
+        <option>Instagram</option>
+        <option>Facebook</option>
+        <option>Temperance House</option>
+        <option>Venue referral</option>
+        <option>Vendor referral</option>
+        <option>PSK (Pat &amp; Sean Kelly)</option>
+        <option>Past client</option>
+        <option>Saw Anders perform</option>
+        <option>Friend or family</option>
+        <option>Other</option>
+      </select>
+    </div>
+
+    <div class="hp" aria-hidden="true"><label>Leave this empty <input id="website" type="text" name="website" tabindex="-1" autocomplete="off" /></label></div>
+
+    <p class="status err hidden" id="form-error" role="alert"></p>
+    <div class="actions"><button class="send" type="submit" id="send" disabled>Send</button></div>
+    </div>
+  </form>
+
+  <section class="result" id="result" aria-live="polite">
+    <h2>Thanks!</h2>
+    <p>Your inquiry was saved. We’ll be in touch.</p>
+    <p class="status" id="saved-token"></p>
+    <button type="button" id="again">Fill it out again</button>
+  </section>
+</main>
+<footer>Anders Hyatt Music</footer>
+
+<script>
+(function () {
+  var SUBMIT_URL = 'https://script.google.com/macros/s/AKfycbweDhJdOC9RAn3TFy2G9ez4W0vyaMWF4MyNoyyE3KZvxLd0M8mZD-58X9ez9PqEf45GDQ/exec';
+  var form = document.getElementById('inquiry');
+  var send = document.getElementById('send');
+  var result = document.getElementById('result');
+  var rest = document.getElementById('rest');
+  var hint = document.getElementById('adapt-hint');
+  var formError = document.getElementById('form-error');
+
+  function val(name) { var el = document.getElementById(name); return el ? String(el.value || '').trim() : ''; }
+  function type() { return val('event_type'); }
+  function isWedding() { return type() === 'Wedding'; }
+  function isSingle() { return type() === 'Party' || type() === 'Corporate Event'; }
+
+  function adapt() {
+    var chosen = type() !== '';
+    rest.classList.toggle('hidden', !chosen);
+    hint.classList.toggle('hidden', chosen);
+    form.querySelectorAll('[data-for]').forEach(function (f) {
+      var show = (f.dataset.for === 'wedding' && isWedding()) || (f.dataset.for === 'single' && isSingle());
+      f.classList.toggle('hidden', !show);
+    });
+  }
+  function requiredFields() {
+    if (!type()) return ['event_type'];
+    var names = isWedding() ? ['partner1_full_name', 'partner2_full_name'] : ['full_name'];
+    return ['event_type'].concat(names, ['email', 'event_date', 'event_location']);
+  }
+  function emailOk(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
+  function ready() { return type() !== '' && requiredFields().every(function (n) { return val(n) !== ''; }) && emailOk(val('email')); }
+  function refresh() { var ok = ready(); send.disabled = !ok; send.classList.toggle('ready', ok); }
+  function clearFixed() {
+    requiredFields().forEach(function (n) {
+      var f = form.querySelector('[data-name="' + n + '"]');
+      if (f.classList.contains('invalid') && val(n) !== '' && (n !== 'email' || emailOk(val(n)))) f.classList.remove('invalid');
+    });
+  }
+  form.addEventListener('input', function () { adapt(); clearFixed(); refresh(); });
+  form.addEventListener('change', function () { adapt(); clearFixed(); refresh(); });
+  function check() {
+    var ok = true;
+    requiredFields().forEach(function (n) {
+      var bad = val(n) === '' || (n === 'email' && !emailOk(val(n)));
+      form.querySelector('[data-name="' + n + '"]').classList.toggle('invalid', bad);
+      if (bad) ok = false;
+    });
+    return ok;
+  }
+
+  function payload() {
+    var services = Array.prototype.map.call(form.querySelectorAll('input[name=services]:checked'), function (c) { return c.value; });
+    var wedding = isWedding();
+    var partner1 = wedding ? val('partner1_full_name') : val('full_name');
+    var partner2 = wedding ? val('partner2_full_name') : '';
+    return {
+      action: 'contactInquiry',
+      eventType: type(),
+      leadType: type(),
+      partner1FullName: partner1,
+      partner2FullName: partner2,
+      fullName: wedding ? '' : partner1,
+      names: wedding ? partner1 + ' & ' + partner2 : partner1,
+      partnerName: partner2,
+      moreInfo: wedding ? '' : val('more_info'),
+      email: val('email'),
+      date: val('event_date'),
+      venue: val('event_location'),
+      guestCount: val('guest_count'),
+      privateNotes: val('event_details'),
+      leadSource: val('heard_about'),
+      live: services.indexOf('Live music') >= 0,
+      dj: services.indexOf('DJ services') >= 0,
+      photobooth: services.indexOf('Photo Booth') >= 0,
+      website: val('website')
+    };
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (val('website')) return;
+    if (!check()) return;
+    formError.classList.add('hidden');
+    send.disabled = true;
+    send.textContent = 'Sending';
+    fetch(SUBMIT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload())
+    })
+      .then(function (response) { return response.text(); })
+      .then(function (text) {
+        var parsed = {};
+        try { parsed = JSON.parse(text); } catch (err) { parsed = { ok: false }; }
+        if (!parsed.ok) throw new Error(parsed.error || parsed.message || 'The inquiry was not saved.');
+        document.getElementById('saved-token').textContent = parsed.token
+          ? 'Pipeline token: ' + parsed.token + '. Open the Pipeline card to review the saved fields.'
+          : '';
+        form.style.display = 'none';
+        result.style.display = 'block';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      })
+      .catch(function (reason) {
+        formError.textContent = reason && reason.message ? reason.message : 'The inquiry was not saved.';
+        formError.classList.remove('hidden');
+        send.textContent = 'Send';
+        refresh();
+      });
+  });
+
+  document.getElementById('again').addEventListener('click', function () {
+    form.reset();
+    form.querySelectorAll('.invalid').forEach(function (f) { f.classList.remove('invalid'); });
+    formError.classList.add('hidden');
+    send.textContent = 'Send';
+    adapt();
+    refresh();
+    result.style.display = 'none';
+    form.style.display = 'block';
+  });
+  adapt();
+  refresh();
+
+  function fillLeadSources(options) {
+    if (!options || !options.length) return;
+    var sel = document.getElementById('heard_about');
+    var current = sel.value;
+    sel.innerHTML = '';
+    var first = document.createElement('option'); first.value = ''; first.textContent = 'Select an option'; sel.appendChild(first);
+    options.forEach(function (o) { var op = document.createElement('option'); op.textContent = String(o); sel.appendChild(op); });
+    sel.value = current;
+  }
+
+  function loadSnapshotSources() {
+    fetch('lead-sources.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+      if (data && Array.isArray(data.options)) fillLeadSources(data.options);
+    }).catch(function () {});
+  }
+  fetch(SUBMIT_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: 'leadSources' })
+  }).then(function (r) { return r.json(); }).then(function (data) {
+    if (data && data.ok && Array.isArray(data.options) && data.options.length) fillLeadSources(data.options);
+    else loadSnapshotSources();
+  }).catch(function () { loadSnapshotSources(); });
+})();
+</script>
+</body>
+</html>
