@@ -40,6 +40,15 @@ export function normalizeBookingTasks(raw: Record<string, boolean> | undefined):
   return next
 }
 
+/** Apply one task tick onto the latest checklist, including older stored labels. */
+export function toggleBookingTask(
+  tasks: Record<string, boolean> | undefined,
+  task: string,
+  on: boolean,
+): Record<string, boolean> {
+  return { ...normalizeBookingTasks(tasks), [task]: on }
+}
+
 export function moneyNumber(value: string): number {
   const parsed = Number(String(value).replace(/[$,]/g, '').trim())
   return Number.isFinite(parsed) ? parsed : 0
