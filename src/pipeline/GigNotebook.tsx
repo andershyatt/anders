@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import VenueField from '../planner/VenueField'
 import type { VenueMatch } from '../planner/venueSearch'
 import type { NotebookPatch } from './api'
@@ -19,6 +19,7 @@ import {
   learnSongSummary,
   lockDaysFor,
   normalizeBookingTasks,
+  toggleBookingTask,
   otherDetailRows,
   otherDetailSummary,
   paysForTeam,
@@ -91,6 +92,16 @@ export default function GigNotebook({
   const wedding = couple.gigType === 'Wedding'
   const tasks = taskCounts(couple.bookingTasks)
   const savedTasks = normalizeBookingTasks(couple.bookingTasks)
+  const coupleRef = useRef(couple)
+  const tasksRef = useRef(savedTasks)
+  const teamPayRef = useRef(couple.teamPay)
+  const attendantRef = useRef(couple.attendant)
+  useEffect(() => {
+    coupleRef.current = couple
+    tasksRef.current = normalizeBookingTasks(couple.bookingTasks)
+    teamPayRef.current = couple.teamPay
+    attendantRef.current = couple.attendant
+  }, [couple])
   const performers = paysForTeam(couple.team, couple.teamPay)
   const otherPerformers = Object.entries(performers).filter(([name]) => !isAnders(name))
   const contractHref = contractUrl(couple.contractLink)
@@ -103,12 +114,15 @@ export default function GigNotebook({
 
   function patch(next: Partial<PipelineCouple>, save: NotebookPatch) {
     if (readOnly) return
-    onChange({ ...couple, ...next })
+    const merged = { ...coupleRef.current, ...next }
+    coupleRef.current = merged
+    onChange(merged)
     onSave(save)
   }
 
   const change = (next: PipelineCouple) => {
     if (readOnly) return
+    coupleRef.current = next
     onChange(next)
   }
 
@@ -318,7 +332,9 @@ export default function GigNotebook({
                 checked={row.added}
                 label={isBenOrAngella(name) ? 'Added to sheets' : 'Informed'}
                 onChange={(added) => {
-                  const teamPay = { ...performers, [name]: { ...row, added } }
+                  const current = paysForTeam(coupleRef.current.team, teamPayRef.current)
+                  const teamPay = { ...current, [name]: { ...(current[name] ?? row), added } }
+                  teamPayRef.current = teamPay
                   patch({ teamPay }, { teamPay })
                 }}
               />
@@ -326,7 +342,9 @@ export default function GigNotebook({
                 checked={row.paid}
                 label="Paid"
                 onChange={(paid) => {
-                  const teamPay = { ...performers, [name]: { ...row, paid } }
+                  const current = paysForTeam(coupleRef.current.team, teamPayRef.current)
+                  const teamPay = { ...current, [name]: { ...(current[name] ?? row), paid } }
+                  teamPayRef.current = teamPay
                   patch({ teamPay }, { teamPay })
                 }}
               />
@@ -351,7 +369,8 @@ export default function GigNotebook({
               checked={couple.attendant.paid}
               label="Paid"
               onChange={(paid) => {
-                const attendant = { ...couple.attendant, paid }
+                const attendant = { ...attendantRef.current, paid }
+                attendantRef.current = attendant
                 patch({ attendant }, { attendant })
               }}
             />
@@ -375,7 +394,8 @@ export default function GigNotebook({
                 checked={savedTasks[task] === true}
                 label={bookingTaskLabel(task)}
                 onChange={(on) => {
-                  const bookingTasks = { ...savedTasks, [task]: on }
+                  const bookingTasks = toggleBookingTask(tasksRef.current, task, on)
+                  tasksRef.current = bookingTasks
                   patch({ bookingTasks }, { bookingTasks })
                 }}
               />

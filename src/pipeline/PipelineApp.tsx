@@ -45,7 +45,8 @@ import { stageOf, type BookingStage, type PipelineCouple, type PipelineDetail } 
 import { useStandalone } from '../standalone'
 import ThemeToggle from '../lib/ThemeToggle'
 import GigNotebook from './GigNotebook'
-import { applyCardPatch, deferredEdits, hasEdits, withBase } from './cardEdits'
+import { applyCardPatch, deferredEdits, hasEdits } from './cardEdits'
+import { createSaveChain, persistCardPatch } from './cardSave'
 import { cardHeading } from './gig'
 import { gigTypeLabel, resolvedLockDays } from '../planner/gigType'
 import LeadSourceSelect from './LeadSourceSelect'
@@ -1176,11 +1177,13 @@ function CoupleCard({
   const savedRef = useRef(couple)
   const editing = useRef(false)
   const accepting = useRef(false)
+  const persistCount = useRef(0)
+  const saveChain = useRef(createSaveChain())
   if (accepting.current) {
     savedRef.current = couple
     editing.current = false
     accepting.current = false
-  } else if (!editing.current) {
+  } else if (!editing.current && persistCount.current === 0) {
     savedRef.current = couple
   }
   const dirty = hasEdits(deferredEdits(savedRef.current, couple))
@@ -1226,65 +1229,91 @@ function CoupleCard({
   async function save(patch: NotebookPatch) {
     if (readOnly) return
     if (notesOnly && patch.privateNotes == null) return
-    const baseline = savedRef.current
     const next = applyCardPatch(coupleRef.current, patch)
     coupleRef.current = next
     onChange(next)
     if (adminKey === 'fixture') {
-      savedRef.current = applyCardPatch(baseline, patch)
+      savedRef.current = applyCardPatch(savedRef.current, patch)
       return
     }
-    const result = await adminSetStatus(adminKey, couple.token, withBase(baseline, patch))
-    if (result.conflict) {
-      savedRef.current = baseline
-      editing.current = true
-      setConflict(true)
-      return
-    }
-    setConflict(false)
-    savedRef.current = applyCardPatch(baseline, patch)
-    const stamped = { ...coupleRef.current, updatedBy: 'Anders' as const }
-    coupleRef.current = stamped
-    onChange(stamped)
-  }
-
-  async function saveCard(keepalive = false) {
-    if (readOnly || savingRef.current) return
-    window.clearTimeout(saveTimer.current)
-    const baseline = savedRef.current
-    const edits = deferredEdits(baseline, coupleRef.current)
-    const patch = notesOnly ? (edits.privateNotes != null ? { privateNotes: edits.privateNotes } : {}) : edits
-    if (!hasEdits(patch)) return
-    savingRef.current = true
-    setSaveState('saving')
-    const next = applyCardPatch(coupleRef.current, patch)
-    coupleRef.current = next
-    onChange(next)
+    persistCount.current += 1
     try {
-      if (adminKey !== 'fixture') {
-        const result = await adminSetStatus(adminKey, couple.token, withBase(baseline, patch), keepalive)
+      await saveChain.current(async () => {
+        const result = await persistCardPatch({
+          getSaved: () => savedRef.current,
+          setSaved: (saved) => {
+            savedRef.current = saved
+          },
+          patch,
+          send: (body) => adminSetStatus(adminKey, couple.token, body),
+        })
         if (result.conflict) {
-          savedRef.current = baseline
           editing.current = true
           setConflict(true)
-          setSaveState('idle')
           return
         }
-      }
-      setConflict(false)
-      savedRef.current = applyCardPatch(baseline, patch)
-      const stillDirty = hasEdits(deferredEdits(savedRef.current, coupleRef.current))
-      if (!stillDirty) editing.current = false
-      if (adminKey !== 'fixture') {
+        setConflict(false)
         const stamped = { ...coupleRef.current, updatedBy: 'Anders' as const }
         coupleRef.current = stamped
         onChange(stamped)
-      }
-      setSaveState(stillDirty ? 'idle' : 'saved')
-    } catch {
-      setSaveState('error')
+      })
     } finally {
-      savingRef.current = false
+      persistCount.current -= 1
+    }
+  }
+
+  async function saveCard(keepalive = false) {
+    if (readOnly) return
+    window.clearTimeout(saveTimer.current)
+    persistCount.current += 1
+    try {
+      await saveChain.current(async () => {
+        if (savingRef.current) return
+        const baseline = savedRef.current
+        const edits = deferredEdits(baseline, coupleRef.current)
+        const patch = notesOnly ? (edits.privateNotes != null ? { privateNotes: edits.privateNotes } : {}) : edits
+        if (!hasEdits(patch)) return
+        savingRef.current = true
+        setSaveState('saving')
+        const next = applyCardPatch(coupleRef.current, patch)
+        coupleRef.current = next
+        onChange(next)
+        try {
+          if (adminKey !== 'fixture') {
+            const result = await persistCardPatch({
+              getSaved: () => savedRef.current,
+              setSaved: (saved) => {
+                savedRef.current = saved
+              },
+              patch,
+              send: (body) => adminSetStatus(adminKey, couple.token, body, keepalive),
+            })
+            if (result.conflict) {
+              editing.current = true
+              setConflict(true)
+              setSaveState('idle')
+              return
+            }
+          } else {
+            savedRef.current = applyCardPatch(baseline, patch)
+          }
+          setConflict(false)
+          const stillDirty = hasEdits(deferredEdits(savedRef.current, coupleRef.current))
+          if (!stillDirty) editing.current = false
+          if (adminKey !== 'fixture') {
+            const stamped = { ...coupleRef.current, updatedBy: 'Anders' as const }
+            coupleRef.current = stamped
+            onChange(stamped)
+          }
+          setSaveState(stillDirty ? 'idle' : 'saved')
+        } catch {
+          setSaveState('error')
+        } finally {
+          savingRef.current = false
+        }
+      })
+    } finally {
+      persistCount.current -= 1
     }
   }
 
