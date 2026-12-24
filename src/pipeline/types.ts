@@ -1,4 +1,5 @@
 import type { GigType } from '../planner/gigType'
+import { leadStageOf, type LeadStage } from './leadStage'
 
 export interface BookedServices {
   live: boolean
@@ -71,6 +72,10 @@ export interface PipelineCouple {
   lastSections?: string
   /** Blank follows the per-gig lock. Unlocked keeps the planner open. */
   lockOverride?: '' | 'Unlocked'
+  partnerName?: string
+  /** yyyy-mm-dd. Day the card last changed stage. */
+  stageDate?: string
+  archiveReason?: string
 }
 
 export const EMPTY_ATTENDANT: BoothAttendant = { name: '', pay: '', paid: false }
@@ -79,10 +84,9 @@ export interface PipelineDetail extends PipelineCouple {
   fields: Record<string, string>
 }
 
-export type BookingStage = 'Booked' | 'Not booked' | 'Completed'
+export type BookingStage = LeadStage
 
-/** Sheet rows saved before the rename still say "Not yet booked". */
+/** Sheet rows saved before lead stages still say "Not booked" or "Not yet booked". */
 export function stageOf(status: string): BookingStage {
-  if (status === 'Booked' || status === 'Completed') return status
-  return 'Not booked'
+  return leadStageOf(status)
 }

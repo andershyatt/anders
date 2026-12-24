@@ -18,6 +18,8 @@ const TEXT_KEYS = [
   'dateBooked',
   'clientEmail',
   'clientPhone',
+  'partnerName',
+  'archiveReason',
   'totalFee',
   'retainer',
   'balance',

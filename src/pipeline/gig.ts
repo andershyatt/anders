@@ -481,6 +481,9 @@ export function ensureCouple(couple: PipelineCouple): PipelineCouple {
     pskPaid: couple.pskPaid === true,
     bookingTasks: normalizeBookingTasks(couple.bookingTasks),
     photoKey: couple.photoKey,
+    partnerName: couple.partnerName ?? '',
+    stageDate: couple.stageDate ?? '',
+    archiveReason: couple.archiveReason ?? '',
   }
 }
 
