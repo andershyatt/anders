@@ -2343,7 +2343,7 @@ function adminAddCouple_(obj) {
   lock.waitLock(20000);
   try {
     var sh = couplesSheet_();
-    ensureHeaders_(sh, ['Team', SHORT_LINK_HEADER, 'Client full name', 'Partner full name']);
+    ensureHeaders_(sh, ['Team', SHORT_LINK_HEADER, 'Client full name', 'Partner full name', 'Venue Address']);
     var token = uniqueToken_(sh, baseToken_(names, m[2] + m[3]));
     var slug = uniqueShortLink_(sh, names, dateStr, 0);
     var link = PAGE_URL + '?c=' + token;
@@ -4704,6 +4704,7 @@ function contactInquiry_(body) {
   var phone = cleanInquiry_(body.phone, 80);
   var dateStr = String(body.date || body.eventDate || '').trim();
   var venue = cleanInquiry_(body.venue || body.eventLocation, 300);
+  var venueAddress = cleanInquiry_(body.venueAddress, 300);
   var leadSource = cleanInquiry_(body.leadSource || body.source, 200);
   var leadType = cleanInquiry_(body.eventType || body.leadType || 'Wedding', 80) || 'Wedding';
   var guestCount = cleanInquiry_(body.guestCount, 50);
@@ -4739,6 +4740,7 @@ function contactInquiry_(body) {
     partnerFullName: partner2,
     date: dateStr,
     venue: venue,
+    venueAddress: venueAddress,
     eventType: gig === 'Corporate' ? 'Corporate Event' : gig,
     gigType: gig,
     leadSource: leadSource || 'Website',
@@ -4748,7 +4750,7 @@ function contactInquiry_(body) {
     live: body.live === true,
     dj: body.dj === true,
     photobooth: body.photobooth === true,
-    knownVenue: Boolean(venue),
+    knownVenue: Boolean(venue) && venue.toLowerCase() !== 'private residence',
     genderNeutral: false,
     moreInfo: wedding ? '' : moreInfo
   });
@@ -4773,6 +4775,7 @@ function contactInquiry_(body) {
       putLeadCell_(sh, headers, row, 'Email', email);
       putLeadCell_(sh, headers, row, 'Partner name', partner2);
       putLeadCell_(sh, headers, row, 'Venue', venue);
+      if (venueAddress) putLeadCell_(sh, headers, row, 'Venue Address', venueAddress);
       putLeadCell_(sh, headers, row, 'Lead source', leadSource || 'Website');
       putLeadCell_(sh, headers, row, 'Lead type', gig === 'Corporate' ? 'Corporate event' : gig);
       putLeadCell_(sh, headers, row, 'Live Music', body.live === true ? 'Yes' : '');
@@ -4802,6 +4805,8 @@ function contactInquiry_(body) {
       partner2FullName: partner2,
       fullName: wedding ? '' : partner1,
       eventType: gig === 'Corporate' ? 'Corporate Event' : gig,
+      venue: venue,
+      venueAddress: venueAddress,
       privateNotes: privateNotes,
       moreInfo: wedding ? '' : moreInfo,
       live: body.live === true,
