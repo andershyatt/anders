@@ -1,9 +1,10 @@
 User-agent: *
 Disallow: /planner/
 Disallow: /pipeline/
+Disallow: /portal/
 Disallow: /brochure/
 
 Sitemap: https://andershyattmusic.com/sitemap.xml
 
 # Served at https://andershyattmusic.com/robots.txt once the custom domain is live.
-# The planner, pipeline, and brochure pages also send a noindex meta tag.
+# The planner, pipeline, portal, and brochure pages also send a noindex meta tag.

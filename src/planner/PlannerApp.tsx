@@ -1379,9 +1379,17 @@ export default function PlannerApp() {
   const standalone = useStandalone()
   const pull = usePullToRefresh(standalone)
   const fromPipeline = new URLSearchParams(window.location.search).get('from') === 'pipeline'
+  const fromPortal = new URLSearchParams(window.location.search).get('from') === 'portal'
   const pipelineHome = new URL('../pipeline/', window.location.href)
   pipelineHome.search = ''
   pipelineHome.hash = ''
+  const portalHome = new URL('../portal/', window.location.href)
+  portalHome.search = ''
+  portalHome.hash = ''
+  if (token) portalHome.searchParams.set('c', token)
+  if (!token && (fixtureKind === 'wedding' || fixtureKind === 'party')) {
+    portalHome.searchParams.set('fixture', fixtureKind)
+  }
 
   function toggleCollapsed(id: string) {
     const next = parseRemovedSections(fields[COLLAPSED_SECTIONS_FIELD])
@@ -1440,6 +1448,11 @@ export default function PlannerApp() {
         {fromPipeline && (
           <a className="planner-back" href={pipelineHome.toString()}>
             Back to pipeline
+          </a>
+        )}
+        {fromPortal && !fromPipeline && (
+          <a className="planner-back" href={portalHome.toString()}>
+            Back to your portal
           </a>
         )}
       </header>

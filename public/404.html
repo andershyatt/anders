@@ -28,6 +28,7 @@
         var path = location.pathname.replace(/\/index\.html$/, '').replace(/\/+$/, '') || '/'
         if (path === '/planner' || path.indexOf('/planner/') === 0) return
         if (path === '/pipeline' || path.indexOf('/pipeline/') === 0) return
+        if (path === '/portal' || path.indexOf('/portal/') === 0) return
         if (path === '/brochure' || path.indexOf('/brochure/') === 0) return
         if (path === '/inquiry' || path.indexOf('/inquiry/') === 0) return
         var slug = path.replace(/^\//, '')

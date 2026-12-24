@@ -1,0 +1,252 @@
+.portal {
+  --portal-navy: #243746;
+  --portal-navy-dark: #1b2c38;
+  --portal-olive: #607234;
+  --portal-olive-dark: #4e5d2a;
+  --portal-bg: #f8f7f4;
+  --portal-card: #fffdf8;
+  --portal-text: #292929;
+  --portal-muted: #5d626b;
+  --portal-border: #d9d2c5;
+  min-height: 100svh;
+  background: var(--portal-bg);
+  color: var(--portal-text);
+  font-family: 'Open Sans', 'Lucida Grande', Tahoma, Verdana, sans-serif;
+}
+
+.portal a {
+  color: var(--portal-olive-dark);
+}
+
+.portal-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: calc(0.85rem + env(safe-area-inset-top)) 1rem 0.85rem;
+  background: var(--portal-navy);
+  color: #fffdf8;
+}
+
+.portal-top__brand {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.portal-top__sep {
+  margin: 0 0.4rem;
+  opacity: 0.7;
+}
+
+.portal-main {
+  width: min(720px, calc(100% - 2rem));
+  margin: 0 auto;
+  padding: 1.25rem 0 2.5rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.portal-example,
+.portal-status,
+.portal-note,
+.portal-hero__copy,
+.portal-hero__meta,
+.portal-pay__due {
+  color: var(--portal-muted);
+}
+
+.portal-example {
+  margin: 0;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--portal-border);
+  border-radius: 12px;
+  background: #f3f1e6;
+  font-size: 0.92rem;
+}
+
+.portal-hero,
+.portal-card {
+  background: var(--portal-card);
+  border: 1px solid var(--portal-border);
+  border-radius: 18px;
+  padding: 1.15rem 1.2rem 1.25rem;
+  box-shadow: 0 10px 24px rgba(36, 55, 70, 0.06);
+}
+
+.portal-kicker {
+  margin: 0 0 0.3rem;
+  color: var(--portal-olive);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.portal h1,
+.portal h2 {
+  margin: 0 0 0.45rem;
+  color: var(--portal-navy);
+  font-family: 'Open Sans', sans-serif;
+}
+
+.portal h1 {
+  font-size: 1.8rem;
+}
+
+.portal h2 {
+  font-size: 1.15rem;
+}
+
+.portal-hero__meta,
+.portal-hero__copy,
+.portal-card p,
+.portal-status {
+  margin: 0.35rem 0 0;
+}
+
+.portal-booked {
+  display: inline-block;
+  margin: 0.85rem 0 0;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: #e7eed8;
+  color: var(--portal-olive-dark);
+  font-weight: 700;
+}
+
+.portal-booked.is-pending {
+  background: #f3ead8;
+  color: #7a5a28;
+}
+
+.portal-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.35rem;
+  padding: 0.65rem 1rem;
+  border-radius: 999px;
+  background: var(--portal-olive);
+  color: #fffdf8 !important;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.portal-button:hover {
+  background: var(--portal-olive-dark);
+  text-decoration: none;
+}
+
+.portal-button--ghost {
+  background: transparent;
+  color: var(--portal-navy) !important;
+  border: 1px solid var(--portal-navy);
+}
+
+.portal-button--ghost:hover {
+  background: #eef2f4;
+}
+
+.portal-pay {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.8rem 0;
+  border-top: 1px solid var(--portal-border);
+}
+
+.portal-pay:first-of-type {
+  border-top: 0;
+  padding-top: 0.35rem;
+}
+
+.portal-pay__label,
+.portal-pay__amount,
+.portal-pay__due {
+  margin: 0;
+}
+
+.portal-pay__amount {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--portal-navy);
+}
+
+.portal-pill {
+  flex: none;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.portal-pill.is-paid {
+  background: #e7eed8;
+  color: var(--portal-olive-dark);
+}
+
+.portal-pill.is-due {
+  background: #f6e4d4;
+  color: #7a4a28;
+}
+
+.portal-timeline,
+.portal-counts {
+  margin: 0.4rem 0 0.8rem;
+  padding-left: 1.2rem;
+}
+
+.portal-songs {
+  margin: 0.4rem 0 0.8rem;
+}
+
+.portal-songs div {
+  display: grid;
+  grid-template-columns: minmax(7rem, 11rem) 1fr;
+  gap: 0.5rem;
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--portal-border);
+}
+
+.portal-songs div:first-child {
+  border-top: 0;
+}
+
+.portal-songs dt {
+  color: var(--portal-muted);
+}
+
+.portal-songs dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+html[data-theme='dark'] .portal {
+  --portal-bg: #161412;
+  --portal-card: #221f1c;
+  --portal-text: #f4efe6;
+  --portal-muted: #c2b8aa;
+  --portal-border: #3b342c;
+}
+
+html[data-theme='dark'] .portal-hero,
+html[data-theme='dark'] .portal-card,
+html[data-theme='dark'] .portal-example {
+  background: var(--portal-card);
+}
+
+html[data-theme='dark'] .portal h1,
+html[data-theme='dark'] .portal h2,
+html[data-theme='dark'] .portal-pay__amount,
+html[data-theme='dark'] .portal-button--ghost {
+  color: #f4efe6;
+}
+
+@media (max-width: 560px) {
+  .portal-songs div {
+    grid-template-columns: 1fr;
+    gap: 0.15rem;
+  }
+}

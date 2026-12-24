@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { shortPlannerUrl } from '../planner/config'
+import { portalLink, shortPlannerUrl } from '../planner/config'
 import { plannerLocked } from '../planner/format'
 import '../planner/planner.css'
 import {
@@ -158,6 +158,24 @@ function PlannerLinkButton({ slug, token }: { slug?: string; token: string }) {
       }}
     >
       {copied ? 'Copied' : 'PlannerLink'}
+    </button>
+  )
+}
+
+function PortalLinkButton({ token }: { token: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      type="button"
+      className="pipeline-pill pipeline-portal-link"
+      onClick={() => {
+        void navigator.clipboard.writeText(portalLink(token)).then(() => {
+          setCopied(true)
+          window.setTimeout(() => setCopied(false), 1500)
+        })
+      }}
+    >
+      {copied ? 'Copied' : 'PortalLink'}
     </button>
   )
 }
@@ -1543,6 +1561,7 @@ function CoupleCard({
         )}
       </div>
       <PlannerLinkButton slug={couple.slug} token={couple.token} />
+      <PortalLinkButton token={couple.token} />
     </div>
   )
   const cardPointer = useRef<{ x: number; y: number; id: number } | null>(null)

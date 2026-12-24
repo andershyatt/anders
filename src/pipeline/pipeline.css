@@ -907,6 +907,18 @@ body {
   color: #3d2918;
 }
 
+.pipeline-portal-link {
+  background: #e4eef3;
+  border-color: #8aa0ae;
+  color: #243746;
+}
+
+.pipeline-portal-link:hover {
+  background: #d5e4ec;
+  border-color: #6d8796;
+  color: #243746;
+}
+
 .pipeline-status {
   position: relative;
   display: flex;
