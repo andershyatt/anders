@@ -453,6 +453,12 @@ function doPost(e) {
       try { return json_(publicPlaylist_(body)); }
       catch (err) { return json_({ ok: false, error: 'send_failed' }); }
     }
+    if (body.action === 'searchVenues') {
+      // Public, read-only venue autocomplete for the brochure. Reuses the server-side
+      // Places search so the API key never leaves the server. Sends no email.
+      try { return json_(publicSearchVenues_(body)); }
+      catch (err) { return json_({ ok: false, error: 'search_failed' }); }
+    }
     if (body.action === 'brochureSelection') {
       try { return json_(brochureSelection_(body)); }
       catch (err) { return json_({ ok: false, error: 'send_failed' }); }
@@ -1238,6 +1244,17 @@ function addCoupleSubmit(obj) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** Public wrapper for the brochure venue autocomplete. Returns only name + address. */
+function publicSearchVenues_(body) {
+  var q = String((body && body.q) || '').trim().slice(0, 120);
+  if (q.length < 2) return { ok: true, matches: [] };
+  var found = searchVenues(q) || [];
+  var matches = found.map(function (m) {
+    return { name: String((m && m.name) || ''), address: String((m && m.address) || '') };
+  }).filter(function (m) { return m.name; });
+  return { ok: true, matches: matches };
 }
 
 /** Venue autocomplete for the Add couple dialog (server side; the Places key is referrer-restricted). */
@@ -3803,6 +3820,8 @@ var CONTRACT_PACKAGES = {
 };
 var CONTRACT_PB_HEADING = 'OPTIONAL ADD-ON: PHOTO BOOTH';
 var CONTRACT_PB_LAST_PREFIX = 'Photo Booth Failure.';
+var CONTRACT_JOINT_CLIENTS_HEADING = 'Joint Clients and Authorized Signatures';
+var CONTRACT_JOINT_CLIENTS_BODY_PREFIX = 'When two individuals are identified as Clients';
 var CONTRACT_FILLED_COLOR = '#000000';
 var CONTRACT_BODY_COLOR = '#262626';
 
@@ -3898,6 +3917,44 @@ function contractPackageId_(input) {
   if (/trio/.test(name)) return 'trio';
   if (/solo/.test(name)) return 'solo';
   return '';
+}
+
+/* ---------- client names ---------- */
+
+// Splits a couple value such as "Jane Smith & Alex Jones", "Jane and Alex" or
+// "Sara + Neal" into two people. Returns [name1, name2] only when it clearly
+// names exactly two people, otherwise null.
+function contractSplitCoupleNames_(value) {
+  var s = contractText_(value, 200).replace(/\s+/g, ' ');
+  if (!s) return null;
+  var parts = s.split(/\s*(?:&|\+|\band\b)\s*/i).map(function (p) { return p.trim(); }).filter(function (p) { return p; });
+  if (parts.length !== 2) return null;
+  if (!/[A-Za-z]/.test(parts[0]) || !/[A-Za-z]/.test(parts[1])) return null;
+  return parts;
+}
+
+// Works out Client 1 and Client 2.
+// The brochure's two name fields (clientFullName / client2FullName) win. If only
+// one of them is given, or neither, coupleNames ("Client1 & Client2") is split
+// when it clearly names two people.
+// Returns { client1, client2, source: 'explicit' | 'split' | 'single' }.
+function contractClientNames_(input, names) {
+  var c1 = contractText_(input.clientFullName, 200);
+  var c2 = contractText_(input.client2FullName, 200);
+  var couple = contractSplitCoupleNames_(names);
+  if (c1 && c2) return { client1: c1, client2: c2, source: 'explicit' };
+  if (c1 && !c2) {
+    var sp1 = contractSplitCoupleNames_(c1);
+    if (sp1) return { client1: sp1[0], client2: sp1[1], source: 'split' };
+    if (couple && couple[0].toLowerCase() === c1.toLowerCase()) return { client1: c1, client2: couple[1], source: 'split' };
+    return { client1: c1, client2: '', source: 'single' };
+  }
+  if (!c1 && c2) {
+    if (couple && couple[1].toLowerCase() === c2.toLowerCase()) return { client1: couple[0], client2: c2, source: 'split' };
+    return { client1: names, client2: c2, source: 'explicit' };
+  }
+  if (couple) return { client1: couple[0], client2: couple[1], source: 'split' };
+  return { client1: names, client2: '', source: 'single' };
 }
 
 /* ---------- read-only lookup of known venue / phone details ---------- */
@@ -3998,7 +4055,10 @@ function contractValues_(input, options) {
   if (setup === null) setup = isWedding ? 120 : 60;
   if (strike === null) strike = 30;
 
-  var client2 = contractText_(input.client2FullName, 200);
+  var explicitClient2 = contractText_(input.client2FullName, 200);
+  var clients = contractClientNames_(input, names);
+  // Non-weddings keep the earlier behavior: Client 2 only when given explicitly.
+  var client2 = isWedding ? clients.client2 : explicitClient2;
   var pbStart = contractText_(timeline.photoBoothStart || input.photoBoothStart || (boothOnly ? input.startTime : ''), 40);
   var pbEnd = contractText_(timeline.photoBoothEnd || input.photoBoothEnd || (boothOnly ? input.endTime : ''), 40);
 
@@ -4012,7 +4072,7 @@ function contractValues_(input, options) {
     TOTAL_AMOUNT: total === null ? '' : contractAmount_(total),
     VENUE_NAME: contractText_(input.venueName || input.venue, 300) || contractText_(known.venueName),
     VENUE_ADDRESS: contractText_(input.venueAddress, 300) || contractText_(known.venueAddress),
-    CLIENT_FULL_NAME: contractText_(input.clientFullName, 200) || names,
+    CLIENT_FULL_NAME: isWedding ? clients.client1 : (contractText_(input.clientFullName, 200) || names),
     CLIENT_2_FULL_NAME: client2,
     CLIENT_EMAIL: email,
     CLIENT_STREET_ADDRESS: contractText_(input.clientStreetAddress, 300),
@@ -4056,6 +4116,10 @@ function contractValues_(input, options) {
     eventType: eventType,
     photoBooth: photoBooth,
     singleSigner: !client2,
+    isWedding: isWedding,
+    clients: clients,
+    // Weddings: both clients are listed and ONE client signature (either client may sign).
+    weddingCouple: isWedding,
     values: values
   };
 }
@@ -4188,6 +4252,69 @@ function contractRemoveClient2_(body) {
   return removedColumns;
 }
 
+// Wedding: one client signature for the couple. Removes the Client 2 signature
+// column, relabels the remaining client column so either client can sign, and
+// lists both client names as the printed name.
+function contractWeddingSignature_(body, printedNames) {
+  var changed = 0;
+  for (var i = 0; i < body.getNumChildren(); i++) {
+    var child = body.getChild(i);
+    if (child.getType() !== DocumentApp.ElementType.TABLE) continue;
+    var table = child.asTable();
+    if (table.getNumRows() < 2) continue;
+    var headerRow = table.getRow(0);
+    var cols = headerRow.getNumCells();
+    if (cols < 2) continue;
+    if (headerRow.getCell(1).getText().trim() !== 'CLIENT 1 SIGNATURE') continue;
+    if (cols >= 3 && headerRow.getCell(cols - 1).getText().trim() === 'CLIENT 2 SIGNATURE') {
+      for (var r = 0; r < table.getNumRows(); r++) {
+        var row = table.getRow(r);
+        if (row.getNumCells() === cols) row.removeCell(cols - 1);
+      }
+    }
+    contractReplaceInCell_(headerRow.getCell(1), 'CLIENT 1 SIGNATURE', 'CLIENT SIGNATURE');
+    contractReplaceInCell_(table.getRow(1).getCell(1), 'Client 1', 'Either client may sign');
+    if (printedNames) contractReplaceInCell_(table.getRow(1).getCell(1), '{{CLIENT_FULL_NAME}}', printedNames);
+    changed++;
+  }
+  return changed;
+}
+
+// Replaces the first occurrence of literal text inside a table cell.
+function contractReplaceInCell_(cell, find, replacement) {
+  for (var i = 0; i < cell.getNumChildren(); i++) {
+    var c = cell.getChild(i);
+    if (c.getType() !== DocumentApp.ElementType.PARAGRAPH) continue;
+    var t = c.asParagraph().editAsText();
+    var idx = t.getText().indexOf(find);
+    if (idx === -1) continue;
+    var bold = t.isBold(idx);
+    var color = contractNormColor_(t.getForegroundColor(idx));
+    var amber = !!bold && color === '#9a5b13';
+    t.deleteText(idx, idx + find.length - 1);
+    t.insertText(idx, replacement);
+    if (amber && replacement.length) {
+      t.setBold(idx, idx + replacement.length - 1, false);
+      t.setForegroundColor(idx, idx + replacement.length - 1, CONTRACT_FILLED_COLOR);
+    }
+    return true;
+  }
+  return false;
+}
+
+// Non-wedding drafts: drop the wedding-only "either client may sign" note.
+function contractRemoveEitherClientNote_(body) {
+  var removed = 0;
+  for (var i = body.getNumChildren() - 1; i >= 0; i--) {
+    var text = contractParagraphText_(body.getChild(i));
+    if (text !== null && (text === CONTRACT_JOINT_CLIENTS_HEADING || text.indexOf(CONTRACT_JOINT_CLIENTS_BODY_PREFIX) === 0)) {
+      body.removeChild(body.getChild(i));
+      removed++;
+    }
+  }
+  return removed;
+}
+
 // Every distinct {{TOKEN}} still in the document (body, header, footer).
 function contractScanLeftovers_(doc) {
   var parts = [doc.getBody().getText()];
@@ -4234,7 +4361,16 @@ function generateContractDraft_(input) {
   var boothRemoved = false;
   if (plan.templateKey !== 'boothOnly' && !plan.photoBooth) boothRemoved = contractRemovePhotoBoothSection_(body);
   var client2Removed = 0;
-  if (plan.singleSigner) client2Removed = contractRemoveClient2_(body);
+  var weddingSignature = 0;
+  var noteRemoved = 0;
+  if (plan.weddingCouple) {
+    var printed = plan.clients.client2 ? plan.clients.client1 + ' or ' + plan.clients.client2 : '';
+    weddingSignature = contractWeddingSignature_(body, printed);
+    // Wedding with only one name given: keep {{CLIENT_2_FULL_NAME}} visible (amber).
+  } else {
+    noteRemoved = contractRemoveEitherClientNote_(body);
+    if (plan.singleSigner) client2Removed = contractRemoveClient2_(body);
+  }
 
   var filled = {};
   for (var token in plan.values) {
@@ -4257,6 +4393,11 @@ function generateContractDraft_(input) {
     packageId: plan.packageId,
     photoBoothSection: plan.templateKey === 'boothOnly' ? 'n/a (booth only)' : (plan.photoBooth ? 'kept' : (boothRemoved ? 'removed' : 'not found')),
     client2Removed: !!client2Removed,
+    weddingBothClients: !!plan.weddingCouple,
+    clients: plan.weddingCouple ? [plan.clients.client1, plan.clients.client2 || null] : undefined,
+    client2Missing: !!(plan.weddingCouple && !plan.clients.client2),
+    weddingSignature: !!weddingSignature,
+    eitherClientNoteRemoved: !!noteRemoved,
     filled: filled,
     stillToFill: stillToFill,
     readyForSignature: stillToFill.length === 0
@@ -4275,6 +4416,11 @@ function contractDraftEmailLines_(draft, error) {
   lines.push('Draft: ' + draft.url);
   lines.push('Folder: ' + draft.folderName + ' / Contract');
   lines.push('Photo Booth section: ' + draft.photoBoothSection);
+  if (draft.weddingBothClients) {
+    lines.push('Clients: ' + (draft.clients && draft.clients[0] ? draft.clients[0] : '(missing)') + ' and ' + (draft.clients && draft.clients[1] ? draft.clients[1] : '(second client missing)'));
+    if (draft.client2Missing) lines.push('Only one client name was found. Add the second client in place of {{CLIENT_2_FULL_NAME}} before sending.');
+    lines.push('Signature: one client signature; either client may sign for both.');
+  }
   if (draft.stillToFill && draft.stillToFill.length) {
     lines.push('Still to fill (highlighted amber in the draft):');
     for (var i = 0; i < draft.stillToFill.length; i++) lines.push('  - ' + draft.stillToFill[i]);
