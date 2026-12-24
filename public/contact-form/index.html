@@ -50,9 +50,8 @@
   .adapt-hint { font-size: 15px; color: #777; margin: -10px 0 30px; }
   .venue-control { position: relative; }
   .venue-list {
-    position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 8;
-    margin: 0; padding: 6px 0; list-style: none; background: #fff; border: 1px solid #d8d2c8;
-    box-shadow: 0 8px 20px rgba(0,0,0,.08); max-height: 240px; overflow: auto;
+    position: static; margin: 6px 0 0; padding: 6px 0; list-style: none; background: #fff;
+    border: 1px solid #d8d2c8; box-shadow: 0 8px 20px rgba(0,0,0,.08); max-height: 240px; overflow: auto;
   }
   .venue-list[hidden] { display: none; }
   .venue-option {
@@ -286,6 +285,7 @@
       showAddressField(true, true);
     } else {
       if (venueInput.value.trim() === PRIVATE_RESIDENCE) venueInput.value = '';
+      if (!pickedVenueName) addressInput.value = '';
       showAddressField(!!pickedVenueName, false);
     }
   }
@@ -307,6 +307,7 @@
     venueList.innerHTML = '';
     venueInput.setAttribute('aria-expanded', 'false');
     venueInput.removeAttribute('aria-activedescendant');
+    venueCredit.hidden = true;
   }
   function setVenueStatus(msg) {
     if (msg) { venueStatus.textContent = msg; venueStatus.hidden = false; }
@@ -439,7 +440,7 @@
       email: val('email'),
       date: val('event_date'),
       venue: venue,
-      venueAddress: val('venue_address'),
+      venueAddress: addressField.classList.contains('hidden') ? '' : val('venue_address'),
       guestCount: val('guest_count'),
       privateNotes: val('event_details'),
       leadSource: val('heard_about'),
