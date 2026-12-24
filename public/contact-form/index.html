@@ -48,6 +48,27 @@
   footer { text-align: center; padding: 24px; font-size: 13px; color: #555; }
   .hidden { display: none !important; }
   .adapt-hint { font-size: 15px; color: #777; margin: -10px 0 30px; }
+  .venue-control { position: relative; }
+  .venue-list {
+    position: static; margin: 6px 0 0; padding: 6px 0; list-style: none; background: #fff;
+    border: 1px solid #d8d2c8; box-shadow: 0 8px 20px rgba(0,0,0,.08); max-height: 240px; overflow: auto;
+  }
+  .venue-list[hidden] { display: none; }
+  .venue-option {
+    display: block; width: 100%; padding: 9px 12px; border: 0; background: transparent;
+    color: inherit; font: inherit; text-align: left; cursor: pointer;
+  }
+  .venue-option:hover, .venue-option.is-active { background: #f3efe6; }
+  .venue-option .venue-name { display: block; font-weight: 500; }
+  .venue-option .venue-address { display: block; color: #777; font-size: 13px; margin-top: 2px; }
+  .venue-status, .venue-credit { margin: 8px 0 0; color: #777; font-size: 13px; }
+  .venue-status[hidden], .venue-credit[hidden] { display: none; }
+  .venue-locked {
+    margin: 0; padding: 6px 2px; border-bottom: 1px solid #666; font-size: 16px; color: #1a1a1a;
+  }
+  .private-toggle { margin: 14px 0 0; }
+  .private-toggle label { margin: 0; }
+  #address-field { margin-top: -10px; }
 </style>
 </head>
 <body>
@@ -106,10 +127,25 @@
       <div class="error">Please choose your event date.</div>
     </div>
 
-    <div class="field" data-name="event_location">
+    <div class="field venue-field" data-name="event_location">
       <label class="lbl" for="event_location">Event Location <span class="req">*</span></label>
-      <input id="event_location" name="event_location" type="text" placeholder="City/State or Venue Name" required />
+      <div class="venue-control" id="venue-search-wrap">
+        <input id="event_location" name="event_location" type="text" placeholder="City/State or Venue Name" required autocomplete="off" role="combobox" aria-expanded="false" aria-controls="venueList" aria-autocomplete="list" />
+        <ul class="venue-list" id="venueList" role="listbox" hidden></ul>
+      </div>
+      <p class="venue-locked hidden" id="venue-locked">Private residence</p>
+      <p class="venue-status" id="venueStatus" hidden></p>
+      <p class="venue-credit" id="venueCredit" hidden>Place suggestions from Google Maps</p>
+      <div class="checks private-toggle">
+        <label><input type="checkbox" id="private_residence" /> Private residence</label>
+      </div>
       <div class="error">Please enter your event location.</div>
+    </div>
+
+    <div class="field hidden" data-name="venue_address" id="address-field">
+      <label class="lbl" for="venue_address"><span id="address-label">Venue address</span> <span class="req hidden" id="address-req">*</span></label>
+      <input id="venue_address" name="venue_address" type="text" maxlength="300" autocomplete="street-address" placeholder="Street address, city, state" />
+      <div class="error">Please enter the address.</div>
     </div>
 
     <div class="field" data-name="guest_count">
@@ -173,17 +209,31 @@
 <script>
 (function () {
   var SUBMIT_URL = 'https://script.google.com/macros/s/AKfycbweDhJdOC9RAn3TFy2G9ez4W0vyaMWF4MyNoyyE3KZvxLd0M8mZD-58X9ez9PqEf45GDQ/exec';
+  var PRIVATE_RESIDENCE = 'Private residence';
   var form = document.getElementById('inquiry');
   var send = document.getElementById('send');
   var result = document.getElementById('result');
   var rest = document.getElementById('rest');
   var hint = document.getElementById('adapt-hint');
   var formError = document.getElementById('form-error');
+  var venueInput = document.getElementById('event_location');
+  var venueList = document.getElementById('venueList');
+  var venueStatus = document.getElementById('venueStatus');
+  var venueCredit = document.getElementById('venueCredit');
+  var venueSearchWrap = document.getElementById('venue-search-wrap');
+  var venueLocked = document.getElementById('venue-locked');
+  var privateBox = document.getElementById('private_residence');
+  var addressField = document.getElementById('address-field');
+  var addressInput = document.getElementById('venue_address');
+  var addressLabel = document.getElementById('address-label');
+  var addressReq = document.getElementById('address-req');
+  var pickedVenueName = '';
 
   function val(name) { var el = document.getElementById(name); return el ? String(el.value || '').trim() : ''; }
   function type() { return val('event_type'); }
   function isWedding() { return type() === 'Wedding'; }
   function isSingle() { return type() === 'Party' || type() === 'Corporate Event'; }
+  function isPrivateResidence() { return privateBox.checked; }
 
   function adapt() {
     var chosen = type() !== '';
@@ -197,7 +247,9 @@
   function requiredFields() {
     if (!type()) return ['event_type'];
     var names = isWedding() ? ['partner1_full_name', 'partner2_full_name'] : ['full_name'];
-    return ['event_type'].concat(names, ['email', 'event_date', 'event_location']);
+    var fields = ['event_type'].concat(names, ['email', 'event_date', 'event_location']);
+    if (isPrivateResidence()) fields.push('venue_address');
+    return fields;
   }
   function emailOk(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
   function ready() { return type() !== '' && requiredFields().every(function (n) { return val(n) !== ''; }) && emailOk(val('email')); }
@@ -205,26 +257,176 @@
   function clearFixed() {
     requiredFields().forEach(function (n) {
       var f = form.querySelector('[data-name="' + n + '"]');
-      if (f.classList.contains('invalid') && val(n) !== '' && (n !== 'email' || emailOk(val(n)))) f.classList.remove('invalid');
+      if (f && f.classList.contains('invalid') && val(n) !== '' && (n !== 'email' || emailOk(val(n)))) f.classList.remove('invalid');
     });
   }
+  function showAddressField(show, required) {
+    addressField.classList.toggle('hidden', !show);
+    addressReq.classList.toggle('hidden', !required);
+    addressLabel.textContent = required ? 'Address' : 'Venue address';
+    addressInput.required = !!required;
+    if (required) addressInput.setAttribute('aria-required', 'true');
+    else addressInput.removeAttribute('aria-required');
+    if (!show) {
+      addressField.classList.remove('invalid');
+    }
+  }
+  function applyPrivateResidence() {
+    var on = isPrivateResidence();
+    venueSearchWrap.classList.toggle('hidden', on);
+    venueLocked.classList.toggle('hidden', !on);
+    venueInput.disabled = on;
+    if (on) {
+      venueInput.value = PRIVATE_RESIDENCE;
+      pickedVenueName = '';
+      hideVenueList();
+      setVenueStatus('');
+      venueCredit.hidden = true;
+      showAddressField(true, true);
+    } else {
+      if (venueInput.value.trim() === PRIVATE_RESIDENCE) venueInput.value = '';
+      if (!pickedVenueName) addressInput.value = '';
+      showAddressField(!!pickedVenueName, false);
+    }
+  }
   form.addEventListener('input', function () { adapt(); clearFixed(); refresh(); });
-  form.addEventListener('change', function () { adapt(); clearFixed(); refresh(); });
+  form.addEventListener('change', function () { adapt(); applyPrivateResidence(); clearFixed(); refresh(); });
   function check() {
     var ok = true;
     requiredFields().forEach(function (n) {
       var bad = val(n) === '' || (n === 'email' && !emailOk(val(n)));
-      form.querySelector('[data-name="' + n + '"]').classList.toggle('invalid', bad);
+      var field = form.querySelector('[data-name="' + n + '"]');
+      if (field) field.classList.toggle('invalid', bad);
       if (bad) ok = false;
     });
     return ok;
   }
+
+  function hideVenueList() {
+    venueList.hidden = true;
+    venueList.innerHTML = '';
+    venueInput.setAttribute('aria-expanded', 'false');
+    venueInput.removeAttribute('aria-activedescendant');
+    venueCredit.hidden = true;
+  }
+  function setVenueStatus(msg) {
+    if (msg) { venueStatus.textContent = msg; venueStatus.hidden = false; }
+    else { venueStatus.textContent = ''; venueStatus.hidden = true; }
+  }
+
+  var venueTimer = null, venueSeq = 0, venueActive = -1, venueMatches = [], skipVenueSearch = false;
+  var VENUE_MIN = 3, VENUE_DEBOUNCE = 250;
+
+  function pickVenue(place) {
+    if (!place) return;
+    skipVenueSearch = true;
+    pickedVenueName = place.name || '';
+    venueInput.value = pickedVenueName;
+    addressInput.value = place.address || '';
+    hideVenueList();
+    setVenueStatus('');
+    venueCredit.hidden = true;
+    showAddressField(true, false);
+    venueInput.dispatchEvent(new Event('input', { bubbles: true }));
+    addressInput.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function renderVenueMatches() {
+    venueList.innerHTML = '';
+    venueMatches.forEach(function (place, i) {
+      var li = document.createElement('li');
+      li.setAttribute('role', 'presentation');
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'venue-option' + (i === venueActive ? ' is-active' : '');
+      btn.setAttribute('role', 'option');
+      btn.id = 'venueOpt' + i;
+      btn.setAttribute('aria-selected', i === venueActive ? 'true' : 'false');
+      var nameEl = document.createElement('span'); nameEl.className = 'venue-name'; nameEl.textContent = place.name;
+      btn.appendChild(nameEl);
+      if (place.address) {
+        var addr = document.createElement('span'); addr.className = 'venue-address'; addr.textContent = place.address;
+        btn.appendChild(addr);
+      }
+      btn.addEventListener('mousedown', function (e) { e.preventDefault(); pickVenue(place); });
+      li.appendChild(btn);
+      venueList.appendChild(li);
+    });
+    venueList.hidden = venueMatches.length === 0;
+    venueInput.setAttribute('aria-expanded', venueMatches.length ? 'true' : 'false');
+    if (venueMatches.length && venueActive >= 0) venueInput.setAttribute('aria-activedescendant', 'venueOpt' + venueActive);
+    else venueInput.removeAttribute('aria-activedescendant');
+  }
+  function searchVenues(query) {
+    var my = ++venueSeq;
+    setVenueStatus('Searching places…');
+    venueCredit.hidden = true;
+    fetch(SUBMIT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'searchVenues', q: query })
+    }).then(function (res) { return res.text(); }).then(function (txt) {
+      if (my !== venueSeq) return;
+      var out = null;
+      try { out = JSON.parse(String(txt || '').trim()); } catch (x) { out = null; }
+      if (!out || out.ok !== true || !Array.isArray(out.matches)) {
+        hideVenueList();
+        setVenueStatus('Place search is unavailable. You can still type the venue.');
+        return;
+      }
+      venueMatches = out.matches.filter(function (m) { return m && m.name; }).map(function (m) {
+        return { name: String(m.name), address: m.address ? String(m.address) : '' };
+      });
+      venueActive = venueMatches.length ? 0 : -1;
+      setVenueStatus(venueMatches.length ? '' : 'No matching places. Keep typing, or enter the venue yourself.');
+      venueCredit.hidden = venueMatches.length === 0;
+      renderVenueMatches();
+    }).catch(function () {
+      if (my !== venueSeq) return;
+      hideVenueList();
+      setVenueStatus('Place search is unavailable. You can still type the venue.');
+    });
+  }
+  venueInput.addEventListener('input', function () {
+    if (skipVenueSearch) { skipVenueSearch = false; return; }
+    if (pickedVenueName && venueInput.value.trim() !== pickedVenueName) {
+      pickedVenueName = '';
+      addressInput.value = '';
+      if (!isPrivateResidence()) showAddressField(false, false);
+    }
+    var query = venueInput.value.trim();
+    clearTimeout(venueTimer);
+    if (isPrivateResidence() || query.length < VENUE_MIN) {
+      hideVenueList();
+      setVenueStatus('');
+      venueCredit.hidden = true;
+      venueSeq++;
+      return;
+    }
+    venueTimer = setTimeout(function () { searchVenues(query); }, VENUE_DEBOUNCE);
+  });
+  venueInput.addEventListener('keydown', function (e) {
+    if (venueList.hidden || !venueMatches.length) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); venueActive = (venueActive + 1) % venueMatches.length; renderVenueMatches(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); venueActive = (venueActive - 1 + venueMatches.length) % venueMatches.length; renderVenueMatches(); }
+    else if (e.key === 'Enter' && venueActive >= 0) { e.preventDefault(); pickVenue(venueMatches[venueActive]); }
+    else if (e.key === 'Escape') { hideVenueList(); setVenueStatus(''); }
+  });
+  venueInput.addEventListener('blur', function () { setTimeout(function () { hideVenueList(); }, 150); });
+  document.addEventListener('pointerdown', function (e) {
+    if (!e.target.closest || !e.target.closest('.venue-field')) hideVenueList();
+  });
+  privateBox.addEventListener('change', function () {
+    if (isPrivateResidence()) addressInput.value = '';
+    applyPrivateResidence();
+    refresh();
+  });
 
   function payload() {
     var services = Array.prototype.map.call(form.querySelectorAll('input[name=services]:checked'), function (c) { return c.value; });
     var wedding = isWedding();
     var partner1 = wedding ? val('partner1_full_name') : val('full_name');
     var partner2 = wedding ? val('partner2_full_name') : '';
+    var venue = isPrivateResidence() ? PRIVATE_RESIDENCE : val('event_location');
     return {
       action: 'contactInquiry',
       eventType: type(),
@@ -237,7 +439,8 @@
       moreInfo: wedding ? '' : val('more_info'),
       email: val('email'),
       date: val('event_date'),
-      venue: val('event_location'),
+      venue: venue,
+      venueAddress: addressField.classList.contains('hidden') ? '' : val('venue_address'),
       guestCount: val('guest_count'),
       privateNotes: val('event_details'),
       leadSource: val('heard_about'),
@@ -282,6 +485,12 @@
 
   document.getElementById('again').addEventListener('click', function () {
     form.reset();
+    pickedVenueName = '';
+    hideVenueList();
+    setVenueStatus('');
+    venueCredit.hidden = true;
+    applyPrivateResidence();
+    showAddressField(false, false);
     form.querySelectorAll('.invalid').forEach(function (f) { f.classList.remove('invalid'); });
     formError.classList.add('hidden');
     send.textContent = 'Send';
@@ -290,6 +499,7 @@
     result.style.display = 'none';
     form.style.display = 'block';
   });
+  applyPrivateResidence();
   adapt();
   refresh();
 
