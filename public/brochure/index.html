@@ -15,10 +15,15 @@
    Per-inquiry URL options (add to the link you send a couple):
      ?standard=4000            the "standard" price for this date
      &booth=1000               photo booth price override
-     &names=Sarah%20%26%20Mike greeting name(s), and pre-fills "Your names" (&name= also works)
+     &names=Sarah%20%26%20Mike greeting name(s), and pre-fills the client name fields when they can be split (&name= also works)
+     &client1=Sarah%20Moody     optional prefill for "Client 1 full name"
+     &client2=Neal%20Watson     optional prefill for "Client 2 full name"
      &date=2027-06-12          wedding date, pre-fills "Wedding date" (YYYY-MM-DD, or MM/DD/YYYY)
      &package=angella          optional preselected package id
      &email=sarah%40example.com  optional prefill for "Your email"
+     &venue=The%20Example%20Barn  optional prefill for "Venue"
+     &venueAddress=222%20N%2020th%20St%2C%20Philadelphia%2C%20PA  optional prefill for "Venue address"
+     &guestCount=120           optional prefill for "Estimated guest count" (&guests= also works)
    ===================================================================== */
 window.AHM_CONFIG = {
   defaultStandard: 4000,      // used when ?standard= is missing or invalid
@@ -156,6 +161,15 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .field input,.field textarea,.field select{width:100%;font:inherit;color:inherit;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fffdfa;min-height:46px}
 .field input:focus,.field textarea:focus,.field select:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(--accent-soft)}
 .field textarea{min-height:90px;resize:vertical}
+.venue-control{position:relative}
+.venue-list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:8;margin:0;padding:6px 0;list-style:none;background:#fffdfa;border:1.5px solid var(--line);border-radius:10px;box-shadow:var(--shadow);max-height:240px;overflow:auto}
+.venue-list[hidden]{display:none}
+.venue-option{display:block;width:100%;padding:9px 12px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.venue-option:hover,.venue-option.is-active{background:var(--accent-soft)}
+.venue-option .venue-name{display:block;font-weight:500}
+.venue-option .venue-address{display:block;color:var(--muted);font-size:.86rem;margin-top:2px}
+.venue-status,.venue-credit{margin:6px 0 0;color:var(--muted);font-size:.82rem}
+.venue-status[hidden],.venue-credit[hidden]{display:none}
 .row2{display:grid;gap:14px;grid-template-columns:1fr 1fr}
 .tip{margin:0;padding:12px 14px;background:var(--accent-soft);border-radius:10px;color:#5a4330;font-size:.92rem}
 .warn{margin:0;padding:10px 14px;border-left:3px solid var(--gold);background:#fbf5ea;border-radius:6px;font-size:.92rem}
@@ -289,7 +303,7 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
 .review .rv-list{list-style:none;margin:0;padding:0}
 .review .rv-list li{display:flex;justify-content:space-between;gap:14px;padding:5px 0;border-top:1px dashed var(--line);font-size:.94rem}
 .review .rv-list li:first-child{border-top:0}
-.review .rv-list li span:last-child{white-space:nowrap;font-weight:500}
+.review .rv-list li span:last-child{font-weight:500;text-align:right;overflow-wrap:anywhere}
 .review .rv-totals{margin:12px 0 0;padding:8px 0 0;border-top:1px solid var(--line)}
 .review .rv-totals div{display:flex;justify-content:space-between;gap:14px;padding:3px 0;font-size:.94rem}
 .review .rv-totals dt,.review .rv-totals dd{margin:0}
@@ -456,9 +470,13 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
     <h2 id="detailsH">4. Basic details</h2>
     <div class="fields">
       <div class="field">
-        <label for="fName">Your names <span class="req" aria-hidden="true">*</span></label>
-        <input id="fName" type="text" autocomplete="name" placeholder="e.g. Sarah &amp; Mike" required aria-required="true" aria-describedby="nameErr">
+        <label for="fClient1">Client 1 full name <span class="req" aria-hidden="true">*</span></label>
+        <input id="fClient1" type="text" autocomplete="name" placeholder="e.g. Sarah Moody" required aria-required="true" aria-describedby="nameErr">
         <span class="field-err" id="nameErr" role="alert"></span>
+      </div>
+      <div class="field">
+        <label for="fClient2">Client 2 full name</label>
+        <input id="fClient2" type="text" autocomplete="off" placeholder="e.g. Neal Watson">
       </div>
       <div class="field">
         <label for="fEmail">Your email <span class="req" aria-hidden="true">*</span></label>
@@ -470,9 +488,26 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
         <input id="fDate" type="date" required aria-required="true" aria-describedby="dateErr">
         <span class="field-err" id="dateErr" role="alert"></span>
       </div>
+      <div class="field venue-field">
+        <label for="fVenue">Venue</label>
+        <div class="venue-control">
+          <input id="fVenue" type="text" autocomplete="off" placeholder="Start typing a venue name" role="combobox" aria-expanded="false" aria-controls="venueList" aria-autocomplete="list">
+          <ul class="venue-list" id="venueList" role="listbox" hidden></ul>
+        </div>
+        <p class="venue-status" id="venueStatus" hidden></p>
+        <p class="venue-credit" id="venueCredit" hidden>Place suggestions from Google Maps</p>
+      </div>
+      <div class="field">
+        <label for="fVenueAddress">Venue address</label>
+        <input id="fVenueAddress" type="text" autocomplete="street-address" placeholder="Street, city, state">
+      </div>
+      <div class="field">
+        <label for="fGuests">Estimated guest count</label>
+        <input id="fGuests" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 120">
+      </div>
       <div class="field">
         <label for="fNotes">Anything else Anders should know?</label>
-        <span class="hint" id="notesHint">Venue, ceremony location, must-play songs, questions…</span>
+        <span class="hint" id="notesHint">Ceremony location, must-play songs, questions…</span>
         <textarea id="fNotes" aria-describedby="notesHint"></textarea>
       </div>
     </div>
@@ -554,8 +589,29 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
   document.querySelectorAll("[data-booth]").forEach(function(el){ el.textContent = fmt(booth); });
 
   // Personalization
+  function splitCoupleNames(s){
+    s = String(s || "").trim();
+    var m = /^(.+?)\s+(?:&|and)\s+(.+)$/i.exec(s);
+    if (m) return [m[1].trim(), m[2].trim()];
+    return [s, ""];
+  }
+  function combinedNames(){
+    var a = $("fClient1").value.trim(), b = $("fClient2").value.trim();
+    if (a && b) return a + " & " + b;
+    return a || b || "";
+  }
   var name = (q.get("names") || q.get("name") || "").trim().slice(0,80);
-  if (name){ $("hello").textContent = "Hello, " + name + "!"; $("fName").value = name; }
+  var client1 = (q.get("client1") || "").trim().slice(0,200);
+  var client2 = (q.get("client2") || "").trim().slice(0,200);
+  if (!client1 && !client2 && name){
+    var split = splitCoupleNames(name);
+    client1 = split[0];
+    client2 = split[1];
+  }
+  if (client1) $("fClient1").value = client1;
+  if (client2) $("fClient2").value = client2;
+  var hello = name || combinedNames();
+  if (hello) $("hello").textContent = "Hello, " + hello + "!";
   function parseDate(s){ var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s||""); if(!m) return null; var d = new Date(+m[1], +m[2]-1, +m[3]); return isNaN(d) ? null : d; }
   // URL pre-fill dates: accept YYYY-MM-DD, or MM/DD/YYYY / M/D/YYYY (also dashes or dots), and return YYYY-MM-DD.
   function urlDate(s){
@@ -573,6 +629,15 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
 
   var qe = (q.get("email") || "").trim().slice(0,200);
   if (qe) $("fEmail").value = qe;
+
+  var qv = (q.get("venue") || "").trim().slice(0,300);
+  if (qv) $("fVenue").value = qv;
+
+  var qva = (q.get("venueAddress") || "").trim().slice(0,300);
+  if (qva) $("fVenueAddress").value = qva;
+
+  var qg = (q.get("guestCount") || q.get("guests") || "").trim().slice(0,40);
+  if (qg) $("fGuests").value = qg;
 
   var pre = q.get("package");
   if (pre && C.packages[pre]){ var r = document.querySelector('input[name=package][value="'+pre+'"]'); if (r) r.checked = true; }
@@ -658,11 +723,18 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
   }
 
   function summaryText(s){
-    var n = $("fName").value.trim(), d = $("fDate").value, st = $("fStart").value, en = $("fEnd").value, notes = $("fNotes").value.trim();
+    var n = combinedNames(), d = $("fDate").value, st = $("fStart").value, en = $("fEnd").value, notes = $("fNotes").value.trim();
+    var venue = $("fVenue").value.trim(), venueAddress = $("fVenueAddress").value.trim();
+    var guests = $("fGuests").value.trim();
     var L = ["Hi Anders,", "", "Here are our selections from your package builder:", ""];
     L.push("Names: " + (n || "—"));
+    if ($("fClient1").value.trim()) L.push("Client 1: " + $("fClient1").value.trim());
+    if ($("fClient2").value.trim()) L.push("Client 2: " + $("fClient2").value.trim());
     L.push("Email: " + ($("fEmail").value.trim() || "—"));
     L.push("Wedding date: " + (parseDate(d) ? longDate(d) : "—"));
+    if (venue) L.push("Venue: " + venue);
+    if (venueAddress) L.push("Venue address: " + venueAddress);
+    if (guests) L.push("Estimated guest count: " + guests);
     L.push("Music start time: " + (to12(st) || "—"));
     L.push("Music end time: " + (to12(en) || "—"));
     if ($("addBooth").checked){
@@ -704,7 +776,7 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
     if (!e.target.closest || !e.target.closest(".more-btn")) return;
     if (e.key === "Enter" || e.key === " " || e.key === "Spacebar") e.stopPropagation();
   });
-  ["fName","fEmail","fDate","fStart","fEnd","fBoothStart","fBoothEnd","fNotes"].forEach(function(id){ $(id).addEventListener("input", render); });
+  ["fClient1","fClient2","fEmail","fDate","fVenue","fVenueAddress","fGuests","fStart","fEnd","fBoothStart","fBoothEnd","fNotes"].forEach(function(id){ $(id).addEventListener("input", render); });
 
   // Direct send: posts the selections to the planner Apps Script, which emails Anders.
   var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -717,14 +789,15 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
     if (msg) $(id).setAttribute("aria-invalid", "true"); else $(id).removeAttribute("aria-invalid");
   }
   function setEmailError(msg){ setFieldError("fEmail", "emailErr", msg); }
-  function setNameError(msg){ setFieldError("fName", "nameErr", msg); }
+  function setNameError(msg){ setFieldError("fClient1", "nameErr", msg); }
   function setDateError(msg){ setFieldError("fDate", "dateErr", msg); }
   function setStartError(msg){ setFieldError("fStart", "startErr", msg); }
   function setEndError(msg){ setFieldError("fEnd", "endErr", msg); }
   function setBoothStartError(msg){ setFieldError("fBoothStart", "boothStartErr", msg); }
   function setBoothEndError(msg){ setFieldError("fBoothEnd", "boothEndErr", msg); }
   // Clear a required-field error as soon as the couple types or picks a value.
-  $("fName").addEventListener("input", function(){ if ($("nameErr").textContent && $("fName").value.trim()) setNameError(""); });
+  $("fClient1").addEventListener("input", function(){ if ($("nameErr").textContent && combinedNames()) setNameError(""); });
+  $("fClient2").addEventListener("input", function(){ if ($("nameErr").textContent && combinedNames()) setNameError(""); });
   ["input","change"].forEach(function(ev){ $("fDate").addEventListener(ev, function(){ if ($("dateErr").textContent && parseDate($("fDate").value)) setDateError(""); }); });
   $("fEmail").addEventListener("input", function(){ if ($("emailErr").textContent && EMAIL_RE.test($("fEmail").value.trim())) setEmailError(""); });
   // Picking a time clears that time's error.
@@ -739,10 +812,14 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
     var st = $("fStart").value, en = $("fEnd").value;
     return {
       action: "brochureSelection",
-      coupleNames: $("fName").value.trim(),
+      coupleNames: combinedNames(),
+      clientFullName: $("fClient1").value.trim(),
+      client2FullName: $("fClient2").value.trim(),
       email: $("fEmail").value.trim(),
       eventDate: parseDate($("fDate").value) ? $("fDate").value : "",
-      venue: "",
+      venue: $("fVenue").value.trim(),
+      venueAddress: $("fVenueAddress").value.trim(),
+      estimatedGuestCount: $("fGuests").value.trim(),
       packageName: sel ? sel.getAttribute("data-name") : "",
       packagePrice: s.pkg ? priceOf(s.pkg) : 0,
       musicExtraHour: mo.hours > 0,
@@ -788,7 +865,7 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
       return;
     }
     // Required fields in Sections 3 and 4, checked in visual order: Music start -> Music end
-    // -> Photo booth start -> Photo booth end -> Your names -> Your email -> Wedding date.
+    // -> Photo booth start -> Photo booth end -> Client 1 full name -> Your email -> Wedding date.
     // Every missing/invalid one is marked; the page scrolls to and focuses the first.
     var firstBad = null, firstMsg = "";
     function bad(el, msg){ if (!firstBad){ firstBad = el; firstMsg = msg; } }
@@ -802,7 +879,7 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
     else setBoothStartError("");
     if (boothOn && !$("fBoothEnd").value){ var bem = "Please pick a photo booth end time."; setBoothEndError(bem); bad($("fBoothEnd"), bem); }
     else setBoothEndError("");
-    if (!$("fName").value.trim()){ var nm = "Please add your names so Anders knows who this is from."; setNameError(nm); bad($("fName"), nm); }
+    if (!combinedNames()){ var nm = "Please add Client 1's full name so Anders knows who this is from."; setNameError(nm); bad($("fClient1"), nm); }
     else setNameError("");
     var email = $("fEmail").value.trim();
     if (!EMAIL_RE.test(email)){
@@ -856,7 +933,15 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
     });
     body.appendChild(dl);
 
-    body.appendChild(rvSection("Your details", [["Names", $("fName").value.trim()], ["Email", $("fEmail").value.trim()], ["Wedding date", longDate($("fDate").value)]]));
+    body.appendChild(rvSection("Your details", [
+      ["Client 1", $("fClient1").value.trim()],
+      ["Client 2", $("fClient2").value.trim()],
+      ["Email", $("fEmail").value.trim()],
+      ["Wedding date", longDate($("fDate").value)],
+      ["Venue", $("fVenue").value.trim()],
+      ["Venue address", $("fVenueAddress").value.trim()],
+      ["Estimated guest count", $("fGuests").value.trim()]
+    ]));
     var notes = $("fNotes").value.trim();
     if (notes){
       var ns = document.createElement("div"); ns.className = "rv-sec";
@@ -970,6 +1055,111 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
       });
     });
     update();
+  })();
+
+  // Venue autocomplete via the planner Apps Script. No Google API key is on this page.
+  // If searchVenues is unavailable, the field still accepts typed venue text.
+  (function(){
+    var input = $("fVenue"), list = $("venueList"), status = $("venueStatus"), credit = $("venueCredit");
+    var timer = null, seq = 0, active = -1, matches = [], skipSearch = false;
+    var MIN = 3, DEBOUNCE = 250;
+    function hideList(){
+      list.hidden = true;
+      list.innerHTML = "";
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+      active = -1;
+      matches = [];
+    }
+    function setStatus(msg){
+      if (msg){ status.textContent = msg; status.hidden = false; }
+      else { status.textContent = ""; status.hidden = true; }
+    }
+    function pick(place){
+      if (!place) return;
+      skipSearch = true;
+      input.value = place.name || "";
+      if (place.address) $("fVenueAddress").value = place.address;
+      hideList();
+      setStatus("");
+      credit.hidden = true;
+      input.dispatchEvent(new Event("input", {bubbles:true}));
+      $("fVenueAddress").dispatchEvent(new Event("input", {bubbles:true}));
+    }
+    function renderMatches(){
+      list.innerHTML = "";
+      matches.forEach(function(place, i){
+        var li = document.createElement("li");
+        li.setAttribute("role", "presentation");
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "venue-option" + (i === active ? " is-active" : "");
+        btn.setAttribute("role", "option");
+        btn.id = "venueOpt" + i;
+        btn.setAttribute("aria-selected", i === active ? "true" : "false");
+        var nameEl = document.createElement("span"); nameEl.className = "venue-name"; nameEl.textContent = place.name;
+        btn.appendChild(nameEl);
+        if (place.address){
+          var addr = document.createElement("span"); addr.className = "venue-address"; addr.textContent = place.address;
+          btn.appendChild(addr);
+        }
+        btn.addEventListener("mousedown", function(e){ e.preventDefault(); pick(place); });
+        li.appendChild(btn);
+        list.appendChild(li);
+      });
+      list.hidden = matches.length === 0;
+      input.setAttribute("aria-expanded", matches.length ? "true" : "false");
+      if (matches.length && active >= 0) input.setAttribute("aria-activedescendant", "venueOpt" + active);
+      else input.removeAttribute("aria-activedescendant");
+    }
+    function search(query){
+      var my = ++seq;
+      setStatus("Searching places…");
+      credit.hidden = true;
+      fetch(C.submitUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "searchVenues", q: query })
+      }).then(function(res){ return res.text(); }).then(function(txt){
+        if (my !== seq) return;
+        var out = null;
+        try { out = JSON.parse(String(txt || "").trim()); } catch (x) { out = null; }
+        if (!out || out.ok !== true || !Array.isArray(out.matches)){
+          hideList();
+          setStatus("Place search is unavailable. You can still type the venue.");
+          return;
+        }
+        matches = out.matches.filter(function(m){ return m && m.name; }).map(function(m){
+          return { name: String(m.name), address: m.address ? String(m.address) : "" };
+        });
+        active = matches.length ? 0 : -1;
+        setStatus(matches.length ? "" : "No matching places. Keep typing, or enter the venue yourself.");
+        credit.hidden = matches.length === 0;
+        renderMatches();
+      }).catch(function(){
+        if (my !== seq) return;
+        hideList();
+        setStatus("Place search is unavailable. You can still type the venue.");
+      });
+    }
+    input.addEventListener("input", function(){
+      if (skipSearch){ skipSearch = false; return; }
+      var query = input.value.trim();
+      clearTimeout(timer);
+      if (query.length < MIN){ hideList(); setStatus(""); credit.hidden = true; seq++; return; }
+      timer = setTimeout(function(){ search(query); }, DEBOUNCE);
+    });
+    input.addEventListener("keydown", function(e){
+      if (list.hidden || !matches.length) return;
+      if (e.key === "ArrowDown"){ e.preventDefault(); active = (active + 1) % matches.length; renderMatches(); }
+      else if (e.key === "ArrowUp"){ e.preventDefault(); active = (active - 1 + matches.length) % matches.length; renderMatches(); }
+      else if (e.key === "Enter" && active >= 0){ e.preventDefault(); pick(matches[active]); }
+      else if (e.key === "Escape"){ hideList(); setStatus(""); }
+    });
+    input.addEventListener("blur", function(){ setTimeout(function(){ hideList(); }, 150); });
+    document.addEventListener("pointerdown", function(e){
+      if (!e.target.closest || !e.target.closest(".venue-field")) hideList();
+    });
   })();
 
   render();
