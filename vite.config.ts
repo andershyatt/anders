@@ -13,6 +13,7 @@ export default defineConfig({
         server.middlewares.use((req, _res, next) => {
           if (req.url === '/inquiry' || req.url === '/inquiry/') req.url = '/inquiry/index.html'
           if (req.url === '/inquiry-review' || req.url === '/inquiry-review/') req.url = '/inquiry-review/index.html'
+          if (req.url === '/contact-form' || req.url === '/contact-form/') req.url = '/contact-form/index.html'
           next()
         })
       },

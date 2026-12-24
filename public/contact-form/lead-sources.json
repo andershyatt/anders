@@ -1,0 +1,30 @@
+{
+  "source_sheet": "AHM Lead Sources",
+  "spreadsheet_id": "1lbyktWt-15ixT9ukohe__1brg6U0o4rATtH7lJF95o4",
+  "url": "https://docs.google.com/spreadsheets/d/1lbyktWt-15ixT9ukohe__1brg6U0o4rATtH7lJF95o4/edit",
+  "tab": "Lead sources",
+  "column": "A (header: Lead source)",
+  "snapshot_taken": "2026-12-23",
+  "live_connection": false,
+  "note": "The sheet is private, so a public form cannot read it directly. Refresh this snapshot from the sheet, or serve the options through the existing Apps Script backend.",
+  "options": [
+    "Internet research",
+    "Terrain",
+    "HollyHedge Estate",
+    "The Farm Bakery and Events",
+    "Historic Stonebrook",
+    "The Knot",
+    "WeddingWire",
+    "GigSalad",
+    "Instagram",
+    "Facebook",
+    "Temperance House",
+    "Venue referral",
+    "Vendor referral",
+    "PSK (Pat & Sean Kelly)",
+    "Past client",
+    "Saw Anders perform",
+    "Friend or family",
+    "Other"
+  ]
+}

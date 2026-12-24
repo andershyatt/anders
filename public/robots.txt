@@ -2,6 +2,9 @@ User-agent: *
 Disallow: /planner/
 Disallow: /pipeline/
 Disallow: /brochure/
+Disallow: /inquiry/
+Disallow: /inquiry-review/
+Disallow: /contact-form/
 
 Sitemap: https://andershyattmusic.com/sitemap.xml
 

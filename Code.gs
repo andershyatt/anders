@@ -453,6 +453,12 @@ function doPost(e) {
       try { return json_(publicPlaylist_(body)); }
       catch (err) { return json_({ ok: false, error: 'send_failed' }); }
     }
+    if (body.action === 'searchVenues') {
+      // Public, read-only venue autocomplete for the brochure. Reuses the server-side
+      // Places search so the API key never leaves the server. Sends no email.
+      try { return json_(publicSearchVenues_(body)); }
+      catch (err) { return json_({ ok: false, error: 'search_failed' }); }
+    }
     if (body.action === 'brochureSelection') {
       try { return json_(brochureSelection_(body)); }
       catch (err) { return json_({ ok: false, error: 'send_failed' }); }
@@ -460,6 +466,11 @@ function doPost(e) {
     if (body.action === 'contactInquiry') {
       try { return json_(contactInquiry_(body)); }
       catch (err) { return json_({ ok: false, error: 'send_failed', message: String(err) }); }
+    }
+    if (body.action === 'leadSources') {
+      // Public, read-only list for the unlisted contact form. Sends no email.
+      try { return json_({ ok: true, options: leadSources_() }); }
+      catch (err) { return json_({ ok: false, error: 'lead_sources_failed', options: [] }); }
     }
     if (body.action === 'resolveSlug') return resolveSlug_(body.slug);
     if (body.action === 'load') return loadResponse_(body.c);
@@ -1238,6 +1249,17 @@ function addCoupleSubmit(obj) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** Public wrapper for the brochure venue autocomplete. Returns only name + address. */
+function publicSearchVenues_(body) {
+  var q = String((body && body.q) || '').trim().slice(0, 120);
+  if (q.length < 2) return { ok: true, matches: [] };
+  var found = searchVenues(q) || [];
+  var matches = found.map(function (m) {
+    return { name: String((m && m.name) || ''), address: String((m && m.address) || '') };
+  }).filter(function (m) { return m.name; });
+  return { ok: true, matches: matches };
 }
 
 /** Venue autocomplete for the Add couple dialog (server side; the Places key is referrer-restricted). */
@@ -2329,7 +2351,7 @@ function adminAddCouple_(obj) {
     var vals = {
       'Token': token, 'Couple Names': names, 'Event Date': dateStr, 'Venue': clean(obj.venue, 300), 'Planner Link': link,
       'Created': new Date(), 'Last Updated': '', 'Status': 'active',
-      'Live music': yn(gig === 'Wedding' ? obj.live : true), 'DJ': yn(gig === 'Wedding' ? obj.dj : false), 'Photo booth': yn(obj.photobooth),
+      'Live music': yn(gig === 'Wedding' || obj.live != null ? obj.live : true), 'DJ': yn(gig === 'Wedding' || obj.dj != null ? obj.dj : false), 'Photo booth': yn(obj.photobooth),
       'Event Type': gig === 'Corporate' ? 'Corporate Event' : gig === 'Party' ? 'Party' : (clean(obj.eventType, 100) || 'Wedding'),
       'Venue Address': clean(obj.venueAddress, 500),
       'Start Time': plannerTime_(clean(obj.startTime, 100)), 'Length of Service': clean(obj.length, 100),
@@ -3803,6 +3825,8 @@ var CONTRACT_PACKAGES = {
 };
 var CONTRACT_PB_HEADING = 'OPTIONAL ADD-ON: PHOTO BOOTH';
 var CONTRACT_PB_LAST_PREFIX = 'Photo Booth Failure.';
+var CONTRACT_JOINT_CLIENTS_HEADING = 'Joint Clients and Authorized Signatures';
+var CONTRACT_JOINT_CLIENTS_BODY_PREFIX = 'When two individuals are identified as Clients';
 var CONTRACT_FILLED_COLOR = '#000000';
 var CONTRACT_BODY_COLOR = '#262626';
 
@@ -3900,6 +3924,44 @@ function contractPackageId_(input) {
   return '';
 }
 
+/* ---------- client names ---------- */
+
+// Splits a couple value such as "Jane Smith & Alex Jones", "Jane and Alex" or
+// "Sara + Neal" into two people. Returns [name1, name2] only when it clearly
+// names exactly two people, otherwise null.
+function contractSplitCoupleNames_(value) {
+  var s = contractText_(value, 200).replace(/\s+/g, ' ');
+  if (!s) return null;
+  var parts = s.split(/\s*(?:&|\+|\band\b)\s*/i).map(function (p) { return p.trim(); }).filter(function (p) { return p; });
+  if (parts.length !== 2) return null;
+  if (!/[A-Za-z]/.test(parts[0]) || !/[A-Za-z]/.test(parts[1])) return null;
+  return parts;
+}
+
+// Works out Client 1 and Client 2.
+// The brochure's two name fields (clientFullName / client2FullName) win. If only
+// one of them is given, or neither, coupleNames ("Client1 & Client2") is split
+// when it clearly names two people.
+// Returns { client1, client2, source: 'explicit' | 'split' | 'single' }.
+function contractClientNames_(input, names) {
+  var c1 = contractText_(input.clientFullName, 200);
+  var c2 = contractText_(input.client2FullName, 200);
+  var couple = contractSplitCoupleNames_(names);
+  if (c1 && c2) return { client1: c1, client2: c2, source: 'explicit' };
+  if (c1 && !c2) {
+    var sp1 = contractSplitCoupleNames_(c1);
+    if (sp1) return { client1: sp1[0], client2: sp1[1], source: 'split' };
+    if (couple && couple[0].toLowerCase() === c1.toLowerCase()) return { client1: c1, client2: couple[1], source: 'split' };
+    return { client1: c1, client2: '', source: 'single' };
+  }
+  if (!c1 && c2) {
+    if (couple && couple[1].toLowerCase() === c2.toLowerCase()) return { client1: couple[0], client2: c2, source: 'split' };
+    return { client1: names, client2: c2, source: 'explicit' };
+  }
+  if (couple) return { client1: couple[0], client2: couple[1], source: 'split' };
+  return { client1: names, client2: '', source: 'single' };
+}
+
 /* ---------- read-only lookup of known venue / phone details ---------- */
 
 // Looks in the planner Couples sheet (by client email, else by couple names) for
@@ -3914,7 +3976,8 @@ function contractLookupKnownDetails_(email, names, eventIso) {
     var headers = values[0].map(function (h) { return contractText_(h); });
     var col = function (h) { return headers.indexOf(h); };
     var iNames = col('Couple Names'), iDate = col('Event Date'), iVenue = col('Venue'), iAddr = col('Venue Address'),
-      iGuests = col('Guest Count'), iType = col('Event Type'), iEmail = col('Client email'), iPhone = col('Client phone');
+      iGuests = col('Guest Count'), iType = col('Event Type'), iEmail = col('Client email'), iPhone = col('Client phone'),
+      iClientFull = col('Client full name'), iPartnerFull = col('Partner full name');
     var wantEmail = contractText_(email).toLowerCase();
     var wantNames = contractNormName_(names);
     var matches = [];
@@ -3938,6 +4001,8 @@ function contractLookupKnownDetails_(email, names, eventIso) {
     out.guestCount = pick(iGuests);
     out.eventType = pick(iType);
     out.clientPhone = pick(iPhone);
+    out.clientFullName = pick(iClientFull);
+    out.partnerFullName = pick(iPartnerFull);
   } catch (err) {
     Logger.log('contractLookupKnownDetails_: ' + (err && err.message ? err.message : err));
   }
@@ -3961,6 +4026,11 @@ function contractValues_(input, options) {
   var bookedIso = contractIso_(input.bookingDate) || contractTodayIso_();
 
   var known = options.lookup === false ? {} : contractLookupKnownDetails_(email, names, eventIso);
+  // Couple Names may be first names only. Contract drafts use the stored full names.
+  if (!contractText_(input.clientFullName, 200) && known.clientFullName) input.clientFullName = known.clientFullName;
+  if (!contractText_(input.client2FullName, 200) && known.partnerFullName) input.client2FullName = known.partnerFullName;
+  if (known.clientFullName && known.partnerFullName) names = known.clientFullName + ' & ' + known.partnerFullName;
+  else if (known.clientFullName && !contractText_(input.coupleNames, 200)) names = known.clientFullName;
 
   var eventType = contractText_(input.eventType) || contractText_(known.eventType) || 'Wedding';
   var isWedding = /^wedding/i.test(eventType);
@@ -3998,7 +4068,10 @@ function contractValues_(input, options) {
   if (setup === null) setup = isWedding ? 120 : 60;
   if (strike === null) strike = 30;
 
-  var client2 = contractText_(input.client2FullName, 200);
+  var explicitClient2 = contractText_(input.client2FullName, 200);
+  var clients = contractClientNames_(input, names);
+  // Non-weddings keep the earlier behavior: Client 2 only when given explicitly.
+  var client2 = isWedding ? clients.client2 : explicitClient2;
   var pbStart = contractText_(timeline.photoBoothStart || input.photoBoothStart || (boothOnly ? input.startTime : ''), 40);
   var pbEnd = contractText_(timeline.photoBoothEnd || input.photoBoothEnd || (boothOnly ? input.endTime : ''), 40);
 
@@ -4012,7 +4085,7 @@ function contractValues_(input, options) {
     TOTAL_AMOUNT: total === null ? '' : contractAmount_(total),
     VENUE_NAME: contractText_(input.venueName || input.venue, 300) || contractText_(known.venueName),
     VENUE_ADDRESS: contractText_(input.venueAddress, 300) || contractText_(known.venueAddress),
-    CLIENT_FULL_NAME: contractText_(input.clientFullName, 200) || names,
+    CLIENT_FULL_NAME: isWedding ? clients.client1 : (contractText_(input.clientFullName, 200) || names),
     CLIENT_2_FULL_NAME: client2,
     CLIENT_EMAIL: email,
     CLIENT_STREET_ADDRESS: contractText_(input.clientStreetAddress, 300),
@@ -4056,6 +4129,10 @@ function contractValues_(input, options) {
     eventType: eventType,
     photoBooth: photoBooth,
     singleSigner: !client2,
+    isWedding: isWedding,
+    clients: clients,
+    // Weddings: both clients are listed and ONE client signature (either client may sign).
+    weddingCouple: isWedding,
     values: values
   };
 }
@@ -4188,6 +4265,69 @@ function contractRemoveClient2_(body) {
   return removedColumns;
 }
 
+// Wedding: one client signature for the couple. Removes the Client 2 signature
+// column, relabels the remaining client column so either client can sign, and
+// lists both client names as the printed name.
+function contractWeddingSignature_(body, printedNames) {
+  var changed = 0;
+  for (var i = 0; i < body.getNumChildren(); i++) {
+    var child = body.getChild(i);
+    if (child.getType() !== DocumentApp.ElementType.TABLE) continue;
+    var table = child.asTable();
+    if (table.getNumRows() < 2) continue;
+    var headerRow = table.getRow(0);
+    var cols = headerRow.getNumCells();
+    if (cols < 2) continue;
+    if (headerRow.getCell(1).getText().trim() !== 'CLIENT 1 SIGNATURE') continue;
+    if (cols >= 3 && headerRow.getCell(cols - 1).getText().trim() === 'CLIENT 2 SIGNATURE') {
+      for (var r = 0; r < table.getNumRows(); r++) {
+        var row = table.getRow(r);
+        if (row.getNumCells() === cols) row.removeCell(cols - 1);
+      }
+    }
+    contractReplaceInCell_(headerRow.getCell(1), 'CLIENT 1 SIGNATURE', 'CLIENT SIGNATURE');
+    contractReplaceInCell_(table.getRow(1).getCell(1), 'Client 1', 'Either client may sign');
+    if (printedNames) contractReplaceInCell_(table.getRow(1).getCell(1), '{{CLIENT_FULL_NAME}}', printedNames);
+    changed++;
+  }
+  return changed;
+}
+
+// Replaces the first occurrence of literal text inside a table cell.
+function contractReplaceInCell_(cell, find, replacement) {
+  for (var i = 0; i < cell.getNumChildren(); i++) {
+    var c = cell.getChild(i);
+    if (c.getType() !== DocumentApp.ElementType.PARAGRAPH) continue;
+    var t = c.asParagraph().editAsText();
+    var idx = t.getText().indexOf(find);
+    if (idx === -1) continue;
+    var bold = t.isBold(idx);
+    var color = contractNormColor_(t.getForegroundColor(idx));
+    var amber = !!bold && color === '#9a5b13';
+    t.deleteText(idx, idx + find.length - 1);
+    t.insertText(idx, replacement);
+    if (amber && replacement.length) {
+      t.setBold(idx, idx + replacement.length - 1, false);
+      t.setForegroundColor(idx, idx + replacement.length - 1, CONTRACT_FILLED_COLOR);
+    }
+    return true;
+  }
+  return false;
+}
+
+// Non-wedding drafts: drop the wedding-only "either client may sign" note.
+function contractRemoveEitherClientNote_(body) {
+  var removed = 0;
+  for (var i = body.getNumChildren() - 1; i >= 0; i--) {
+    var text = contractParagraphText_(body.getChild(i));
+    if (text !== null && (text === CONTRACT_JOINT_CLIENTS_HEADING || text.indexOf(CONTRACT_JOINT_CLIENTS_BODY_PREFIX) === 0)) {
+      body.removeChild(body.getChild(i));
+      removed++;
+    }
+  }
+  return removed;
+}
+
 // Every distinct {{TOKEN}} still in the document (body, header, footer).
 function contractScanLeftovers_(doc) {
   var parts = [doc.getBody().getText()];
@@ -4234,7 +4374,16 @@ function generateContractDraft_(input) {
   var boothRemoved = false;
   if (plan.templateKey !== 'boothOnly' && !plan.photoBooth) boothRemoved = contractRemovePhotoBoothSection_(body);
   var client2Removed = 0;
-  if (plan.singleSigner) client2Removed = contractRemoveClient2_(body);
+  var weddingSignature = 0;
+  var noteRemoved = 0;
+  if (plan.weddingCouple) {
+    var printed = plan.clients.client2 ? plan.clients.client1 + ' or ' + plan.clients.client2 : '';
+    weddingSignature = contractWeddingSignature_(body, printed);
+    // Wedding with only one name given: keep {{CLIENT_2_FULL_NAME}} visible (amber).
+  } else {
+    noteRemoved = contractRemoveEitherClientNote_(body);
+    if (plan.singleSigner) client2Removed = contractRemoveClient2_(body);
+  }
 
   var filled = {};
   for (var token in plan.values) {
@@ -4257,6 +4406,11 @@ function generateContractDraft_(input) {
     packageId: plan.packageId,
     photoBoothSection: plan.templateKey === 'boothOnly' ? 'n/a (booth only)' : (plan.photoBooth ? 'kept' : (boothRemoved ? 'removed' : 'not found')),
     client2Removed: !!client2Removed,
+    weddingBothClients: !!plan.weddingCouple,
+    clients: plan.weddingCouple ? [plan.clients.client1, plan.clients.client2 || null] : undefined,
+    client2Missing: !!(plan.weddingCouple && !plan.clients.client2),
+    weddingSignature: !!weddingSignature,
+    eitherClientNoteRemoved: !!noteRemoved,
     filled: filled,
     stillToFill: stillToFill,
     readyForSignature: stillToFill.length === 0
@@ -4275,6 +4429,11 @@ function contractDraftEmailLines_(draft, error) {
   lines.push('Draft: ' + draft.url);
   lines.push('Folder: ' + draft.folderName + ' / Contract');
   lines.push('Photo Booth section: ' + draft.photoBoothSection);
+  if (draft.weddingBothClients) {
+    lines.push('Clients: ' + (draft.clients && draft.clients[0] ? draft.clients[0] : '(missing)') + ' and ' + (draft.clients && draft.clients[1] ? draft.clients[1] : '(second client missing)'));
+    if (draft.client2Missing) lines.push('Only one client name was found. Add the second client in place of {{CLIENT_2_FULL_NAME}} before sending.');
+    lines.push('Signature: one client signature; either client may sign for both.');
+  }
   if (draft.stillToFill && draft.stillToFill.length) {
     lines.push('Still to fill (highlighted amber in the draft):');
     for (var i = 0; i < draft.stillToFill.length; i++) lines.push('  - ' + draft.stillToFill[i]);
@@ -4523,37 +4682,61 @@ function cleanInquiry_(value, max) {
   return /^[=+\-@]/.test(text) ? "'" + text : text;
 }
 
+function writePrivateNotes_(token, notes) {
+  var couple = findCouple_(token);
+  if (!couple) return;
+  var sh = couplesSheet_();
+  ensureHeaders_(sh, [PRIVATE_NOTES_HEADER]);
+  var headers = headerRow_(sh);
+  var col = headers.indexOf(PRIVATE_NOTES_HEADER);
+  if (col < 0) return;
+  sh.getRange(couple.row, col + 1).setValue(String(notes == null ? '' : notes).slice(0, 8000));
+}
+
 /**
  * Public contact-form intake. Creates a Lead tracking row and a Pipeline card at Inquiry.
- * Does not email the client. The live HoneyBook form is unchanged.
+ * Does not email the visitor or Anders. The live HoneyBook form is unchanged.
  */
 function contactInquiry_(body) {
   body = body || {};
   if (cleanInquiry_(body.company || body.website, 200)) return { ok: true, ignored: true };
-  var names = cleanInquiry_(body.names || body.contactName, 200);
-  var partner = cleanInquiry_(body.partnerName, 200);
   var email = cleanInquiry_(body.email, 200);
   var phone = cleanInquiry_(body.phone, 80);
   var dateStr = String(body.date || body.eventDate || '').trim();
-  var venue = cleanInquiry_(body.venue, 300);
+  var venue = cleanInquiry_(body.venue || body.eventLocation, 300);
   var leadSource = cleanInquiry_(body.leadSource || body.source, 200);
-  var leadType = cleanInquiry_(body.leadType || body.eventType || 'Wedding', 80) || 'Wedding';
+  var leadType = cleanInquiry_(body.eventType || body.leadType || 'Wedding', 80) || 'Wedding';
   var guestCount = cleanInquiry_(body.guestCount, 50);
-  var notes = cleanInquiry_(body.notes || body.message, 2000);
-  if (!names) return { ok: false, error: 'Name is required.' };
+  var moreInfo = cleanInquiry_(body.moreInfo, 300);
+  var privateNotes = cleanInquiry_(body.privateNotes || body.eventDetails, 2000);
+  var legacyNotes = cleanInquiry_(body.notes || body.message, 2000);
+  var gig = leadType.toLowerCase().indexOf('corporate') >= 0 ? 'Corporate' : leadType.toLowerCase().indexOf('party') >= 0 ? 'Party' : 'Wedding';
+  var wedding = gig === 'Wedding';
+  var partner1 = cleanInquiry_(body.partner1FullName || body.clientFullName || body.fullName || body.names || body.contactName, 200);
+  var partner2 = wedding ? cleanInquiry_(body.partner2FullName || body.partnerFullName || body.partnerName, 200) : '';
+  if (wedding && partner1 && !partner2) {
+    var split = splitCoupleFullNames_(partner1, '');
+    if (split.partner) {
+      partner1 = split.client;
+      partner2 = split.partner;
+    }
+  }
+  if (!partner1) return { ok: false, error: 'Name is required.' };
+  if (wedding && (body.partner1FullName || body.partner2FullName) && !partner2) {
+    return { ok: false, error: 'Partner 2 full name is required.' };
+  }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'A valid email is required.' };
   if (!/^(\d{4})-(\d{2})-(\d{2})$/.test(dateStr)) return { ok: false, error: 'Event date is required (YYYY-MM-DD).' };
 
-  var gig = leadType.toLowerCase().indexOf('corporate') >= 0 ? 'Corporate' : leadType.toLowerCase().indexOf('party') >= 0 ? 'Party' : 'Wedding';
-  var fullNames = splitCoupleFullNames_(names, partner);
-  var displayNames = gig === 'Wedding'
-    ? (fullNames.partner ? coupleFirstNames_(fullNames.client) + ' & ' + coupleFirstNames_(fullNames.partner) : coupleFirstNames_(fullNames.client) || names)
-    : names;
+  var displayNames = wedding
+    ? (partner2 ? firstNameOf_(partner1) + ' & ' + firstNameOf_(partner2) : firstNameOf_(partner1) || partner1)
+    : (firstNameOf_(partner1) || partner1);
+  var contactName = wedding && partner2 ? partner1 + ' & ' + partner2 : partner1;
   var added = adminAddCouple_({
     names: displayNames,
-    partnerName: fullNames.partner,
-    clientFullName: fullNames.client,
-    partnerFullName: fullNames.partner,
+    partnerName: partner2,
+    clientFullName: partner1,
+    partnerFullName: partner2,
     date: dateStr,
     venue: venue,
     eventType: gig === 'Corporate' ? 'Corporate Event' : gig,
@@ -4567,14 +4750,17 @@ function contactInquiry_(body) {
     photobooth: body.photobooth === true,
     knownVenue: Boolean(venue),
     genderNeutral: false,
-    moreInfo: ''
+    moreInfo: wedding ? '' : moreInfo
   });
   var parsed = {};
   try { parsed = JSON.parse(added.getContent()); } catch (err) { parsed = { ok: false, error: 'send_failed' }; }
   if (!parsed.ok) return parsed;
 
-  if (notes) {
-    try { writePlannerFields_(parsed.token, { Notes: notes }); } catch (noteErr) {}
+  if (privateNotes) {
+    try { writePrivateNotes_(parsed.token, privateNotes); } catch (noteErr) {}
+  } else if (legacyNotes) {
+    // Older /inquiry/ submissions still land in planner Additional notes.
+    try { writePlannerFields_(parsed.token, { Notes: legacyNotes }); } catch (legacyErr) {}
   }
 
   try {
@@ -4582,10 +4768,16 @@ function contactInquiry_(body) {
     var headers = ensureLeadHeaders_(sh);
     var row = findLeadRow_(sh, headers, parsed.token, displayNames, dateStr);
     if (row) {
+      putLeadCell_(sh, headers, row, 'Contact name', contactName);
       putLeadCell_(sh, headers, row, 'Contacted via', 'Website');
       putLeadCell_(sh, headers, row, 'Email', email);
-      putLeadCell_(sh, headers, row, 'Partner name', fullNames.partner);
+      putLeadCell_(sh, headers, row, 'Partner name', partner2);
       putLeadCell_(sh, headers, row, 'Venue', venue);
+      putLeadCell_(sh, headers, row, 'Lead source', leadSource || 'Website');
+      putLeadCell_(sh, headers, row, 'Lead type', gig === 'Corporate' ? 'Corporate event' : gig);
+      putLeadCell_(sh, headers, row, 'Live Music', body.live === true ? 'Yes' : '');
+      putLeadCell_(sh, headers, row, 'DJ Services', body.dj === true ? 'Yes' : '');
+      putLeadCell_(sh, headers, row, 'Photo Booth', body.photobooth === true ? 'Yes' : '');
       putLeadCell_(sh, headers, row, 'Stage', 'Inquiry');
       putLeadCell_(sh, headers, row, 'Stage date', todayIso_());
       if (phone) {
@@ -4600,6 +4792,22 @@ function contactInquiry_(body) {
     }
   } catch (leadErr) {}
 
-  return { ok: true, token: parsed.token, stage: 'Inquiry' };
+  return {
+    ok: true,
+    token: parsed.token,
+    stage: 'Inquiry',
+    saved: {
+      coupleNames: displayNames,
+      partner1FullName: partner1,
+      partner2FullName: partner2,
+      fullName: wedding ? '' : partner1,
+      eventType: gig === 'Corporate' ? 'Corporate Event' : gig,
+      privateNotes: privateNotes,
+      moreInfo: wedding ? '' : moreInfo,
+      live: body.live === true,
+      dj: body.dj === true,
+      photobooth: body.photobooth === true
+    }
+  };
 }
 
