@@ -1339,6 +1339,18 @@ export default function PlannerApp() {
     })
     return () => window.cancelAnimationFrame(frame)
   }, [sectionHash, wide])
+  useEffect(() => {
+    if (status.kind !== 'ready' || !wide || !hashParts.id) return
+    if (!contentSections.some((section) => section.id === hashParts.id)) return
+    const frame = window.requestAnimationFrame(() => {
+      const section = document.getElementById(hashParts.id)
+      if (!section) return
+      const headerBottom = document.querySelector('.planner-top')?.getBoundingClientRect().bottom ?? 0
+      const y = section.getBoundingClientRect().top + window.scrollY - headerBottom - 8
+      window.scrollTo(0, Math.max(0, y))
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [contentSections, hashParts.id, status.kind, wide])
   function selectSection(id: string, anchor = '') {
     const hash = anchor ? `#${encodeURIComponent(id)}/${anchor}` : `#${encodeURIComponent(id)}`
     const url = `${window.location.pathname}${window.location.search}${hash}`

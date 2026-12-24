@@ -44,7 +44,7 @@ export function portalFixture(kind: 'wedding' | 'party' | 'invalid'): PortalView
       balancePaid: false,
       balanceDueDate: '2027-04-15',
     },
-    timeline: ['4:00 Ceremony', '5:00 Cocktail hour', '6:00 Dinner', '7:00 Dancing'],
+    timeline: ['4:00 Ceremony', '5:00 Cocktail hour', '6:00 Dinner'],
     timelinePdf: { name: 'Jordan-Sam-timeline.pdf', url: 'https://example.com/timelines/jordan-sam.pdf' },
     songs: [
       { label: 'Wedding party processional', value: 'Perfect - Ed Sheeran' },
