@@ -193,6 +193,9 @@ function coupleOf(value: unknown): PipelineCouple | null {
     slug: text(record.slug),
     lastSections: text(record.lastSections),
     lockOverride: record.lockOverride === 'Unlocked' ? 'Unlocked' : '',
+    partnerName: text(record.partnerName),
+    stageDate: text(record.stageDate),
+    archiveReason: text(record.archiveReason),
   }
 }
 
@@ -317,10 +320,15 @@ export interface NewCoupleInput {
   photobooth: boolean
   knownVenue: boolean
   genderNeutral: boolean
+  partnerName?: string
+  clientEmail?: string
+  archiveReason?: string
 }
 
 export interface NotebookPatch {
   bookingStatus?: BookingStage
+  partnerName?: string
+  archiveReason?: string
   team?: string
   privateNotes?: string
   services?: { live?: boolean; dj?: boolean; photobooth?: boolean }

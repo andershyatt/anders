@@ -142,6 +142,17 @@ export default function GigNotebook({
           readOnly={readOnly}
           onChange={(event) => change({ ...couple, names: event.target.value })}
         />
+        {wedding && (
+          <>
+            <label htmlFor={`partner-${couple.token}`}>Partner name</label>
+            <input
+              id={`partner-${couple.token}`}
+              value={couple.partnerName ?? ''}
+              readOnly={readOnly}
+              onChange={(event) => change({ ...couple, partnerName: event.target.value })}
+            />
+          </>
+        )}
         {!wedding && (
           <>
             <label htmlFor={`more-${couple.token}`}>More info</label>

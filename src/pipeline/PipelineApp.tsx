@@ -42,6 +42,8 @@ import { prefetchBookedPlanners } from './prefetchPlanners'
 import { couplePlaylistName, playlistChoices, playlistSongCountLabel } from './songs'
 import type { PendingPlaylist, SpotifyPlaylistResult } from './spotify'
 import { stageOf, type BookingStage, type PipelineCouple, type PipelineDetail } from './types'
+import { LEAD_STAGES, isBookedGig, nextLeadStage, stageTone } from './leadStage'
+import LeadStageCard from './LeadStageCard'
 import { useStandalone } from '../standalone'
 import ThemeToggle from '../lib/ThemeToggle'
 import GigNotebook from './GigNotebook'
@@ -53,14 +55,14 @@ import LeadSourceSelect from './LeadSourceSelect'
 import { FIXTURE_COUPLES, FIXTURE_SOURCES, fixtureMode } from './fixtures'
 import type { NotebookPatch } from './api'
 
-const STAGES: BookingStage[] = ['Booked', 'Not booked', 'Completed']
-const ADD_STAGES: Array<'Booked' | 'Not booked'> = ['Booked', 'Not booked']
+const STAGES: BookingStage[] = [...LEAD_STAGES]
+const ADD_STAGES: BookingStage[] = ['Inquiry', 'Follow up', 'Brochure sent', 'Contract sent', 'Booked']
 const STAGE_FILTER_KEY = 'anders-pipeline-booking-stages'
 
 function asStage(value: unknown): BookingStage | null {
-  if (value === 'Booked' || value === 'Completed' || value === 'Not booked') return value
-  if (value === 'Not yet booked') return 'Not booked'
-  return null
+  if (typeof value !== 'string') return null
+  if (value === 'Not booked' || value === 'Not yet booked') return 'Inquiry'
+  return STAGES.includes(value as BookingStage) ? (value as BookingStage) : null
 }
 
 /** One stage at a time. A stored array of several stages (the previous filter) becomes Booked. */
@@ -223,7 +225,7 @@ export default function PipelineApp() {
   const listReady = useRef(false)
   const [couples, setCouples] = useState<PipelineCouple[]>(cachedCouples ?? [])
   const [leadSources, setLeadSources] = useState<string[]>(fixture ? FIXTURE_SOURCES : [])
-  const [activeStage, setActiveStage] = useState<BookingStage>(readStoredStage)
+  const [activeStage, setActiveStage] = useState<BookingStage>(() => asStage(fixture?.stage) ?? readStoredStage())
   const [status, setStatus] = useState<'gate' | 'loading' | 'ready' | 'error'>(() => {
     if (fixture) return 'ready'
     if (!storedAdminKey()) return 'gate'
@@ -272,7 +274,7 @@ export default function PipelineApp() {
     [couples, activeStage],
   )
   const stageCounts = useMemo(() => {
-    const counts: Record<BookingStage, number> = { Booked: 0, 'Not booked': 0, Completed: 0 }
+    const counts = Object.fromEntries(STAGES.map((stage) => [stage, 0])) as Record<BookingStage, number>
     for (const couple of couples) counts[stageOf(couple.bookingStatus)] += 1
     return counts
   }, [couples])
@@ -695,7 +697,7 @@ export default function PipelineApp() {
               <div className="pipeline-stage">
                 <button
                   type="button"
-                  className={`is-on ${activeStage === 'Booked' ? 'booked' : activeStage === 'Completed' ? 'done' : 'pending'}`}
+                  className={`is-on ${stageTone(activeStage)}`}
                   aria-expanded={stageMenu}
                   aria-haspopup="menu"
                   onClick={() => setStageMenu((current) => !current)}
@@ -709,7 +711,7 @@ export default function PipelineApp() {
                         key={stage}
                         type="button"
                         role="menuitem"
-                        className={stage === 'Booked' ? 'booked' : stage === 'Completed' ? 'done' : 'pending'}
+                        className={stageTone(stage)}
                         onClick={() => {
                           setStageMenu(false)
                           if (stage === activeStage) return
@@ -965,8 +967,8 @@ export default function PipelineApp() {
                 <label htmlFor="status">Booking status</label>
                 <select
                   id="status"
-                  value={form.bookingStatus === 'Completed' ? 'Booked' : form.bookingStatus}
-                  onChange={(event) => setForm({ ...form, bookingStatus: event.target.value as 'Booked' | 'Not booked' })}
+                  value={ADD_STAGES.includes(form.bookingStatus) ? form.bookingStatus : 'Booked'}
+                  onChange={(event) => setForm({ ...form, bookingStatus: event.target.value as BookingStage })}
                 >
                   {ADD_STAGES.map((stage) => (
                     <option key={stage}>{stage}</option>
@@ -1166,7 +1168,8 @@ function CoupleCard({
   const [docUrl, setDocUrl] = useState('')
   const tone = stageOf(couple.bookingStatus)
   const notesOnly = tone === 'Completed' && !readOnly
-  const toneClass = tone === 'Booked' ? 'booked' : tone === 'Completed' ? 'done' : 'pending'
+  const toneClass = stageTone(tone)
+  const leadCard = !isBookedGig(couple.bookingStatus)
   const progress = coupleProgress(couple)
   const progressLook = progress === null ? '' : completionTone(progress)
   const locked = plannerLocked(couple.date, undefined, couple.lockOverride ?? '', resolvedLockDays(couple.gigType, couple.lockDays))
@@ -1187,6 +1190,20 @@ function CoupleCard({
     savedRef.current = couple
   }
   const dirty = hasEdits(deferredEdits(savedRef.current, couple))
+
+  function moveToStage(stage: BookingStage) {
+    if (stage === tone) return
+    let archiveReason = couple.archiveReason ?? ''
+    if (stage === 'Archive') {
+      const reason = window.prompt('Why is this lead archived?', archiveReason)
+      if (reason == null) return
+      archiveReason = reason.trim()
+    }
+    const stageDate = new Date().toISOString().slice(0, 10)
+    const next = { ...couple, bookingStatus: stage, archiveReason, stageDate }
+    onChange(next)
+    void save({ bookingStatus: stage, archiveReason }).catch((reason: unknown) => onError(messageFor(reason)))
+  }
   if (!dirty) editing.current = false
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [conflict, setConflict] = useState(false)
@@ -1467,9 +1484,7 @@ function CoupleCard({
                 role="menuitem"
                 onClick={() => {
                   setStatusOpen(false)
-                  if (stage === tone) return
-                  onChange({ ...couple, bookingStatus: stage })
-                  void save({ bookingStatus: stage }).catch((reason: unknown) => onError(messageFor(reason)))
+                  moveToStage(stage)
                 }}
               >
                 {stage}
@@ -1535,7 +1550,7 @@ function CoupleCard({
 
   return (
     <article
-      className={`pipeline-card${collapsed ? ' is-collapsed' : ''}${notesOnly ? ' is-completed' : ''}`}
+      className={`pipeline-card${collapsed ? ' is-collapsed' : ''}${notesOnly ? ' is-completed' : ''}${leadCard ? ' is-lead' : ''}${tone === 'Archive' ? ' is-archive' : ''}`}
       role="button"
       tabIndex={0}
       aria-expanded={!collapsed}
@@ -1562,7 +1577,31 @@ function CoupleCard({
         requestToggle()
       }}
     >
-      {collapsed ? (
+      {leadCard ? (
+        <>
+          <LeadStageCard couple={couple} collapsed={collapsed} />
+          {!collapsed && (
+            <div className="pipeline-lead-card__tools">
+              {cardChips}
+              {nextLeadStage(tone) && (
+                <button
+                  type="button"
+                  className="pipeline-pill"
+                  disabled={notesOnly || readOnly}
+                  onClick={() => moveToStage(nextLeadStage(tone)!)}
+                >
+                  Move to {nextLeadStage(tone)}
+                </button>
+              )}
+              {tone !== 'Archive' && (
+                <button type="button" className="pipeline-pill" disabled={readOnly} onClick={() => moveToStage('Archive')}>
+                  Archive
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      ) : collapsed ? (
         <div className="pipeline-card__summary">
           <p className="pipeline-card__line">
             <span className="pipeline-card__names">{cardHeading(couple, formatCardDate(couple.date), true)}</span>

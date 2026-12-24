@@ -171,7 +171,7 @@ test('overlapping immediate saves on the same card do not conflict with each oth
   const patches: NotebookPatch[] = [
     { bookingTasks: toggleBookingTask({}, BOOKING_TASKS[0], true) },
     { retainerPaid: true },
-    { bookingStatus: 'Not booked' },
+    { bookingStatus: 'Inquiry' },
     { lockOverride: 'Unlocked' },
     { services: { live: true, dj: false, photobooth: true } },
     { bookingTasks: toggleBookingTask(toggleBookingTask({}, BOOKING_TASKS[0], true), BOOKING_TASKS[1], true) },
@@ -201,7 +201,7 @@ test('overlapping immediate saves on the same card do not conflict with each oth
   assert.equal(sheet.bookingTasks[BOOKING_TASKS[1]], true)
   assert.equal(sheet.retainerPaid, true)
   assert.equal(sheet.balancePaid, true)
-  assert.equal(sheet.bookingStatus, 'Not booked')
+  assert.equal(sheet.bookingStatus, 'Inquiry')
   assert.equal(sheet.lockOverride, 'Unlocked')
   assert.equal(sheet.services.dj, false)
   assert.equal(sheet.services.photobooth, true)

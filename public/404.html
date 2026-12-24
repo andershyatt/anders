@@ -29,6 +29,7 @@
         if (path === '/planner' || path.indexOf('/planner/') === 0) return
         if (path === '/pipeline' || path.indexOf('/pipeline/') === 0) return
         if (path === '/brochure' || path.indexOf('/brochure/') === 0) return
+        if (path === '/inquiry' || path.indexOf('/inquiry/') === 0) return
         var slug = path.replace(/^\//, '')
         if (/^\d{6}[A-Za-z]+Planner\d*$/i.test(slug)) {
           fetch('https://script.google.com/macros/s/AKfycbweDhJdOC9RAn3TFy2G9ez4W0vyaMWF4MyNoyyE3KZvxLd0M8mZD-58X9ez9PqEf45GDQ/exec', {

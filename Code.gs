@@ -9,6 +9,18 @@ var PAGE_URL = 'https://andershyatt.github.io/anders/planner/';
 var SPREADSHEET_ID = '1qi3JkuJ2FS-5RH-JXcK7L-8nt-M_0QsWleOo4zYUaXs';
 var LEAD_SOURCES_ID = '1lbyktWt-15ixT9ukohe__1brg6U0o4rATtH7lJF95o4';
 var LEAD_SOURCES_TAB = 'Lead sources';
+var LEAD_TRACKING_ID = '1d1Zc7IvGHfT_R4enRglFaXxkVXD6XRWvZVhhcFYqaj8';
+var LEAD_TRACKING_TAB = 'Data';
+var LEAD_NEW_HEADERS = ['Stage', 'Stage date', 'Partner name', 'Email', 'Venue', 'Archive reason', 'Pipeline token'];
+var LEAD_STAGES = {
+  'Inquiry': true,
+  'Follow up': true,
+  'Brochure sent': true,
+  'Contract sent': true,
+  'Booked': true,
+  'Completed': true,
+  'Archive': true
+};
 var GIG_HEADERS = ['Gig type', 'More info', 'Lead source', 'Planner lock days', 'Total fee', 'Total fee paid', 'Retainer', 'Retainer paid', 'Balance', 'Balance paid', 'Team pay', 'Photo booth start', 'Photo booth end', 'Photo booth attendant', 'PSK referral paid', 'Booking tasks', 'Contract link', 'Date booked', 'Client email', 'Client phone'];
 var NOTIFY_EMAIL = 'anders@andershyattmusic.com';
 var CHANGE_LOG_SHEET = 'ChangeLog';
@@ -113,15 +125,33 @@ function ensureHeaders_(sh, headers) {
 }
 
 function couplesSheet_() {
-  return ensureHeaders_(ensureHeaders_(sheet_(COUPLES_SHEET, COUPLES_HEADERS), COUPLES_HEADERS), GIG_HEADERS);
+  return ensureHeaders_(
+    ensureHeaders_(ensureHeaders_(sheet_(COUPLES_SHEET, COUPLES_HEADERS), COUPLES_HEADERS), GIG_HEADERS),
+    ['Partner name', 'Stage date', 'Archive reason']
+  );
 }
 
-/** "Not yet booked" is the old sheet value. Readers and writers use "Not booked". */
-function bookingStage_(value) {
+/** Pipeline lead stages. Old "Not booked" rows become Inquiry. */
+function leadStage_(value) {
   var text = String(value == null ? '' : value).trim();
-  if (text === 'Not yet booked' || text === 'Not booked') return 'Not booked';
-  if (text === 'Booked' || text === 'Completed') return text;
-  return '';
+  if (LEAD_STAGES[text]) return text;
+  if (text === 'Not yet booked' || text === 'Not booked' || text === '') return 'Inquiry';
+  return 'Inquiry';
+}
+
+/** Couple-facing planner status. Lead stages stay private to the Pipeline. */
+function bookingStage_(value) {
+  var stage = leadStage_(value);
+  if (stage === 'Booked' || stage === 'Completed') return stage;
+  return 'Not booked';
+}
+
+function coupleFacingStage_(value) {
+  return bookingStage_(value);
+}
+
+function todayIso_() {
+  return Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd');
 }
 
 function gigTypeOf_(value) {
@@ -313,7 +343,7 @@ function findCouple_(token) {
     services: { live: booked_(get('Live music')), dj: booked_(get('DJ')), photobooth: booked_(get('Photo booth')),
       venueQuestions: norm_(get('Known venue')) === 'no' || norm_(get('Known venue')) === 'n' || norm_(get('Known venue')) === 'false' },
     genderNeutral: norm_(get('Gender neutral')) === 'yes',
-    bookingStatus: bookingStage_(get('Booking status')),
+    bookingStatus: leadStage_(get('Booking status')),
     knownVenue: !(norm_(get('Known venue')) === 'no' || norm_(get('Known venue')) === 'n' || norm_(get('Known venue')) === 'false'),
     lockOverride: norm_(get('Lock override')) === 'unlocked' ? 'Unlocked' : '',
     gigType: gigTypeOf_(get('Gig type') || txt('Event Type')),
@@ -396,7 +426,7 @@ function loadResponse_(token) {
       timelinePdf: fields[TIMELINE_FIELD] ? floorPlanInfo_(fields[TIMELINE_FIELD], couple.token) : null,
       services: couple.services,
       genderNeutral: couple.genderNeutral === true,
-      bookingStatus: bookingStage_(couple.bookingStatus),
+      bookingStatus: coupleFacingStage_(couple.bookingStatus),
       knownVenue: couple.knownVenue === true,
       lockOverride: couple.lockOverride === 'Unlocked' ? 'Unlocked' : '',
       gigType: couple.gigType || 'Wedding',
@@ -423,6 +453,10 @@ function doPost(e) {
     if (body.action === 'brochureSelection') {
       try { return json_(brochureSelection_(body)); }
       catch (err) { return json_({ ok: false, error: 'send_failed' }); }
+    }
+    if (body.action === 'contactInquiry') {
+      try { return json_(contactInquiry_(body)); }
+      catch (err) { return json_({ ok: false, error: 'send_failed', message: String(err) }); }
     }
     if (body.action === 'resolveSlug') return resolveSlug_(body.slug);
     if (body.action === 'load') return loadResponse_(body.c);
@@ -1182,7 +1216,7 @@ function addCoupleSubmit(obj) {
       'Start Time': plannerTime_(clean(obj.startTime, 100)), 'Length of Service': clean(obj.length, 100),
       'Guest Count': clean(obj.guestCount, 50), 'Who did you book?': clean(obj.booked, 5000),
       'Known venue': yn(obj.knownVenue), 'Gender neutral': yn(obj.genderNeutral),
-      'Booking status': bookingStage_(obj.bookingStatus) || 'Not booked',
+      'Booking status': leadStage_(obj.bookingStatus || 'Inquiry'),
       'Short link': slug
     };
     var headers = headerRow_(sh);
@@ -1196,6 +1230,7 @@ function addCoupleSubmit(obj) {
     if (startCol > 0) sh.getRange(rowNum, startCol).setNumberFormat('@');
     sh.getRange(rowNum, 1, 1, headers.length).setValues([headers.map(function (h) { return vals.hasOwnProperty(h) ? vals[h] : ''; })]);
     SpreadsheetApp.flush();
+    try { syncLeadFromCouple_(token); } catch (leadErr) {}
     return { ok: true, token: token, link: link, slug: slug };
   } finally {
     lock.releaseLock();
@@ -1299,7 +1334,7 @@ var ADD_COUPLE_HTML_ = [
   '<div><label>Length of service</label><input type="text" id="length" placeholder="5 hours"></div>',
   '<div><label>Guest count</label><input type="text" id="guestCount"></div></div>',
   '<label>Who did you book?</label><textarea id="booked" placeholder="Musicians, DJ, etc."></textarea>',
-  '<label>Booking status</label><select id="bookingStatus"><option>Booked</option><option>Not booked</option><option>Completed</option></select>',
+  '<label>Booking status</label><select id="bookingStatus"><option>Inquiry</option><option>Follow up</option><option>Brochure sent</option><option>Contract sent</option><option>Booked</option><option>Completed</option><option>Archive</option></select>',
   '<label>Services booked</label><div class="checks"><label><input type="checkbox" id="live"> Live music</label>',
   '<label><input type="checkbox" id="dj"> DJ</label><label><input type="checkbox" id="photobooth"> Photo booth</label></div>',
   '<div class="checks"><label><input type="checkbox" id="knownVenue"> Known venue (I\'ve played here)</label></div>',
@@ -2111,7 +2146,7 @@ function batchPlanner_(headers, row, hit, pHeaders, lastUpdated) {
       venueQuestions: knownNo
     },
     genderNeutral: norm_(get('Gender neutral')) === 'yes',
-    bookingStatus: bookingStage_(get('Booking status')),
+    bookingStatus: coupleFacingStage_(get('Booking status')),
     knownVenue: !knownNo,
     lockOverride: norm_(get('Lock override')) === 'unlocked' ? 'Unlocked' : '',
     gigType: gigType,
@@ -2146,7 +2181,10 @@ function coupleSummary_(get, txt, date) {
     services: { live: booked_(get('Live music')), dj: booked_(get('DJ')), photobooth: booked_(get('Photo booth')) },
     team: teamText_(get),
     privateNotes: get(PRIVATE_NOTES_HEADER) == null ? '' : String(get(PRIVATE_NOTES_HEADER)),
-    bookingStatus: bookingStage_(get('Booking status')),
+    bookingStatus: leadStage_(get('Booking status')),
+    partnerName: txt('Partner name'),
+    stageDate: dayOf_(get('Stage date'), txt('Stage date')),
+    archiveReason: txt('Archive reason'),
     slug: String(get(SHORT_LINK_HEADER) || '').trim(),
     lastSections: String(get(LAST_SECTIONS_HEADER) || '').trim(),
     genderNeutral: norm_(get('Gender neutral')) === 'yes',
@@ -2257,7 +2295,11 @@ function adminAddCouple_(obj) {
       'Start Time': plannerTime_(clean(obj.startTime, 100)), 'Length of Service': clean(obj.length, 100),
       'Guest Count': clean(obj.guestCount, 50), 'Who did you book?': team, 'Team': team,
       'Known venue': yn(obj.knownVenue), 'Gender neutral': yn(gig === 'Wedding' && obj.genderNeutral),
-      'Booking status': bookingStage_(obj.bookingStatus) || 'Not booked',
+      'Booking status': leadStage_(obj.bookingStatus || 'Inquiry'),
+      'Partner name': clean(obj.partnerName, 200),
+      'Stage date': todayIso_(),
+      'Archive reason': clean(obj.archiveReason, 500),
+      'Client email': clean(obj.clientEmail, 200),
       'Short link': slug,
       'Gig type': gig,
       'More info': gig === 'Wedding' ? '' : clean(obj.moreInfo, 300),
@@ -2274,6 +2316,7 @@ function adminAddCouple_(obj) {
     if (startCol > 0) sh.getRange(rowNum, startCol).setNumberFormat('@');
     sh.getRange(rowNum, 1, 1, headers.length).setValues([headers.map(function (h) { return vals.hasOwnProperty(h) ? vals[h] : ''; })]);
     SpreadsheetApp.flush();
+    try { syncLeadFromCouple_(token); } catch (leadErr) {}
     return json_({ ok: true, token: token, link: link, slug: slug });
   } finally {
     lock.releaseLock();
@@ -2488,11 +2531,21 @@ function adminSetStatus_(body) {
     v = String(v == null ? '' : v).trim().slice(0, max || 2000);
     return /^[=+\-@]/.test(v) ? "'" + v : v;
   };
-  var allowed = { 'Booked': true, 'Not booked': true, 'Not yet booked': true, 'Completed': true };
+  var allowed = {
+    'Booked': true, 'Not booked': true, 'Not yet booked': true, 'Completed': true,
+    'Inquiry': true, 'Follow up': true, 'Brochure sent': true, 'Contract sent': true, 'Archive': true
+  };
   if (body.bookingStatus != null && body.bookingStatus !== '') {
     if (!allowed[body.bookingStatus]) return json_({ ok: false, error: 'bad_status' });
+    ensureHeaders_(sh, ['Stage date', 'Archive reason', 'Partner name']);
+    headers = headerRow_(sh);
     var statusCol = headers.indexOf('Booking status');
-    if (statusCol >= 0) sh.getRange(couple.row, statusCol + 1).setValue(bookingStage_(body.bookingStatus));
+    if (statusCol >= 0) sh.getRange(couple.row, statusCol + 1).setValue(leadStage_(body.bookingStatus));
+    var stageDateCol = headers.indexOf('Stage date');
+    if (stageDateCol >= 0) {
+      sh.getRange(couple.row, stageDateCol + 1).setNumberFormat('@');
+      sh.getRange(couple.row, stageDateCol + 1).setValue(todayIso_());
+    }
   }
   if (body.team != null) {
     var team = String(body.team).slice(0, 5000);
@@ -2576,6 +2629,16 @@ function adminSetStatus_(body) {
   if (body.contractLink != null) putGig_('Contract link', clean(body.contractLink, 2000));
   if (body.clientEmail != null) putGig_('Client email', clean(body.clientEmail, 200));
   if (body.clientPhone != null) putGig_('Client phone', clean(body.clientPhone, 80));
+  if (body.partnerName != null) {
+    ensureHeaders_(sh, ['Partner name']);
+    headers = headerRow_(sh);
+    putGig_('Partner name', clean(body.partnerName, 200));
+  }
+  if (body.archiveReason != null) {
+    ensureHeaders_(sh, ['Archive reason']);
+    headers = headerRow_(sh);
+    putGig_('Archive reason', clean(body.archiveReason, 500));
+  }
   if (body.dateBooked != null) {
     var bookedOn = String(body.dateBooked).trim();
     if (bookedOn && !/^(\d{4})-(\d{2})-(\d{2})$/.test(bookedOn)) return json_({ ok: false, error: 'bad_date' });
@@ -2624,6 +2687,7 @@ function adminSetStatus_(body) {
     var afterRow = sh.getRange(couple.row, 1, 1, headers.length).getValues()[0];
     logChanges_(couple.token, couple.names, 'Anders', diffRows_(headers, beforeRow, afterRow));
   }
+  try { syncLeadFromCouple_(couple.token); } catch (leadErr) {}
   return json_({ ok: true });
 }
 
@@ -2737,10 +2801,11 @@ function completePastBookings_() {
   var wrote = false;
   for (var i = 0; i < values.length; i++) {
     if (closedCol >= 0 && norm_(values[i][closedCol]) === 'closed') continue;
-    if (bookingStage_(values[i][statusCol]) === 'Completed') continue;
+    if (leadStage_(values[i][statusCol]) !== 'Booked') continue;
     var date = dayOf_(values[i][dateCol], display[i][dateCol]);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= today) continue;
     sh.getRange(i + 2, statusCol + 1).setValue('Completed');
+    try { syncLeadFromCouple_(String(values[i][0] || '').trim()); } catch (leadErr) {}
     wrote = true;
   }
   if (wrote) SpreadsheetApp.flush();
@@ -2808,6 +2873,7 @@ function adminList_() {
       couples.push(summary);
     });
   }
+  overlayLeadStages_(couples);
   return json_({ ok: true, couples: couples, leadSources: leadSources_() });
 }
 /**
@@ -4186,3 +4252,292 @@ function testContractDraftSample() {
   Logger.log(JSON.stringify(result, null, 2));
   return result;
 }
+
+/* ---------- Lead tracking sheet + contact-form intake ---------- */
+
+function leadSheet_() {
+  var ss = SpreadsheetApp.openById(LEAD_TRACKING_ID);
+  var sh = ss.getSheetByName(LEAD_TRACKING_TAB);
+  if (!sh) throw new Error('Lead tracking Data tab is missing.');
+  ensureLeadHeaders_(sh);
+  return sh;
+}
+
+/** Adds the new columns after the existing headers. Existing rows are left as they are. */
+function ensureLeadHeaders_(sh) {
+  var lastCol = Math.max(sh.getLastColumn(), 1);
+  var headers = sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0].map(function (h) {
+    return String(h == null ? '' : h).trim();
+  });
+  var missing = LEAD_NEW_HEADERS.filter(function (name) { return headers.indexOf(name) === -1; });
+  if (!missing.length) return headers.concat([]);
+  sh.getRange(1, headers.length + 1, 1, missing.length).setValues([missing]);
+  return headers.concat(missing);
+}
+
+function leadHeaderIndex_(headers, name) {
+  return headers.indexOf(name);
+}
+
+function lastFilledLeadRow_(sh) {
+  var last = sh.getLastRow();
+  if (last < 2) return 1;
+  var dates = sh.getRange(2, 1, last - 1, 1).getDisplayValues();
+  var names = sh.getRange(2, 8, last - 1, 1).getDisplayValues();
+  var filled = 1;
+  for (var i = 0; i < dates.length; i++) {
+    if (String(dates[i][0] || '').trim() || String(names[i][0] || '').trim()) filled = i + 2;
+  }
+  return filled;
+}
+
+function leadFormulas_(row) {
+  return {
+    inq: '=COUNTIFS(B:B,B' + row + ')',
+    prox: '=DAYS(B' + row + ',A' + row + ')',
+    day: '=CHOOSE(WEEKDAY(B' + row + '), "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")'
+  };
+}
+
+function writeLeadFormulasIfBlank_(sh, row) {
+  var formulas = leadFormulas_(row);
+  var inq = sh.getRange(row, 3);
+  var prox = sh.getRange(row, 4);
+  var day = sh.getRange(row, 6);
+  if (!String(inq.getFormula() || inq.getDisplayValue() || '').trim()) inq.setFormula(formulas.inq);
+  if (!String(prox.getFormula() || prox.getDisplayValue() || '').trim()) prox.setFormula(formulas.prox);
+  if (!String(day.getFormula() || day.getDisplayValue() || '').trim()) day.setFormula(formulas.day);
+}
+
+function leadDateValue_(iso) {
+  var text = String(iso || '').trim();
+  var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!match) return text;
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function isoFromLeadDate_(value, display) {
+  if (value instanceof Date) return Utilities.formatDate(value, 'America/New_York', 'yyyy-MM-dd');
+  var shown = String(display || value || '').trim();
+  var iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(shown);
+  if (iso) return iso[1] + '-' + iso[2] + '-' + iso[3];
+  var us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(shown);
+  if (!us) return '';
+  return us[3] + '-' + ('0' + us[1]).slice(-2) + '-' + ('0' + us[2]).slice(-2);
+}
+
+function leadRowsByToken_() {
+  var map = {};
+  try {
+    var sh = leadSheet_();
+    var headers = ensureLeadHeaders_(sh);
+    var last = lastFilledLeadRow_(sh);
+    if (last < 2) return map;
+    var tokenCol = leadHeaderIndex_(headers, 'Pipeline token');
+    if (tokenCol < 0) return map;
+    var values = sh.getRange(2, 1, last - 1, headers.length).getValues();
+    var display = sh.getRange(2, 1, last - 1, headers.length).getDisplayValues();
+    for (var i = 0; i < values.length; i++) {
+      var token = String(display[i][tokenCol] || values[i][tokenCol] || '').trim();
+      if (!token) continue;
+      map[norm_(token)] = leadRowSummary_(headers, values[i], display[i], i + 2);
+    }
+  } catch (err) {}
+  return map;
+}
+
+function leadRowSummary_(headers, values, display, row) {
+  function txt(name) {
+    var i = headers.indexOf(name);
+    return i < 0 ? '' : String(display[i] == null ? '' : display[i]).trim();
+  }
+  function raw(name) {
+    var i = headers.indexOf(name);
+    return i < 0 ? '' : values[i];
+  }
+  return {
+    row: row,
+    stage: txt('Stage'),
+    stageDate: isoFromLeadDate_(raw('Stage date'), txt('Stage date')),
+    partnerName: txt('Partner name'),
+    email: txt('Email'),
+    venue: txt('Venue'),
+    archiveReason: txt('Archive reason'),
+    contactName: txt('Contact name'),
+    eventDate: isoFromLeadDate_(raw('Event date'), txt('Event date'))
+  };
+}
+
+function overlayLeadStages_(couples) {
+  var map = leadRowsByToken_();
+  couples.forEach(function (couple) {
+    var lead = map[norm_(couple.token)];
+    if (!lead) return;
+    if (lead.stage) couple.bookingStatus = leadStage_(lead.stage);
+    if (lead.stageDate) couple.stageDate = lead.stageDate;
+    if (lead.archiveReason) couple.archiveReason = lead.archiveReason;
+    if (lead.partnerName && !couple.partnerName) couple.partnerName = lead.partnerName;
+    if (lead.email && !couple.clientEmail) couple.clientEmail = lead.email;
+    if (lead.venue && !couple.venue) couple.venue = lead.venue;
+  });
+}
+
+function findLeadRow_(sh, headers, token, names, date) {
+  var last = lastFilledLeadRow_(sh);
+  if (last < 2) return 0;
+  var values = sh.getRange(2, 1, last - 1, headers.length).getValues();
+  var display = sh.getRange(2, 1, last - 1, headers.length).getDisplayValues();
+  var tokenCol = headers.indexOf('Pipeline token');
+  var nameCol = headers.indexOf('Contact name');
+  var dateCol = headers.indexOf('Event date');
+  var wantToken = norm_(token);
+  var wantName = norm_(names);
+  var wantDate = String(date || '').trim();
+  var nameHit = 0;
+  for (var i = 0; i < values.length; i++) {
+    if (tokenCol >= 0 && wantToken && norm_(display[i][tokenCol] || values[i][tokenCol]) === wantToken) return i + 2;
+    var rowName = nameCol < 0 ? '' : norm_(display[i][nameCol] || values[i][nameCol]);
+    var rowDate = dateCol < 0 ? '' : isoFromLeadDate_(values[i][dateCol], display[i][dateCol]);
+    if (wantName && rowName === wantName && (!wantDate || rowDate === wantDate)) nameHit = i + 2;
+  }
+  return nameHit;
+}
+
+function putLeadCell_(sh, headers, row, name, value) {
+  var col = headers.indexOf(name);
+  if (col < 0) return;
+  sh.getRange(row, col + 1).setValue(value);
+}
+
+function coupleLeadSnapshot_(token) {
+  var couple = findCouple_(token);
+  if (!couple) return null;
+  var sh = couplesSheet_();
+  var headers = headerRow_(sh);
+  var values = sh.getRange(couple.row, 1, 1, headers.length).getValues()[0];
+  var display = sh.getRange(couple.row, 1, 1, headers.length).getDisplayValues()[0];
+  var get = function (h) { var i = headers.indexOf(h); return i === -1 ? '' : values[i]; };
+  var txt = function (h) { var i = headers.indexOf(h); return i === -1 ? '' : String(display[i] == null ? '' : display[i]).trim(); };
+  return coupleSummary_(get, txt, couple.date);
+}
+
+/** Keep the Lead tracking row in sync with the Pipeline card. Does not rewrite older lead columns. */
+function syncLeadFromCouple_(token) {
+  var couple = coupleLeadSnapshot_(token);
+  if (!couple) return;
+  var sh = leadSheet_();
+  var headers = ensureLeadHeaders_(sh);
+  var stage = leadStage_(couple.bookingStatus);
+  var row = findLeadRow_(sh, headers, couple.token, couple.names, couple.date);
+  if (!row) row = appendLeadRow_(sh, headers, couple, stage);
+  putLeadCell_(sh, headers, row, 'Stage', stage);
+  putLeadCell_(sh, headers, row, 'Stage date', couple.stageDate || todayIso_());
+  putLeadCell_(sh, headers, row, 'Partner name', couple.partnerName || '');
+  putLeadCell_(sh, headers, row, 'Email', couple.clientEmail || '');
+  putLeadCell_(sh, headers, row, 'Venue', couple.venue || '');
+  putLeadCell_(sh, headers, row, 'Archive reason', stage === 'Archive' ? (couple.archiveReason || '') : '');
+  putLeadCell_(sh, headers, row, 'Pipeline token', couple.token);
+  if (stage === 'Booked' || stage === 'Completed') {
+    var bookedCol = headers.indexOf('Booked');
+    if (bookedCol >= 0 && !String(sh.getRange(row, bookedCol + 1).getDisplayValue() || '').trim()) {
+      sh.getRange(row, bookedCol + 1).setValue('Yes');
+    }
+  }
+}
+
+function appendLeadRow_(sh, headers, couple, stage) {
+  var row = lastFilledLeadRow_(sh) + 1;
+  writeLeadFormulasIfBlank_(sh, row);
+  var contactDate = todayIso_();
+  sh.getRange(row, 1).setValue(leadDateValue_(contactDate));
+  if (couple.date) sh.getRange(row, 2).setValue(leadDateValue_(couple.date));
+  var leadType = couple.gigType === 'Corporate' ? 'Corporate event' : couple.gigType === 'Party' ? 'Party' : 'Wedding';
+  putLeadCell_(sh, headers, row, 'Lead type', leadType);
+  putLeadCell_(sh, headers, row, 'Contact name', couple.names || '');
+  putLeadCell_(sh, headers, row, 'Contacted via', 'Website');
+  putLeadCell_(sh, headers, row, 'Lead source', couple.leadSource || '');
+  putLeadCell_(sh, headers, row, 'Booked', stage === 'Booked' || stage === 'Completed' ? 'Yes' : 'No');
+  if (couple.services) {
+    putLeadCell_(sh, headers, row, 'Live Music', couple.services.live ? 'Yes' : '');
+    putLeadCell_(sh, headers, row, 'DJ Services', couple.services.dj ? 'Yes' : '');
+    putLeadCell_(sh, headers, row, 'Photo Booth', couple.services.photobooth ? 'Yes' : '');
+  }
+  return row;
+}
+
+function cleanInquiry_(value, max) {
+  var text = String(value == null ? '' : value).trim().slice(0, max || 200);
+  return /^[=+\-@]/.test(text) ? "'" + text : text;
+}
+
+/**
+ * Public contact-form intake. Creates a Lead tracking row and a Pipeline card at Inquiry.
+ * Does not email the client. The live HoneyBook form is unchanged.
+ */
+function contactInquiry_(body) {
+  body = body || {};
+  if (cleanInquiry_(body.company || body.website, 200)) return { ok: true, ignored: true };
+  var names = cleanInquiry_(body.names || body.contactName, 200);
+  var partner = cleanInquiry_(body.partnerName, 200);
+  var email = cleanInquiry_(body.email, 200);
+  var phone = cleanInquiry_(body.phone, 80);
+  var dateStr = String(body.date || body.eventDate || '').trim();
+  var venue = cleanInquiry_(body.venue, 300);
+  var leadSource = cleanInquiry_(body.leadSource || body.source, 200);
+  var leadType = cleanInquiry_(body.leadType || body.eventType || 'Wedding', 80) || 'Wedding';
+  var guestCount = cleanInquiry_(body.guestCount, 50);
+  var notes = cleanInquiry_(body.notes || body.message, 2000);
+  if (!names) return { ok: false, error: 'Name is required.' };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'A valid email is required.' };
+  if (!/^(\d{4})-(\d{2})-(\d{2})$/.test(dateStr)) return { ok: false, error: 'Event date is required (YYYY-MM-DD).' };
+
+  var gig = leadType.toLowerCase().indexOf('corporate') >= 0 ? 'Corporate' : leadType.toLowerCase().indexOf('party') >= 0 ? 'Party' : 'Wedding';
+  var displayNames = partner && names.indexOf('&') === -1 ? names + ' & ' + partner : names;
+  var added = adminAddCouple_({
+    names: displayNames,
+    partnerName: partner,
+    date: dateStr,
+    venue: venue,
+    eventType: gig === 'Corporate' ? 'Corporate Event' : gig,
+    gigType: gig,
+    leadSource: leadSource || 'Website',
+    guestCount: guestCount,
+    clientEmail: email,
+    bookingStatus: 'Inquiry',
+    live: body.live === true,
+    dj: body.dj === true,
+    photobooth: body.photobooth === true,
+    knownVenue: Boolean(venue),
+    genderNeutral: false,
+    moreInfo: notes
+  });
+  var parsed = {};
+  try { parsed = JSON.parse(added.getContent()); } catch (err) { parsed = { ok: false, error: 'send_failed' }; }
+  if (!parsed.ok) return parsed;
+
+  try {
+    var sh = leadSheet_();
+    var headers = ensureLeadHeaders_(sh);
+    var row = findLeadRow_(sh, headers, parsed.token, displayNames, dateStr);
+    if (row) {
+      putLeadCell_(sh, headers, row, 'Contacted via', 'Website');
+      putLeadCell_(sh, headers, row, 'Email', email);
+      putLeadCell_(sh, headers, row, 'Partner name', partner);
+      putLeadCell_(sh, headers, row, 'Venue', venue);
+      putLeadCell_(sh, headers, row, 'Stage', 'Inquiry');
+      putLeadCell_(sh, headers, row, 'Stage date', todayIso_());
+      if (phone) {
+        var couple = findCouple_(parsed.token);
+        if (couple) {
+          var csh = couplesSheet_();
+          var cheaders = headerRow_(csh);
+          var phoneCol = cheaders.indexOf('Client phone');
+          if (phoneCol >= 0) csh.getRange(couple.row, phoneCol + 1).setValue(phone);
+        }
+      }
+    }
+  } catch (leadErr) {}
+
+  return { ok: true, token: parsed.token, stage: 'Inquiry' };
+}
+

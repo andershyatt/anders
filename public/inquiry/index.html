@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="googlebot" content="noindex, nofollow" />
+    <title>Inquiry review copy · Anders Hyatt Music</title>
+    <style>
+      :root {
+        --bg: #faf6f0;
+        --paper: #fff;
+        --ink: #2a2420;
+        --muted: #675d54;
+        --line: #e7ddd1;
+        --accent: #7b5a3c;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 16px/1.5 "Work Sans", system-ui, sans-serif;
+      }
+      main {
+        max-width: 36rem;
+        margin: 0 auto;
+        padding: 2rem 1.25rem 3rem;
+      }
+      h1 { margin: 0 0 0.4rem; font-size: 1.8rem; }
+      p { color: var(--muted); }
+      form {
+        display: grid;
+        gap: 0.75rem;
+        padding: 1.1rem;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--paper);
+      }
+      label { display: grid; gap: 0.25rem; font-weight: 600; }
+      input, select, textarea {
+        font: inherit;
+        padding: 0.55rem 0.65rem;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+      }
+      button {
+        font: inherit;
+        font-weight: 700;
+        padding: 0.7rem 1rem;
+        border: 0;
+        border-radius: 999px;
+        background: var(--accent);
+        color: #fff;
+        cursor: pointer;
+      }
+      .note { font-size: 0.92rem; }
+      .ok { color: #3d5a28; }
+      .err { color: #8a2b2b; }
+      .hp { position: absolute; left: -9999px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Inquiry review copy</h1>
+      <p class="note">
+        This page is a review copy. It is not the live website contact form.
+        The public Connect page still uses HoneyBook. A submission here creates a
+        Lead tracking row and a Pipeline card at Inquiry after the Apps Script is deployed.
+      </p>
+      <form id="inquiry-form">
+        <label>Your name <input name="names" required maxlength="200" autocomplete="name" /></label>
+        <label>Partner name <input name="partnerName" maxlength="200" /></label>
+        <label>Email <input name="email" type="email" required maxlength="200" autocomplete="email" /></label>
+        <label>Phone <input name="phone" type="tel" maxlength="80" autocomplete="tel" /></label>
+        <label>Event date <input name="date" type="date" required /></label>
+        <label>
+          Event type
+          <select name="leadType">
+            <option>Wedding</option>
+            <option>Party</option>
+            <option>Corporate event</option>
+          </select>
+        </label>
+        <label>Venue <input name="venue" maxlength="300" /></label>
+        <label>Guest count <input name="guestCount" maxlength="50" /></label>
+        <label>How did you hear about us? <input name="leadSource" maxlength="200" /></label>
+        <label>Message <textarea name="notes" rows="4" maxlength="2000"></textarea></label>
+        <label class="hp">Company <input name="company" tabindex="-1" autocomplete="off" /></label>
+        <button type="submit">Send inquiry</button>
+        <p id="status" class="note" role="status"></p>
+      </form>
+    </main>
+    <script>
+      var SUBMIT_URL = 'https://script.google.com/macros/s/AKfycbweDhJdOC9RAn3TFy2G9ez4W0vyaMWF4MyNoyyE3KZvxLd0M8mZD-58X9ez9PqEf45GDQ/exec'
+      var form = document.getElementById('inquiry-form')
+      var status = document.getElementById('status')
+      form.addEventListener('submit', function (event) {
+        event.preventDefault()
+        status.textContent = 'Sending…'
+        status.className = 'note'
+        var data = new FormData(form)
+        var body = {
+          action: 'contactInquiry',
+          names: String(data.get('names') || ''),
+          partnerName: String(data.get('partnerName') || ''),
+          email: String(data.get('email') || ''),
+          phone: String(data.get('phone') || ''),
+          date: String(data.get('date') || ''),
+          leadType: String(data.get('leadType') || 'Wedding'),
+          venue: String(data.get('venue') || ''),
+          guestCount: String(data.get('guestCount') || ''),
+          leadSource: String(data.get('leadSource') || ''),
+          notes: String(data.get('notes') || ''),
+          company: String(data.get('company') || '')
+        }
+        fetch(SUBMIT_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(body)
+        })
+          .then(function (response) { return response.text() })
+          .then(function (text) {
+            var parsed = {}
+            try { parsed = JSON.parse(text) } catch (err) { parsed = { ok: false } }
+            if (!parsed.ok) throw new Error(parsed.error || parsed.message || 'The inquiry was not saved.')
+            form.reset()
+            status.textContent = 'Inquiry saved at the Inquiry stage.'
+            status.className = 'note ok'
+          })
+          .catch(function (reason) {
+            status.textContent = reason && reason.message ? reason.message : 'The inquiry was not saved.'
+            status.className = 'note err'
+          })
+      })
+    </script>
+  </body>
+</html>

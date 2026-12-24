@@ -5,7 +5,18 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   // Root of andershyattmusic.com. Do not deploy this until DNS points here.
   base: '/',
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'inquiry-review-copy',
+      configureServer(server) {
+        server.middlewares.use((req, _res, next) => {
+          if (req.url === '/inquiry' || req.url === '/inquiry/') req.url = '/inquiry/index.html'
+          next()
+        })
+      },
+    },
+  ],
   build: {
     rollupOptions: {
       input: {
