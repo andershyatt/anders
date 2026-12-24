@@ -1,6 +1,7 @@
 import { defaultLockDays, gigTypeLabel, gigTypeOf, resolvedLockDays, type GigType } from '../planner/gigType'
 import { ceremonyMomentRows, songTitleArtist, specialDanceRows, type SongMomentRow } from '../planner/songLine'
 import { barePayName, canonicalPayMap, payForName } from './payKey'
+import { pipelineDisplayNames } from './coupleNames'
 import { EMPTY_ATTENDANT, type PipelineCouple } from './types'
 
 export const PSK_LEAD_SOURCE = 'PSK (Pat & Sean Kelly)'
@@ -218,7 +219,8 @@ export function cardHeading(
   dateLabel: string,
   collapsed = false,
 ): string {
-  const raw = couple.names.trim() || (couple.gigType === 'Wedding' ? 'Untitled couple' : 'Untitled client')
+  const stored = couple.names.trim() || (couple.gigType === 'Wedding' ? 'Untitled couple' : 'Untitled client')
+  const raw = couple.gigType === 'Wedding' ? pipelineDisplayNames(couple.gigType, stored) || stored : stored
   const name = collapsed && couple.gigType !== 'Wedding' ? shortClientName(raw) : raw
   if (couple.gigType === 'Wedding') return [name, dateLabel].filter(Boolean).join(' - ')
   const type = collapsed && couple.gigType === 'Corporate' ? 'Corporate' : gigTypeLabel(couple.gigType)
@@ -482,6 +484,8 @@ export function ensureCouple(couple: PipelineCouple): PipelineCouple {
     bookingTasks: normalizeBookingTasks(couple.bookingTasks),
     photoKey: couple.photoKey,
     partnerName: couple.partnerName ?? '',
+    clientFullName: couple.clientFullName ?? '',
+    partnerFullName: couple.partnerFullName ?? '',
     stageDate: couple.stageDate ?? '',
     archiveReason: couple.archiveReason ?? '',
   }

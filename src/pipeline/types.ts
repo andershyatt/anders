@@ -73,6 +73,10 @@ export interface PipelineCouple {
   /** Blank follows the per-gig lock. Unlocked keeps the planner open. */
   lockOverride?: '' | 'Unlocked'
   partnerName?: string
+  /** Full name of the first partner. Pipeline only; never sent to the couple planner. */
+  clientFullName?: string
+  /** Full name of the second partner. Pipeline only; never sent to the couple planner. */
+  partnerFullName?: string
   /** yyyy-mm-dd. Day the card last changed stage. */
   stageDate?: string
   archiveReason?: string

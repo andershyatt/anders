@@ -19,6 +19,8 @@ const TEXT_KEYS = [
   'clientEmail',
   'clientPhone',
   'partnerName',
+  'clientFullName',
+  'partnerFullName',
   'archiveReason',
   'totalFee',
   'retainer',

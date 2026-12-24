@@ -1,3 +1,4 @@
+import { coupleFirstNames } from './coupleNames'
 import type { PipelineCouple } from './types'
 
 export const LEAD_STAGES = [
@@ -97,13 +98,16 @@ export function formatStageDay(value: string): string {
   return `${month} ${Number(match[3])}`
 }
 
-export function coupleLabel(couple: Pick<PipelineCouple, 'names' | 'partnerName'>): string {
-  const names = couple.names.trim()
+export function coupleLabel(couple: Pick<PipelineCouple, 'names' | 'partnerName' | 'gigType'>): string {
+  const stored = couple.names.trim()
+  const wedding = couple.gigType !== 'Party' && couple.gigType !== 'Corporate'
+  const names = wedding ? coupleFirstNames(stored) || stored : stored
   const partner = couple.partnerName?.trim() ?? ''
   if (!partner) return names
-  if (names.toLowerCase().includes(partner.toLowerCase())) return names
+  const partnerFirst = wedding ? coupleFirstNames(partner) || partner : partner
+  if (names.toLowerCase().includes(partnerFirst.toLowerCase())) return names
   if (names.includes('&')) return names
-  return `${names} & ${partner}`
+  return `${names} & ${partnerFirst}`
 }
 
 function packageLabel(couple: PipelineCouple): string {

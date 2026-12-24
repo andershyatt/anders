@@ -12,6 +12,7 @@ import {
   liveOnlyReception,
 } from './liveDj'
 import { parseChecks, serializeChecks } from './checks'
+import { plannerDisplayNames } from './coupleNames'
 import { parseCocktailSongs } from './cocktailSongs'
 import {
   EXTRA_PARENT_DANCES,
@@ -494,9 +495,9 @@ export function resolveBasics(
   basics: PlannerBasics | null,
   fields: Record<string, unknown>,
   couple: { names?: string; date?: string; venue?: string },
+  gigType?: string,
 ): PlannerBasics {
-  if (basics) return basics
-  return {
+  const resolved = basics ?? {
     names: preferField(fieldText(fields.Names), couple.names),
     eventType: fieldText(fields['Event type']),
     date: preferField(fieldText(fields['Event date']), couple.date),
@@ -507,6 +508,7 @@ export function resolveBasics(
     guestCount: fieldText(fields['Guest count']),
     booked: fieldText(fields[BOOKED_FIELD]),
   }
+  return { ...resolved, names: plannerDisplayNames(gigType ?? resolved.eventType, resolved.names) }
 }
 
 export interface BookedServices {

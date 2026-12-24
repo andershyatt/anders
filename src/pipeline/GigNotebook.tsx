@@ -35,6 +35,7 @@ import {
 } from './gig'
 import type { SongMomentRow } from '../planner/songLine'
 import LeadSourceSelect from './LeadSourceSelect'
+import { coupleFirstNames, partnerFullNameOf } from './coupleNames'
 import type { PipelineCouple } from './types'
 
 const NotebookReadOnly = createContext(false)
@@ -138,18 +139,34 @@ export default function GigNotebook({
         <label htmlFor={`names-${couple.token}`}>{wedding ? 'Couple names' : 'Client name'}</label>
         <input
           id={`names-${couple.token}`}
-          value={couple.names}
+          value={wedding ? coupleFirstNames(couple.names) || couple.names : couple.names}
           readOnly={readOnly}
-          onChange={(event) => change({ ...couple, names: event.target.value })}
+          onChange={(event) =>
+            change({
+              ...couple,
+              names: wedding ? coupleFirstNames(event.target.value) || event.target.value : event.target.value,
+            })
+          }
         />
         {wedding && (
           <>
-            <label htmlFor={`partner-${couple.token}`}>Partner name</label>
+            <label htmlFor={`full-name-${couple.token}`}>Full name</label>
             <input
-              id={`partner-${couple.token}`}
-              value={couple.partnerName ?? ''}
+              id={`full-name-${couple.token}`}
+              value={couple.clientFullName ?? ''}
+              placeholder="First and last name"
               readOnly={readOnly}
-              onChange={(event) => change({ ...couple, partnerName: event.target.value })}
+              onChange={(event) => change({ ...couple, clientFullName: event.target.value })}
+            />
+            <label htmlFor={`partner-full-name-${couple.token}`}>Partner's full name</label>
+            <input
+              id={`partner-full-name-${couple.token}`}
+              value={partnerFullNameOf(couple)}
+              placeholder="First and last name"
+              readOnly={readOnly}
+              onChange={(event) =>
+                change({ ...couple, partnerFullName: event.target.value, partnerName: event.target.value })
+              }
             />
           </>
         )}
