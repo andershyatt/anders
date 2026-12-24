@@ -127,7 +127,7 @@ function ensureHeaders_(sh, headers) {
 function couplesSheet_() {
   return ensureHeaders_(
     ensureHeaders_(ensureHeaders_(sheet_(COUPLES_SHEET, COUPLES_HEADERS), COUPLES_HEADERS), GIG_HEADERS),
-    ['Partner name', 'Stage date', 'Archive reason']
+    ['Partner name', 'Stage date', 'Archive reason', 'Client full name', 'Partner full name']
   );
 }
 
@@ -413,12 +413,15 @@ function loadResponse_(token) {
       var v = couple.basics[LOCKED_FIELDS[f]];
       if (v) fields[f] = v;
     });
+    var facingNames = plannerFacingNames_(couple.basics.names || couple.names, couple.gigType);
+    couple.basics.names = facingNames;
+    fields['Names'] = facingNames;
     return json_({
       ok: true,
       basics: couple.basics,
       payment: paymentFor_(couple),
       lockedFields: Object.keys(LOCKED_FIELDS),
-      couple: { names: couple.names, date: couple.date, venue: couple.venue },
+      couple: { names: facingNames, date: couple.date, venue: couple.venue },
       fields: fields,
       photo: null,
       photoKey: photoKey_(fields[PHOTO_FIELD] || ''),
@@ -1381,6 +1384,41 @@ var ADD_COUPLE_HTML_ = [
   '</script></body></html>'
 ].join('\n');
 
+/** First word of a stored name. Used for couple-facing planner display only. */
+function firstNameOf_(value) {
+  var text = String(value == null ? '' : value).trim();
+  if (!text) return '';
+  return text.split(/\s+/)[0] || '';
+}
+
+/** Couple Names as first names, keeping the existing "Sara & Neal" style. Does not rewrite the sheet. */
+function coupleFirstNames_(names) {
+  var text = String(names == null ? '' : names).trim();
+  if (!text) return '';
+  var parts = text.split(/\s*(?:&|\band\b|\+)\s*/i).map(function (part) { return String(part || '').trim(); }).filter(function (part) { return part; });
+  if (parts.length <= 1) return firstNameOf_(text);
+  return parts.map(firstNameOf_).filter(function (part) { return part; }).join(' & ');
+}
+
+function plannerFacingNames_(names, gigType) {
+  var stored = String(names == null ? '' : names).trim();
+  if (gigType !== 'Wedding') return stored;
+  return coupleFirstNames_(stored) || stored;
+}
+
+function splitCoupleFullNames_(names, partner) {
+  var left = String(names == null ? '' : names).trim();
+  var right = String(partner == null ? '' : partner).trim();
+  if (!right) {
+    var parts = left.split(/\s*(?:&|\band\b)\s*/i);
+    if (parts.length >= 2) {
+      left = String(parts[0] || '').trim();
+      right = parts.slice(1).join(' & ').trim();
+    }
+  }
+  return { client: left, partner: right };
+}
+
 function baseToken_(names, mmdd) {
   var words = names.toLowerCase().split(/\s*(?:&|\band\b|\+|,|\/)\s*/)
     .map(function (part) { return (part.trim().split(/\s+/)[0] || '').replace(/[^a-z0-9]/g, ''); })
@@ -2100,7 +2138,7 @@ function batchPlanner_(headers, row, hit, pHeaders, lastUpdated) {
   var date = dayOf_(get('Event Date'), dateIndex === -1 ? '' : display[dateIndex]);
   var gigType = gigTypeOf_(get('Gig type') || txt('Event Type'));
   var basics = {
-    names: String(get('Couple Names') || '').trim(),
+    names: plannerFacingNames_(get('Couple Names'), gigType),
     eventType: txt('Event Type'),
     date: date,
     venue: String(get('Venue') || '').trim(),
@@ -2183,6 +2221,8 @@ function coupleSummary_(get, txt, date) {
     privateNotes: get(PRIVATE_NOTES_HEADER) == null ? '' : String(get(PRIVATE_NOTES_HEADER)),
     bookingStatus: leadStage_(get('Booking status')),
     partnerName: txt('Partner name'),
+    clientFullName: txt('Client full name'),
+    partnerFullName: txt('Partner full name') || txt('Partner name'),
     stageDate: dayOf_(get('Stage date'), txt('Stage date')),
     archiveReason: txt('Archive reason'),
     slug: String(get(SHORT_LINK_HEADER) || '').trim(),
@@ -2281,7 +2321,7 @@ function adminAddCouple_(obj) {
   lock.waitLock(20000);
   try {
     var sh = couplesSheet_();
-    ensureHeaders_(sh, ['Team', SHORT_LINK_HEADER]);
+    ensureHeaders_(sh, ['Team', SHORT_LINK_HEADER, 'Client full name', 'Partner full name']);
     var token = uniqueToken_(sh, baseToken_(names, m[2] + m[3]));
     var slug = uniqueShortLink_(sh, names, dateStr, 0);
     var link = PAGE_URL + '?c=' + token;
@@ -2296,7 +2336,9 @@ function adminAddCouple_(obj) {
       'Guest Count': clean(obj.guestCount, 50), 'Who did you book?': team, 'Team': team,
       'Known venue': yn(obj.knownVenue), 'Gender neutral': yn(gig === 'Wedding' && obj.genderNeutral),
       'Booking status': leadStage_(obj.bookingStatus || 'Inquiry'),
-      'Partner name': clean(obj.partnerName, 200),
+      'Partner name': clean(obj.partnerName || obj.partnerFullName, 200),
+      'Client full name': clean(obj.clientFullName, 200),
+      'Partner full name': clean(obj.partnerFullName || obj.partnerName, 200),
       'Stage date': todayIso_(),
       'Archive reason': clean(obj.archiveReason, 500),
       'Client email': clean(obj.clientEmail, 200),
@@ -2633,6 +2675,17 @@ function adminSetStatus_(body) {
     ensureHeaders_(sh, ['Partner name']);
     headers = headerRow_(sh);
     putGig_('Partner name', clean(body.partnerName, 200));
+  }
+  if (body.clientFullName != null || body.partnerFullName != null) {
+    ensureHeaders_(sh, ['Client full name', 'Partner full name']);
+    headers = headerRow_(sh);
+    if (body.clientFullName != null) putGig_('Client full name', clean(body.clientFullName, 200));
+    if (body.partnerFullName != null) {
+      putGig_('Partner full name', clean(body.partnerFullName, 200));
+      ensureHeaders_(sh, ['Partner name']);
+      headers = headerRow_(sh);
+      putGig_('Partner name', clean(body.partnerFullName, 200));
+    }
   }
   if (body.archiveReason != null) {
     ensureHeaders_(sh, ['Archive reason']);
@@ -4492,10 +4545,15 @@ function contactInquiry_(body) {
   if (!/^(\d{4})-(\d{2})-(\d{2})$/.test(dateStr)) return { ok: false, error: 'Event date is required (YYYY-MM-DD).' };
 
   var gig = leadType.toLowerCase().indexOf('corporate') >= 0 ? 'Corporate' : leadType.toLowerCase().indexOf('party') >= 0 ? 'Party' : 'Wedding';
-  var displayNames = partner && names.indexOf('&') === -1 ? names + ' & ' + partner : names;
+  var fullNames = splitCoupleFullNames_(names, partner);
+  var displayNames = gig === 'Wedding'
+    ? (fullNames.partner ? coupleFirstNames_(fullNames.client) + ' & ' + coupleFirstNames_(fullNames.partner) : coupleFirstNames_(fullNames.client) || names)
+    : names;
   var added = adminAddCouple_({
     names: displayNames,
-    partnerName: partner,
+    partnerName: fullNames.partner,
+    clientFullName: fullNames.client,
+    partnerFullName: fullNames.partner,
     date: dateStr,
     venue: venue,
     eventType: gig === 'Corporate' ? 'Corporate Event' : gig,
@@ -4509,11 +4567,15 @@ function contactInquiry_(body) {
     photobooth: body.photobooth === true,
     knownVenue: Boolean(venue),
     genderNeutral: false,
-    moreInfo: notes
+    moreInfo: ''
   });
   var parsed = {};
   try { parsed = JSON.parse(added.getContent()); } catch (err) { parsed = { ok: false, error: 'send_failed' }; }
   if (!parsed.ok) return parsed;
+
+  if (notes) {
+    try { writePlannerFields_(parsed.token, { Notes: notes }); } catch (noteErr) {}
+  }
 
   try {
     var sh = leadSheet_();
@@ -4522,7 +4584,7 @@ function contactInquiry_(body) {
     if (row) {
       putLeadCell_(sh, headers, row, 'Contacted via', 'Website');
       putLeadCell_(sh, headers, row, 'Email', email);
-      putLeadCell_(sh, headers, row, 'Partner name', partner);
+      putLeadCell_(sh, headers, row, 'Partner name', fullNames.partner);
       putLeadCell_(sh, headers, row, 'Venue', venue);
       putLeadCell_(sh, headers, row, 'Stage', 'Inquiry');
       putLeadCell_(sh, headers, row, 'Stage date', todayIso_());

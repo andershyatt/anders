@@ -7,9 +7,9 @@ export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): Planner
   const wedding = gigType === 'Wedding'
   const data: PlannerLoadSuccess = {
     ok: true,
-    couple: { names: wedding ? 'Jordan & Sam' : kind === 'party' ? 'Avery Chen' : 'Northwind', date: '2027-05-15', venue: 'The Example Barn' },
+    couple: { names: wedding ? 'Avery Collins & Jordan Hale' : kind === 'party' ? 'Avery Chen' : 'Northwind', date: '2027-05-15', venue: 'The Example Barn' },
     basics: {
-      names: wedding ? 'Jordan & Sam' : kind === 'party' ? 'Avery Chen' : 'Northwind',
+      names: wedding ? 'Avery Collins & Jordan Hale' : kind === 'party' ? 'Avery Chen' : 'Northwind',
       eventType: wedding ? 'Wedding' : kind === 'party' ? 'Party' : 'Corporate Event',
       date: '2027-05-15',
       venue: 'The Example Barn',

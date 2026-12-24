@@ -35,6 +35,7 @@ import {
 } from './gig'
 import type { SongMomentRow } from '../planner/songLine'
 import LeadSourceSelect from './LeadSourceSelect'
+import { commitCoupleNames, coupleFirstNames, coupleNamesInputValue, partnerFullNameOf } from './coupleNames'
 import type { PipelineCouple } from './types'
 
 const NotebookReadOnly = createContext(false)
@@ -90,6 +91,8 @@ export default function GigNotebook({
 }) {
   const fields = couple.fields ?? {}
   const wedding = couple.gigType === 'Wedding'
+  const [namesDraft, setNamesDraft] = useState<string | null>(null)
+  const namesAtFocus = useRef(couple.names)
   const tasks = taskCounts(couple.bookingTasks)
   const savedTasks = normalizeBookingTasks(couple.bookingTasks)
   const coupleRef = useRef(couple)
@@ -138,18 +141,50 @@ export default function GigNotebook({
         <label htmlFor={`names-${couple.token}`}>{wedding ? 'Couple names' : 'Client name'}</label>
         <input
           id={`names-${couple.token}`}
-          value={couple.names}
+          value={wedding ? coupleNamesInputValue(couple.names, namesDraft) : couple.names}
           readOnly={readOnly}
-          onChange={(event) => change({ ...couple, names: event.target.value })}
+          onFocus={() => {
+            if (!wedding || readOnly) return
+            namesAtFocus.current = couple.names
+            setNamesDraft(coupleFirstNames(couple.names) || couple.names)
+          }}
+          onChange={(event) => {
+            const next = event.target.value
+            if (wedding) setNamesDraft(next)
+            change({ ...couple, names: next })
+          }}
+          onBlur={() => {
+            if (!wedding) return
+            const raw = namesDraft ?? couple.names
+            const original = namesAtFocus.current
+            const displayed = coupleFirstNames(original) || original
+            setNamesDraft(null)
+            if (raw === displayed) {
+              if (coupleRef.current.names !== original) change({ ...coupleRef.current, names: original })
+              return
+            }
+            change({ ...coupleRef.current, names: commitCoupleNames(raw) })
+          }}
         />
         {wedding && (
           <>
-            <label htmlFor={`partner-${couple.token}`}>Partner name</label>
+            <label htmlFor={`full-name-${couple.token}`}>Full name</label>
             <input
-              id={`partner-${couple.token}`}
-              value={couple.partnerName ?? ''}
+              id={`full-name-${couple.token}`}
+              value={couple.clientFullName ?? ''}
+              placeholder="First and last name"
               readOnly={readOnly}
-              onChange={(event) => change({ ...couple, partnerName: event.target.value })}
+              onChange={(event) => change({ ...couple, clientFullName: event.target.value })}
+            />
+            <label htmlFor={`partner-full-name-${couple.token}`}>Partner's full name</label>
+            <input
+              id={`partner-full-name-${couple.token}`}
+              value={partnerFullNameOf(couple)}
+              placeholder="First and last name"
+              readOnly={readOnly}
+              onChange={(event) =>
+                change({ ...couple, partnerFullName: event.target.value, partnerName: event.target.value })
+              }
             />
           </>
         )}

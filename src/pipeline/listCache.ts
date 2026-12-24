@@ -40,6 +40,8 @@ function notebookSignature(couple: PipelineCouple): string {
     privateNotes: couple.privateNotes ?? '',
     bookingStatus: couple.bookingStatus,
     partnerName: couple.partnerName ?? '',
+    clientFullName: couple.clientFullName ?? '',
+    partnerFullName: couple.partnerFullName ?? '',
     stageDate: couple.stageDate ?? '',
     archiveReason: couple.archiveReason ?? '',
     services: couple.services,

@@ -825,7 +825,7 @@ function plannerView(result: PlannerLoadSuccess, preview: BookedServices | null)
     fields,
     timelineEmpty,
     services,
-    basics: resolveBasics(result.basics, result.fields, result.couple),
+    basics: resolveBasics(result.basics, result.fields, result.couple, result.gigType),
     couplePhoto: typeof photo === 'string' ? photo.trim() : '',
     couplePhotoUrl: result.photo?.dataUrl ?? null,
     floorPlan: result.floorPlan,
