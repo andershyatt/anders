@@ -1,7 +1,7 @@
 /**
  * GitHub Pages only serves real files. Copy the built marketing shell to each
  * route so a direct load returns HTTP 200, and stamp the canonical URL for
- * that directory. /planner, /pipeline, and /portal are separate apps and are not touched.
+ * that directory. /planner and /pipeline are separate apps and are not touched.
  * /home, /brochure, and /inquiry are static pages in public/ and are not sitemap URLs.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises'

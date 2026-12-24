@@ -2,6 +2,9 @@ import { fetchScript } from './scriptFetch'
 import { normalizePlannerTime } from './format'
 import { ALL_SERVICES, type BookedServices, type PlannerBasics } from './fields'
 import { gigTypeOf, resolvedLockDays, type GigType } from './gigType'
+import { parsePlannerContract, type PlannerContract } from './contract'
+
+export type { PlannerContract }
 
 export interface CoupleInfo {
   names?: string
@@ -28,6 +31,8 @@ export interface PlannerLoadSuccess {
   basics: PlannerBasics | null
   /** Null when an older backend omits payment amounts. */
   payment: PlannerPayment | null
+  /** Null when an older backend omits the contract. */
+  contract: PlannerContract | null
   /** Uploaded timeline PDF, when the backend has one. */
   timelinePdf: { name: string; url: string } | null
   services: BookedServices
@@ -193,6 +198,7 @@ export function parsePlannerLoad(value: unknown): PlannerLoadResult | null {
     fields,
     basics: parseBasics(record.basics),
     payment: parsePayment(record.payment),
+    contract: parsePlannerContract(record.contract),
     timelinePdf: parsePlannerFile(record.timelinePdf),
     services: parseServices(record.services),
     photo: parseLoadedPhoto(record.photo),

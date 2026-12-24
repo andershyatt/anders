@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
-import { isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerLoadSuccess, type PlannerPayment } from './api'
+import { isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerContract, type PlannerLoadSuccess, type PlannerPayment } from './api'
+import { contractStatusCopy } from './contract'
 import { cachedPhotoIsCurrent, deleteCachedPhoto, photoKeyFromSource, readCachedPhoto, writeCachedPhoto } from '../photoCache'
 import { plannerHasLocalEdits, preservePlannerEdits } from './preserveEdits'
 import ParentDanceList from './ParentDanceList'
@@ -322,6 +323,7 @@ function BasicsCard({
   lockOverride,
   lockDays,
   payment,
+  contract,
   nameLabel = 'Names',
   showTeam = true,
   adminEditing = false,
@@ -333,6 +335,7 @@ function BasicsCard({
   lockOverride: string
   lockDays: number
   payment: PlannerPayment | null
+  contract: PlannerContract | null
   nameLabel?: string
   showTeam?: boolean
   adminEditing?: boolean
@@ -399,6 +402,17 @@ function BasicsCard({
           ))}
         </dl>
       )}
+      <div className="planner-contract">
+        <h3>Your contract</h3>
+        <p>{contractStatusCopy(contract?.status ?? 'pending')}</p>
+        {contract?.link ? (
+          <p>
+            <a href={contract.link} target="_blank" rel="noopener noreferrer">
+              Open your contract
+            </a>
+          </p>
+        ) : null}
+      </div>
       <p className="planner-basics__note">Need to change something here? Just let Anders know.</p>
     </div>
   )
@@ -837,6 +851,7 @@ function plannerView(result: PlannerLoadSuccess, preview: BookedServices | null)
     lockDays: result.lockDays ?? (result.gigType === 'Party' || result.gigType === 'Corporate' ? 3 : 7),
     lastUpdated: result.lastUpdated,
     payment: result.payment ?? null,
+    contract: result.contract ?? null,
   }
 }
 
@@ -876,6 +891,7 @@ export default function PlannerApp() {
   const [songNotices, setSongNotices] = useState<Record<string, { kind: 'text'; text: string } | { kind: 'picker'; options: string[] }>>({})
   const [basics, setBasics] = useState<PlannerBasics>(cachedView?.basics ?? EMPTY_BASICS)
   const [payment, setPayment] = useState<PlannerPayment | null>(cachedView?.payment ?? null)
+  const [contract, setContract] = useState<PlannerContract | null>(cachedView?.contract ?? null)
   const [fields, setFields] = useState<Record<string, string>>(openingDraft.fields)
   const [savedFields, setSavedFields] = useState<Record<string, string>>(() => cachedView?.fields ?? emptyFields(plannerFieldKeys))
   const [draftNote, setDraftNote] = useState(openingDraft.restored)
@@ -976,6 +992,7 @@ export default function PlannerApp() {
       setTimelinePdf(view.timelinePdf)
       setBasics(view.basics)
       setPayment(view.payment)
+      setContract(view.contract)
       setServices(view.services)
       setGenderNeutral(view.genderNeutral)
       setBookingStatus(view.bookingStatus)
@@ -1339,18 +1356,6 @@ export default function PlannerApp() {
     })
     return () => window.cancelAnimationFrame(frame)
   }, [sectionHash, wide])
-  useEffect(() => {
-    if (status.kind !== 'ready' || !wide || !hashParts.id) return
-    if (!contentSections.some((section) => section.id === hashParts.id)) return
-    const frame = window.requestAnimationFrame(() => {
-      const section = document.getElementById(hashParts.id)
-      if (!section) return
-      const headerBottom = document.querySelector('.planner-top')?.getBoundingClientRect().bottom ?? 0
-      const y = section.getBoundingClientRect().top + window.scrollY - headerBottom - 8
-      window.scrollTo(0, Math.max(0, y))
-    })
-    return () => window.cancelAnimationFrame(frame)
-  }, [contentSections, hashParts.id, status.kind, wide])
   function selectSection(id: string, anchor = '') {
     const hash = anchor ? `#${encodeURIComponent(id)}/${anchor}` : `#${encodeURIComponent(id)}`
     const url = `${window.location.pathname}${window.location.search}${hash}`
@@ -1391,17 +1396,9 @@ export default function PlannerApp() {
   const standalone = useStandalone()
   const pull = usePullToRefresh(standalone)
   const fromPipeline = new URLSearchParams(window.location.search).get('from') === 'pipeline'
-  const fromPortal = new URLSearchParams(window.location.search).get('from') === 'portal'
   const pipelineHome = new URL('../pipeline/', window.location.href)
   pipelineHome.search = ''
   pipelineHome.hash = ''
-  const portalHome = new URL('../portal/', window.location.href)
-  portalHome.search = ''
-  portalHome.hash = ''
-  if (token) portalHome.searchParams.set('c', token)
-  if (!token && (fixtureKind === 'wedding' || fixtureKind === 'party')) {
-    portalHome.searchParams.set('fixture', fixtureKind)
-  }
 
   function toggleCollapsed(id: string) {
     const next = parseRemovedSections(fields[COLLAPSED_SECTIONS_FIELD])
@@ -1460,11 +1457,6 @@ export default function PlannerApp() {
         {fromPipeline && (
           <a className="planner-back" href={pipelineHome.toString()}>
             Back to pipeline
-          </a>
-        )}
-        {fromPortal && !fromPipeline && (
-          <a className="planner-back" href={portalHome.toString()}>
-            Back to your portal
           </a>
         )}
       </header>
@@ -1598,7 +1590,7 @@ export default function PlannerApp() {
                       ),
                     )}
                   {section.id === 'basics' && (
-                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} payment={payment} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} adminEditing={adminEditing} />
+                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} payment={payment} contract={contract} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} adminEditing={adminEditing} />
                   )}
                   {section.id === 'photo-booth' && (
                     <PhotoBoothPanel

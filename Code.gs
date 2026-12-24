@@ -388,6 +388,39 @@ function paymentFor_(couple) {
   return payment;
 }
 
+/**
+ * Additive planner-load field. Live deploy: add this helper and
+ * `contract: plannerContractFor_(couple)` on the existing load JSON.
+ * Do not replace the live script wholesale.
+ */
+function plannerContractUrl_(value) {
+  var text = String(value == null ? '' : value).trim();
+  if (!text || /\s/.test(text)) return '';
+  if (/^https?:\/\//i.test(text)) return text;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}([/?#].*)?$/i.test(text)) return 'https://' + text;
+  return '';
+}
+
+function plannerContractFor_(couple) {
+  var headers = headerRow_(couple.sheet);
+  var width = Math.max(headers.length, 1);
+  var values = couple.sheet.getRange(couple.row, 1, 1, width).getValues()[0];
+  var display = couple.sheet.getRange(couple.row, 1, 1, width).getDisplayValues()[0];
+  var txt = function (name) {
+    var i = headers.indexOf(name);
+    return i === -1 ? '' : String(display[i] == null ? '' : display[i]).trim();
+  };
+  var raw = function (name) {
+    var i = headers.indexOf(name);
+    return i === -1 ? '' : values[i];
+  };
+  var tasks = normalizedTasks_(jsonObject_(raw('Booking tasks')));
+  var signed = tasks['Contract signed & linked to card'] === true;
+  var link = plannerContractUrl_(txt('Contract link'));
+  var status = signed ? 'signed' : link ? 'ready' : 'pending';
+  return { status: status, signed: signed, link: link };
+}
+
 function loadResponse_(token) {
   try {
     var couple = findCouple_(token);
@@ -417,6 +450,7 @@ function loadResponse_(token) {
       ok: true,
       basics: couple.basics,
       payment: paymentFor_(couple),
+      contract: plannerContractFor_(couple),
       lockedFields: Object.keys(LOCKED_FIELDS),
       couple: { names: couple.names, date: couple.date, venue: couple.venue },
       fields: fields,
@@ -460,7 +494,6 @@ function doPost(e) {
     }
     if (body.action === 'resolveSlug') return resolveSlug_(body.slug);
     if (body.action === 'load') return loadResponse_(body.c);
-    if (body.action === 'portalLoad') return portalLoad_(body.c);
     if (body.action === 'loadPhoto') return loadPhoto_(body.c);
     if (body.action === 'importPlaylist') return importPlaylist_(body);
     if (body.action === 'searchSongs') return searchSongs_(body);
@@ -4540,106 +4573,5 @@ function contactInquiry_(body) {
   } catch (leadErr) {}
 
   return { ok: true, token: parsed.token, stage: 'Inquiry' };
-}
-
-/* ---------- Client portal (review copy) ----------
- * Additive, read-only load for /portal/?c=TOKEN.
- * Returns one couple's contract, payments, timeline, and song requests.
- * Does not change contract drafting, venue search, planner saves, or Pipeline admin.
- * When updating the live script, add this action. Do not replace the live file wholesale.
- */
-
-function portalContractUrl_(value) {
-  var text = String(value == null ? '' : value).trim();
-  if (!text || /\s/.test(text)) return '';
-  if (/^https?:\/\//i.test(text)) return text;
-  if (/^[a-z0-9.-]+\.[a-z]{2,}([/?#].*)?$/i.test(text)) return 'https://' + text;
-  return '';
-}
-
-function portalSheetBits_(couple) {
-  var headers = headerRow_(couple.sheet);
-  var width = Math.max(headers.length, 1);
-  var values = couple.sheet.getRange(couple.row, 1, 1, width).getValues()[0];
-  var display = couple.sheet.getRange(couple.row, 1, 1, width).getDisplayValues()[0];
-  var txt = function (name) {
-    var i = headers.indexOf(name);
-    return i === -1 ? '' : String(display[i] == null ? '' : display[i]).trim();
-  };
-  var raw = function (name) {
-    var i = headers.indexOf(name);
-    return i === -1 ? '' : values[i];
-  };
-  var tasks = normalizedTasks_(jsonObject_(raw('Booking tasks')));
-  var signed = tasks['Contract signed & linked to card'] === true;
-  var link = portalContractUrl_(txt('Contract link'));
-  var stage = leadStage_(raw('Booking status') || txt('Booking status'));
-  var status = signed ? 'signed' : (link || stage === 'Contract sent') ? 'ready' : 'pending';
-  return {
-    bookingStatus: bookingStage_(raw('Booking status') || txt('Booking status')),
-    eventType: txt('Event Type'),
-    contract: { status: status, signed: signed, link: link }
-  };
-}
-
-function portalPlannerRow_(token) {
-  var psh = sheet_(PLANNER_SHEET, PLANNER_HEADERS);
-  return findByToken_(psh, token);
-}
-
-function portalFields_(token) {
-  var keep = [
-    'Timeline',
-    'Wedding party processional song',
-    'Bridal processional song',
-    'Recessional song',
-    "Couple's first dance song",
-    'Father/daughter dance song',
-    'Mother/son dance song',
-    'Private last dance',
-    'Last song of the night with guests',
-    'Cocktail hour songs',
-    'Dinner songs',
-    'Open dancing songs',
-    'Event songs',
-    'Reception music songs'
-  ];
-  var fields = {};
-  for (var i = 0; i < keep.length; i++) fields[keep[i]] = '';
-  var hit = portalPlannerRow_(token);
-  if (!hit) return fields;
-  hit.headers.forEach(function (h, i) {
-    if (fields.hasOwnProperty(h)) fields[h] = fieldOut_(h, hit.values[i]);
-  });
-  return fields;
-}
-
-function portalTimelinePdf_(token) {
-  var hit = portalPlannerRow_(token);
-  if (!hit) return null;
-  var i = hit.headers.indexOf(TIMELINE_FIELD);
-  if (i === -1) return null;
-  var url = fieldOut_(TIMELINE_FIELD, hit.values[i]);
-  return url ? floorPlanInfo_(url, token) : null;
-}
-
-function portalLoad_(token) {
-  try {
-    var couple = findCouple_(token);
-    if (!couple) return json_({ ok: false, error: 'invalid_token' });
-    var bits = portalSheetBits_(couple);
-    return json_({
-      ok: true,
-      couple: { names: couple.names, date: couple.date, venue: couple.venue },
-      eventType: bits.eventType || couple.basics.eventType || '',
-      bookingStatus: bits.bookingStatus,
-      contract: bits.contract,
-      payment: paymentFor_(couple),
-      fields: portalFields_(couple.token),
-      timelinePdf: portalTimelinePdf_(couple.token)
-    });
-  } catch (err) {
-    return json_({ ok: false, error: 'server_error', message: String(err) });
-  }
 }
 

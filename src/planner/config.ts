@@ -22,19 +22,3 @@ export function plannerLink(token: string, fromPipeline = false): string {
   if (fromPipeline) url.searchParams.set('from', 'pipeline')
   return url.toString()
 }
-
-/** Couple portal URL: https://andershyattmusic.com/portal/?c=TOKEN */
-export function portalLink(token: string): string {
-  const url = new URL('/portal/', SITE_ORIGIN)
-  url.searchParams.set('c', token)
-  return url.toString()
-}
-
-/** Planner URL that returns to this couple's portal. */
-export function plannerFromPortal(token: string, hash = ''): string {
-  const url = new URL('/planner/', SITE_ORIGIN)
-  url.searchParams.set('c', token)
-  url.searchParams.set('from', 'portal')
-  if (hash) url.hash = hash.replace(/^#/, '')
-  return url.toString()
-}
