@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerContract, type PlannerLoadSuccess, type PlannerPayment } from './api'
 import { contractStatusCopy } from './contract'
+import { balanceDueValue } from './paymentDue'
 import { cachedPhotoIsCurrent, deleteCachedPhoto, photoKeyFromSource, readCachedPhoto, writeCachedPhoto } from '../photoCache'
 import { plannerHasLocalEdits, preservePlannerEdits } from './preserveEdits'
 import ParentDanceList from './ParentDanceList'
@@ -324,6 +325,7 @@ function BasicsCard({
   lockDays,
   payment,
   contract,
+  wedding = true,
   nameLabel = 'Names',
   showTeam = true,
   adminEditing = false,
@@ -336,6 +338,7 @@ function BasicsCard({
   lockDays: number
   payment: PlannerPayment | null
   contract: PlannerContract | null
+  wedding?: boolean
   nameLabel?: string
   showTeam?: boolean
   adminEditing?: boolean
@@ -370,14 +373,12 @@ function BasicsCard({
   const total = paymentMoney(payment?.total ?? '')
   const retainer = paymentMoney(payment?.retainer ?? '')
   const balance = paymentMoney(payment?.balance ?? '')
-  const due = payment?.balanceDueDate?.trim() ? formatCoupleDate(payment.balanceDueDate) : ''
   const payments = [
     total ? { label: 'Total amount', value: total } : null,
     retainer ? { label: 'Retainer', value: retainer } : null,
     retainer ? { label: 'Retainer paid', value: payment?.retainerPaid ? 'Yes' : 'No' } : null,
-    balance ? { label: 'Balance due', value: balance } : null,
+    balance ? { label: 'Balance due', value: balanceDueValue(balance, payment?.balanceDueDate, wedding) } : null,
     balance ? { label: 'Balance paid', value: payment?.balancePaid ? 'Yes' : 'No' } : null,
-    due ? { label: 'Balance due date', value: due } : null,
   ].filter((row): row is { label: string; value: string } => row !== null)
 
   return (
@@ -403,15 +404,18 @@ function BasicsCard({
         </dl>
       )}
       <div className="planner-contract">
-        <h3>Your contract</h3>
-        <p>{contractStatusCopy(contract?.status ?? 'pending')}</p>
-        {contract?.link ? (
-          <p>
-            <a href={contract.link} target="_blank" rel="noopener noreferrer">
-              Open your contract
-            </a>
-          </p>
-        ) : null}
+        <h3>Contract</h3>
+        <p>
+          {contractStatusCopy(contract?.status ?? 'pending')}
+          {contract?.link ? (
+            <>
+              {' · '}
+              <a href={contract.link} target="_blank" rel="noopener noreferrer">
+                Open
+              </a>
+            </>
+          ) : null}
+        </p>
       </div>
       <p className="planner-basics__note">Need to change something here? Just let Anders know.</p>
     </div>
@@ -1590,7 +1594,7 @@ export default function PlannerApp() {
                       ),
                     )}
                   {section.id === 'basics' && (
-                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} payment={payment} contract={contract} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} adminEditing={adminEditing} />
+                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} payment={payment} contract={contract} wedding={isWeddingGig(gigType)} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} adminEditing={adminEditing} />
                   )}
                   {section.id === 'photo-booth' && (
                     <PhotoBoothPanel

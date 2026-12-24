@@ -15,7 +15,9 @@ test('contract status prefers signed, then a link, then pending', () => {
   assert.equal(contractStatusOf(true, ''), 'signed')
   assert.equal(contractStatusOf(false, 'https://example.com/c'), 'ready')
   assert.equal(contractStatusOf(false, ''), 'pending')
-  assert.match(contractStatusCopy('signed'), /signed/)
+  assert.equal(contractStatusCopy('signed'), 'Signed')
+  assert.equal(contractStatusCopy('ready'), 'Ready')
+  assert.equal(contractStatusCopy('pending'), 'Pending')
 })
 
 test('planner load keeps one couple contract and drops unsafe links', () => {
@@ -58,4 +60,5 @@ test('example planner fixtures include a contract and stay on fake names', () =>
   assert.equal(wedding.contract?.link.startsWith('https://example.com/'), true)
   assert.equal(corporate.contract?.status, 'ready')
   assert.equal(party.contract?.status, 'pending')
+  assert.equal(wedding.payment?.balanceDueDate, '2027-04-15')
 })

@@ -65,6 +65,7 @@ export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): Planner
       balance: '2200',
       retainerPaid: true,
       balancePaid: false,
+      ...(wedding ? { balanceDueDate: '2027-04-15' } : {}),
     },
     contract: wedding
       ? { status: 'signed', signed: true, link: 'https://example.com/contracts/jordan-sam' }

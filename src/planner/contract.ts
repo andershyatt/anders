@@ -23,9 +23,9 @@ export function contractStatusOf(signed: boolean, link: string): PlannerContract
 }
 
 export function contractStatusCopy(status: PlannerContractStatus): string {
-  if (status === 'signed') return 'Your contract is signed.'
-  if (status === 'ready') return 'Your contract is ready for you to review.'
-  return 'We will add your contract here when it is ready.'
+  if (status === 'signed') return 'Signed'
+  if (status === 'ready') return 'Ready'
+  return 'Pending'
 }
 
 export function parsePlannerContract(value: unknown): PlannerContract | null {
