@@ -35,7 +35,7 @@ import {
 } from './gig'
 import type { SongMomentRow } from '../planner/songLine'
 import LeadSourceSelect from './LeadSourceSelect'
-import { coupleFirstNames, partnerFullNameOf } from './coupleNames'
+import { commitCoupleNames, coupleFirstNames, coupleNamesInputValue, partnerFullNameOf } from './coupleNames'
 import type { PipelineCouple } from './types'
 
 const NotebookReadOnly = createContext(false)
@@ -91,6 +91,8 @@ export default function GigNotebook({
 }) {
   const fields = couple.fields ?? {}
   const wedding = couple.gigType === 'Wedding'
+  const [namesDraft, setNamesDraft] = useState<string | null>(null)
+  const namesAtFocus = useRef(couple.names)
   const tasks = taskCounts(couple.bookingTasks)
   const savedTasks = normalizeBookingTasks(couple.bookingTasks)
   const coupleRef = useRef(couple)
@@ -139,14 +141,30 @@ export default function GigNotebook({
         <label htmlFor={`names-${couple.token}`}>{wedding ? 'Couple names' : 'Client name'}</label>
         <input
           id={`names-${couple.token}`}
-          value={wedding ? coupleFirstNames(couple.names) || couple.names : couple.names}
+          value={wedding ? coupleNamesInputValue(couple.names, namesDraft) : couple.names}
           readOnly={readOnly}
-          onChange={(event) =>
-            change({
-              ...couple,
-              names: wedding ? coupleFirstNames(event.target.value) || event.target.value : event.target.value,
-            })
-          }
+          onFocus={() => {
+            if (!wedding || readOnly) return
+            namesAtFocus.current = couple.names
+            setNamesDraft(coupleFirstNames(couple.names) || couple.names)
+          }}
+          onChange={(event) => {
+            const next = event.target.value
+            if (wedding) setNamesDraft(next)
+            change({ ...couple, names: next })
+          }}
+          onBlur={() => {
+            if (!wedding) return
+            const raw = namesDraft ?? couple.names
+            const original = namesAtFocus.current
+            const displayed = coupleFirstNames(original) || original
+            setNamesDraft(null)
+            if (raw === displayed) {
+              if (coupleRef.current.names !== original) change({ ...coupleRef.current, names: original })
+              return
+            }
+            change({ ...coupleRef.current, names: commitCoupleNames(raw) })
+          }}
         />
         {wedding && (
           <>

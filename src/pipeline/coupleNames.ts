@@ -25,6 +25,18 @@ export function pipelineDisplayNames(gigType: string, names: string): string {
   return gigType === 'Wedding' ? coupleFirstNames(names) || names.trim() : names.trim()
 }
 
+/** While Anders is typing, keep the raw Couple names text, including spaces and "&". */
+export function coupleNamesInputValue(stored: string, draft: string | null): string {
+  if (draft != null) return draft
+  return coupleFirstNames(stored) || stored
+}
+
+/** After the edit is finished or saved, store first names in the existing "Sara & Neal" style. */
+export function commitCoupleNames(draft: string): string {
+  const trimmed = draft.trim()
+  return coupleFirstNames(trimmed) || trimmed
+}
+
 /** Partner 2 full name, falling back to the older Partner name column. */
 export function partnerFullNameOf(couple: { partnerFullName?: string; partnerName?: string }): string {
   return (couple.partnerFullName ?? '').trim() || (couple.partnerName ?? '').trim()

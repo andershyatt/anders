@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { coupleFirstNames, firstNameOf, partnerFullNameOf, pipelineDisplayNames } from './coupleNames.ts'
+import {
+  commitCoupleNames,
+  coupleFirstNames,
+  coupleNamesInputValue,
+  firstNameOf,
+  partnerFullNameOf,
+  pipelineDisplayNames,
+} from './coupleNames.ts'
 
 test('first names keep the existing ampersand style', () => {
   assert.equal(coupleFirstNames('Sara & Neal'), 'Sara & Neal')
@@ -18,4 +25,12 @@ test('wedding pipeline display uses first names and party names stay intact', ()
 test('partner full name falls back to the older Partner name column', () => {
   assert.equal(partnerFullNameOf({ partnerFullName: 'Jordan Hale', partnerName: 'Jordan' }), 'Jordan Hale')
   assert.equal(partnerFullNameOf({ partnerFullName: '', partnerName: 'Jordan Hale' }), 'Jordan Hale')
+})
+
+test('Couple names stay editable while typing and normalize after the edit', () => {
+  assert.equal(coupleNamesInputValue('Avery & Jordan', 'Avery '), 'Avery ')
+  assert.equal(coupleNamesInputValue('Avery & Jordan', 'Avery & '), 'Avery & ')
+  assert.equal(coupleNamesInputValue('Avery Collins & Jordan Hale', null), 'Avery & Jordan')
+  assert.equal(commitCoupleNames('Avery & Jordan '), 'Avery & Jordan')
+  assert.equal(commitCoupleNames('Avery Collins & Jordan Hale'), 'Avery & Jordan')
 })

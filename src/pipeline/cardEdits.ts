@@ -1,4 +1,5 @@
 import type { NotebookPatch } from './api'
+import { commitCoupleNames } from './coupleNames'
 import { paysForTeam } from './gig'
 import { canonicalPayMap } from './payKey'
 import type { PipelineCouple } from './types'
@@ -42,7 +43,8 @@ export function deferredEdits(saved: PipelineCouple, current: PipelineCouple): N
   const patch: NotebookPatch = {}
   for (const key of TEXT_KEYS) {
     const before = String(saved[key] ?? '').trim()
-    const after = String(current[key] ?? '').trim()
+    let after = String(current[key] ?? '').trim()
+    if (key === 'names' && current.gigType === 'Wedding' && before !== after) after = commitCoupleNames(after)
     if (before !== after) patch[key] = after
   }
   const beforePay = paysForTeam(saved.team, saved.teamPay)
