@@ -388,6 +388,39 @@ function paymentFor_(couple) {
   return payment;
 }
 
+/**
+ * Additive planner-load field. Live deploy: add this helper and
+ * `contract: plannerContractFor_(couple)` on the existing load JSON.
+ * Do not replace the live script wholesale.
+ */
+function plannerContractUrl_(value) {
+  var text = String(value == null ? '' : value).trim();
+  if (!text || /\s/.test(text)) return '';
+  if (/^https?:\/\//i.test(text)) return text;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}([/?#].*)?$/i.test(text)) return 'https://' + text;
+  return '';
+}
+
+function plannerContractFor_(couple) {
+  var headers = headerRow_(couple.sheet);
+  var width = Math.max(headers.length, 1);
+  var values = couple.sheet.getRange(couple.row, 1, 1, width).getValues()[0];
+  var display = couple.sheet.getRange(couple.row, 1, 1, width).getDisplayValues()[0];
+  var txt = function (name) {
+    var i = headers.indexOf(name);
+    return i === -1 ? '' : String(display[i] == null ? '' : display[i]).trim();
+  };
+  var raw = function (name) {
+    var i = headers.indexOf(name);
+    return i === -1 ? '' : values[i];
+  };
+  var tasks = normalizedTasks_(jsonObject_(raw('Booking tasks')));
+  var signed = tasks['Contract signed & linked to card'] === true;
+  var link = plannerContractUrl_(txt('Contract link'));
+  var status = signed ? 'signed' : link ? 'ready' : 'pending';
+  return { status: status, signed: signed, link: link };
+}
+
 function loadResponse_(token) {
   try {
     var couple = findCouple_(token);
@@ -417,6 +450,7 @@ function loadResponse_(token) {
       ok: true,
       basics: couple.basics,
       payment: paymentFor_(couple),
+      contract: plannerContractFor_(couple),
       lockedFields: Object.keys(LOCKED_FIELDS),
       couple: { names: couple.names, date: couple.date, venue: couple.venue },
       fields: fields,

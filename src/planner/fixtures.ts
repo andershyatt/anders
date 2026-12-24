@@ -65,7 +65,13 @@ export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): Planner
       balance: '2200',
       retainerPaid: true,
       balancePaid: false,
+      ...(wedding ? { balanceDueDate: '2027-04-15' } : {}),
     },
+    contract: wedding
+      ? { status: 'signed', signed: true, link: 'https://example.com/contracts/jordan-sam' }
+      : kind === 'corporate'
+        ? { status: 'ready', signed: false, link: 'https://example.com/contracts/northwind' }
+        : { status: 'pending', signed: false, link: '' },
   }
   if (typeof window !== 'undefined') {
     const demo = new URLSearchParams(window.location.search).get('learnDemo')

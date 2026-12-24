@@ -688,6 +688,22 @@
   line-height: 1.45;
 }
 
+.planner-contract {
+  margin: 0.85rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid #e4dfd2;
+}
+
+.planner-contract h3 {
+  margin: 0 0 0.35rem;
+  color: var(--color-navy);
+  font-size: 1rem;
+}
+
+.planner-contract p {
+  margin: 0.25rem 0 0;
+}
+
 .planner-welcome-info {
   margin: 0 0 1rem;
   background: var(--color-white);

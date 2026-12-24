@@ -1,5 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
-import { isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerLoadSuccess, type PlannerPayment } from './api'
+import { isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerContract, type PlannerLoadSuccess, type PlannerPayment } from './api'
+import { contractStatusCopy } from './contract'
+import { balanceDueValue } from './paymentDue'
 import { cachedPhotoIsCurrent, deleteCachedPhoto, photoKeyFromSource, readCachedPhoto, writeCachedPhoto } from '../photoCache'
 import { plannerHasLocalEdits, preservePlannerEdits } from './preserveEdits'
 import ParentDanceList from './ParentDanceList'
@@ -322,6 +324,8 @@ function BasicsCard({
   lockOverride,
   lockDays,
   payment,
+  contract,
+  wedding = true,
   nameLabel = 'Names',
   showTeam = true,
   adminEditing = false,
@@ -333,6 +337,8 @@ function BasicsCard({
   lockOverride: string
   lockDays: number
   payment: PlannerPayment | null
+  contract: PlannerContract | null
+  wedding?: boolean
   nameLabel?: string
   showTeam?: boolean
   adminEditing?: boolean
@@ -367,14 +373,12 @@ function BasicsCard({
   const total = paymentMoney(payment?.total ?? '')
   const retainer = paymentMoney(payment?.retainer ?? '')
   const balance = paymentMoney(payment?.balance ?? '')
-  const due = payment?.balanceDueDate?.trim() ? formatCoupleDate(payment.balanceDueDate) : ''
   const payments = [
     total ? { label: 'Total amount', value: total } : null,
     retainer ? { label: 'Retainer', value: retainer } : null,
     retainer ? { label: 'Retainer paid', value: payment?.retainerPaid ? 'Yes' : 'No' } : null,
-    balance ? { label: 'Balance due', value: balance } : null,
+    balance ? { label: 'Balance due', value: balanceDueValue(balance, payment?.balanceDueDate, wedding) } : null,
     balance ? { label: 'Balance paid', value: payment?.balancePaid ? 'Yes' : 'No' } : null,
-    due ? { label: 'Balance due date', value: due } : null,
   ].filter((row): row is { label: string; value: string } => row !== null)
 
   return (
@@ -399,6 +403,20 @@ function BasicsCard({
           ))}
         </dl>
       )}
+      <div className="planner-contract">
+        <h3>Contract</h3>
+        <p>
+          {contractStatusCopy(contract?.status ?? 'pending')}
+          {contract?.link ? (
+            <>
+              {' · '}
+              <a href={contract.link} target="_blank" rel="noopener noreferrer">
+                Open
+              </a>
+            </>
+          ) : null}
+        </p>
+      </div>
       <p className="planner-basics__note">Need to change something here? Just let Anders know.</p>
     </div>
   )
@@ -837,6 +855,7 @@ function plannerView(result: PlannerLoadSuccess, preview: BookedServices | null)
     lockDays: result.lockDays ?? (result.gigType === 'Party' || result.gigType === 'Corporate' ? 3 : 7),
     lastUpdated: result.lastUpdated,
     payment: result.payment ?? null,
+    contract: result.contract ?? null,
   }
 }
 
@@ -876,6 +895,7 @@ export default function PlannerApp() {
   const [songNotices, setSongNotices] = useState<Record<string, { kind: 'text'; text: string } | { kind: 'picker'; options: string[] }>>({})
   const [basics, setBasics] = useState<PlannerBasics>(cachedView?.basics ?? EMPTY_BASICS)
   const [payment, setPayment] = useState<PlannerPayment | null>(cachedView?.payment ?? null)
+  const [contract, setContract] = useState<PlannerContract | null>(cachedView?.contract ?? null)
   const [fields, setFields] = useState<Record<string, string>>(openingDraft.fields)
   const [savedFields, setSavedFields] = useState<Record<string, string>>(() => cachedView?.fields ?? emptyFields(plannerFieldKeys))
   const [draftNote, setDraftNote] = useState(openingDraft.restored)
@@ -976,6 +996,7 @@ export default function PlannerApp() {
       setTimelinePdf(view.timelinePdf)
       setBasics(view.basics)
       setPayment(view.payment)
+      setContract(view.contract)
       setServices(view.services)
       setGenderNeutral(view.genderNeutral)
       setBookingStatus(view.bookingStatus)
@@ -1573,7 +1594,7 @@ export default function PlannerApp() {
                       ),
                     )}
                   {section.id === 'basics' && (
-                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} payment={payment} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} adminEditing={adminEditing} />
+                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} payment={payment} contract={contract} wedding={isWeddingGig(gigType)} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} adminEditing={adminEditing} />
                   )}
                   {section.id === 'photo-booth' && (
                     <PhotoBoothPanel
