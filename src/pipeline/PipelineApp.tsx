@@ -48,6 +48,7 @@ import { useStandalone } from '../standalone'
 import ThemeToggle from '../lib/ThemeToggle'
 import GigNotebook from './GigNotebook'
 import { applyCardPatch, cardSaveLabel, cardSavePatch, deferredEdits, hasEdits, rebaseLocalCard } from './cardEdits'
+import { shouldKeepLocalCard } from './refresh'
 import { createSaveChain, persistCardPatch } from './cardSave'
 import { cardHeading } from './gig'
 import { gigTypeLabel, resolvedLockDays } from '../planner/gigType'
@@ -220,6 +221,8 @@ export default function PipelineApp() {
   const cardGuards = useRef(new Map<string, { dirty: boolean; saving: boolean; revert: () => void }>())
   const loadInFlight = useRef(false)
   const lastLoadAt = useRef(0)
+  const loadStartedAt = useRef(0)
+  const lastCardSaveAt = useRef(new Map<string, number>())
   const refreshQueued = useRef(false)
   const refreshNowQueued = useRef(false)
   const listReady = useRef(false)
@@ -278,10 +281,28 @@ export default function PipelineApp() {
     for (const couple of couples) counts[stageOf(couple.bookingStatus)] += 1
     return counts
   }, [couples])
+  function rememberSavedCard(next: PipelineCouple) {
+    lastCardSaveAt.current.set(next.token, Date.now())
+    const previous = serverList.current.find((item) => item.token === next.token)
+    const photo = keepCachedPhoto(next.photo, previous?.photo)
+    const merged = { ...next, photo }
+    if (previous) serverList.current = serverList.current.map((item) => (item.token === merged.token ? merged : item))
+    else serverList.current = [...serverList.current, merged]
+    writePipelineCache(serverList.current)
+  }
+
   function applyFresh(list: PipelineCouple[]) {
     const withPhotos = mergeCouplePhotos(list, serverList.current)
     setCouples((current) =>
-      mergeFreshCouples(withPhotos, current, serverList.current).map((item) => {
+      mergeFreshCouples(withPhotos, current, serverList.current, (token, local, baseline) => {
+        const guard = cardGuards.current.get(token)
+        return shouldKeepLocalCard({
+          dirty: guard ? guard.dirty : Boolean(baseline && coupleLocallyEdited(local, baseline)),
+          saving: Boolean(guard?.saving),
+          savedAt: lastCardSaveAt.current.get(token) ?? 0,
+          loadStartedAt: loadStartedAt.current,
+        })
+      }).map((item) => {
         const local = current.find((couple) => couple.token === item.token)
         const photo =
           item.photoKey && local?.photoKey && item.photoKey !== local.photoKey
@@ -387,6 +408,7 @@ export default function PipelineApp() {
     if (!nextKey || nextKey === 'fixture' || loadInFlight.current) return
     const epoch = ++loadEpoch.current
     loadInFlight.current = true
+    loadStartedAt.current = Date.now()
     if (couples.length === 0 && !hasSavedCopy()) setStatus('loading')
     setError('')
     try {
@@ -422,7 +444,13 @@ export default function PipelineApp() {
       }
       showStaleCopy()
     } finally {
-      if (epoch === loadEpoch.current) loadInFlight.current = false
+      if (epoch === loadEpoch.current) {
+        loadInFlight.current = false
+        if (refreshNowQueued.current) {
+          refreshNowQueued.current = false
+          refreshNow(true)
+        }
+      }
     }
   }
 
@@ -529,14 +557,27 @@ export default function PipelineApp() {
   }
   function refreshNow(confirmed = false) {
     const adminKey = keyRef.current
-    if (!adminKey || adminKey === 'fixture' || !listReady.current) return
-    if (loadInFlight.current) return
+    if (!adminKey) return
+    if (adminKey === 'fixture') {
+      setCopy('updating')
+      window.setTimeout(() => {
+        setCouples(FIXTURE_COUPLES)
+        setCopy('live')
+      }, 250)
+      return
+    }
+    if (!listReady.current || loadInFlight.current) {
+      refreshNowQueued.current = true
+      if (hasSavedCopy()) setCopy('updating')
+      return
+    }
     const guards = [...cardGuards.current.values()]
     if (!confirmed && guards.some((guard) => guard.dirty)) {
       if (!window.confirm('A card has unsaved changes. Refresh the other cards and keep those edits?')) return
     }
     if (guards.some((guard) => guard.saving)) {
       refreshNowQueued.current = true
+      if (hasSavedCopy()) setCopy('updating')
       return
     }
     refreshNowQueued.current = false
@@ -1027,6 +1068,7 @@ export default function PipelineApp() {
                   adminKey={key}
                   spotifyReady={spotifyReady}
                   onChange={(next) => setCouples((current) => current.map((item) => (item.token === next.token ? next : item)))}
+                  onSaved={rememberSavedCard}
                   onReplace={(next) => {
                     const previous = serverList.current.find((item) => item.token === next.token)
                     const photo =
@@ -1118,6 +1160,7 @@ function CoupleCard({
   spotifyReady,
   onChange,
   onReplace,
+  onSaved,
   onRemove,
   onNotice,
   onError,
@@ -1136,6 +1179,7 @@ function CoupleCard({
   spotifyReady: boolean
   onChange: (couple: PipelineCouple) => void
   onReplace: (couple: PipelineCouple) => void
+  onSaved: (couple: PipelineCouple) => void
   onRemove: (token: string) => void
   onNotice: (value: string, href?: string) => void
   onError: (value: string) => void
@@ -1297,6 +1341,7 @@ function CoupleCard({
         const stamped = { ...coupleRef.current, updatedBy: 'Anders' as const }
         coupleRef.current = stamped
         onChange(stamped)
+        onSaved(savedRef.current)
       })
     } finally {
       persistCount.current -= 1
@@ -1335,6 +1380,7 @@ function CoupleCard({
             const stamped = { ...coupleRef.current, updatedBy: 'Anders' as const }
             coupleRef.current = stamped
             onChange(stamped)
+            onSaved(savedRef.current)
           }
           setSaveState(stillDirty ? 'idle' : 'saved')
         } catch {
@@ -1970,7 +2016,7 @@ function CoupleCard({
             <p className="pipeline-save-conflict" role="alert">
               This card changed in the sheet since you opened it. Refresh to see the latest, then redo your edit.{' '}
               <button type="button" className="pipeline-note__retry" onClick={() => void refreshThisCard()} disabled={refreshingCard}>
-                Refresh card
+                {refreshingCard ? 'Refreshing…' : 'Refresh card'}
               </button>
             </p>
           )}

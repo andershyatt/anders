@@ -39,11 +39,17 @@ export function mergeFreshCouples(
   fresh: PipelineCouple[],
   current: PipelineCouple[],
   baseline: PipelineCouple[],
+  keepLocal?: (token: string, local: PipelineCouple, saved: PipelineCouple | undefined) => boolean,
 ): PipelineCouple[] {
   return fresh.map((item) => {
     const local = current.find((couple) => couple.token === item.token)
     const saved = baseline.find((couple) => couple.token === item.token)
-    if (!local || !saved || !coupleLocallyEdited(local, saved)) return item
+    const keep = local
+      ? keepLocal
+        ? keepLocal(item.token, local, saved)
+        : Boolean(saved && coupleLocallyEdited(local, saved))
+      : false
+    if (!local || !keep) return item
     return {
       ...item,
       ...local,
