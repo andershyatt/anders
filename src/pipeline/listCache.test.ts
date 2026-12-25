@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
-import { readPipelineCache, writePipelineCache } from './listCache.ts'
+import { mergeFreshCouples, readPipelineCache, writePipelineCache } from './listCache.ts'
 import { EMPTY_ATTENDANT, type PipelineCouple } from './types.ts'
 
 const KEY = 'anders-pipeline-list'
@@ -87,4 +87,18 @@ test('writePipelineCache already omits photos from localStorage', () => {
   assert.ok(raw)
   const parsed = JSON.parse(raw) as Array<{ photo: string }>
   assert.equal(parsed[0]?.photo, '')
+})
+
+test('a list refresh keeps in-progress partner-name typing and task checks', () => {
+  const baseline = couple('ada', '')
+  const local = {
+    ...baseline,
+    partnerFullName: 'Jordan ',
+    bookingTasks: { 'Post email booking & planner sent': true },
+  }
+  const fresh = { ...baseline, venue: 'New Barn' }
+  const merged = mergeFreshCouples([fresh], [local], [baseline])[0]
+  assert.equal(merged?.partnerFullName, 'Jordan ')
+  assert.equal(merged?.bookingTasks['Post email booking & planner sent'], true)
+  assert.equal(merged?.venue, baseline.venue)
 })

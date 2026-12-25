@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { otherDetailRows, otherDetailSummary } from './gig.ts'
+import { basicInfoSummary, otherDetailRows, otherDetailSummary } from './gig.ts'
 import type { PipelineCouple } from './types.ts'
 
 function couple(fields: Record<string, string>): PipelineCouple {
@@ -44,6 +44,38 @@ function couple(fields: Record<string, string>): PipelineCouple {
     fields,
   }
 }
+
+test('basic info counts wedding full names and does not count a hidden party or corporate full name', () => {
+  const wedding = {
+    ...couple({}),
+    clientFullName: 'Avery Collins',
+    partnerFullName: 'Jordan Hale',
+    venueAddress: '100 Example Road',
+    leadSource: 'Website',
+  }
+  assert.equal(basicInfoSummary(wedding), '10 of 10 filled')
+
+  const corporate = {
+    ...couple({}),
+    gigType: 'Corporate' as const,
+    eventType: 'Corporate Event',
+    names: 'Jackie Trullinger',
+    clientFullName: '',
+    moreInfo: 'Holiday dinner',
+    venueAddress: '138 Lancaster Ave',
+    leadSource: 'Terrain',
+  }
+  assert.equal(basicInfoSummary(corporate), '9 of 9 filled')
+
+  const party = {
+    ...corporate,
+    gigType: 'Party' as const,
+    eventType: 'Party',
+    names: 'Avery Chen',
+    moreInfo: '40th birthday',
+  }
+  assert.equal(basicInfoSummary(party), '9 of 9 filled')
+})
 
 test('other details keep leftover planner answers and count additional notes', () => {
   const wedding = couple({

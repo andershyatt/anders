@@ -20,3 +20,16 @@ export function mergeCouplePhotos(list: PipelineCouple[], previous: PipelineCoup
     return { ...item, photo: keepCachedPhoto(item.photo, local?.photo) }
   })
 }
+
+/** Copy photo fields onto the cards already on screen. Never replace typed or checked card values. */
+export function applyHydratedPhotos(current: PipelineCouple[], hydrated: PipelineCouple[]): PipelineCouple[] {
+  const byToken = new Map(hydrated.map((couple) => [couple.token, couple]))
+  return current.map((couple) => {
+    const next = byToken.get(couple.token)
+    if (!next) return couple
+    const photoKey = next.photoKey || couple.photoKey
+    const photo = keepCachedPhoto(next.photo, couple.photo)
+    if (photo === couple.photo && photoKey === couple.photoKey) return couple
+    return { ...couple, photo, photoKey }
+  })
+}

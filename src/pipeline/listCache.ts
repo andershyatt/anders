@@ -34,6 +34,26 @@ export function coupleLocallyEdited(local: PipelineCouple, baseline: PipelineCou
   return notebookSignature(local) !== notebookSignature(baseline)
 }
 
+/** Keep in-progress card edits when a background list refresh arrives. */
+export function mergeFreshCouples(
+  fresh: PipelineCouple[],
+  current: PipelineCouple[],
+  baseline: PipelineCouple[],
+): PipelineCouple[] {
+  return fresh.map((item) => {
+    const local = current.find((couple) => couple.token === item.token)
+    const saved = baseline.find((couple) => couple.token === item.token)
+    if (!local || !saved || !coupleLocallyEdited(local, saved)) return item
+    return {
+      ...item,
+      ...local,
+      photo: item.photo || local.photo,
+      photoKey: item.photoKey,
+      fields: { ...item.fields, ...local.fields },
+    }
+  })
+}
+
 function notebookSignature(couple: PipelineCouple): string {
   return JSON.stringify({
     team: couple.team,

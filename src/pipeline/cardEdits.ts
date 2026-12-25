@@ -1,8 +1,8 @@
 import type { NotebookPatch } from './api'
 import { commitCoupleNames } from './coupleNames'
-import { paysForTeam } from './gig'
+import { normalizeBookingTasks, paysForTeam } from './gig'
 import { canonicalPayMap } from './payKey'
-import type { PipelineCouple } from './types'
+import type { BookingStage, PipelineCouple } from './types'
 
 const TEXT_KEYS = [
   'names',
@@ -119,4 +119,185 @@ export function applyCardPatch(couple: PipelineCouple, patch: NotebookPatch): Pi
       : couple.services,
     fields: plannerFields ? { ...(couple.fields ?? {}), ...plannerFields } : couple.fields,
   }
+}
+
+function sameTasks(left: Record<string, boolean> | undefined, right: Record<string, boolean> | undefined): boolean {
+  const a = normalizeBookingTasks(left)
+  const b = normalizeBookingTasks(right)
+  const names = new Set([...Object.keys(a), ...Object.keys(b)])
+  for (const name of names) {
+    if (!!a[name] !== !!b[name]) return false
+  }
+  return true
+}
+
+function textOf(couple: PipelineCouple, key: (typeof TEXT_KEYS)[number]): string {
+  return String(couple[key] ?? '')
+}
+
+/** Immediate checkbox-style fields plus deferred text, for the next save after a rebase. */
+export function cardSavePatch(saved: PipelineCouple, current: PipelineCouple): NotebookPatch {
+  const patch = deferredEdits(saved, current)
+  if (saved.bookingStatus !== current.bookingStatus) patch.bookingStatus = current.bookingStatus as BookingStage
+  if ((saved.lockOverride ?? '') !== (current.lockOverride ?? '')) patch.lockOverride = current.lockOverride ?? ''
+  if (!!saved.retainerPaid !== !!current.retainerPaid) patch.retainerPaid = current.retainerPaid
+  if (!!saved.balancePaid !== !!current.balancePaid) patch.balancePaid = current.balancePaid
+  if (!!saved.pskPaid !== !!current.pskPaid) patch.pskPaid = current.pskPaid
+  if (!!saved.totalPaid !== !!current.totalPaid) patch.totalPaid = current.totalPaid
+  if (
+    saved.services.live !== current.services.live ||
+    saved.services.dj !== current.services.dj ||
+    saved.services.photobooth !== current.services.photobooth
+  ) {
+    patch.services = { ...current.services }
+  }
+  if (!sameTasks(saved.bookingTasks, current.bookingTasks)) patch.bookingTasks = normalizeBookingTasks(current.bookingTasks)
+  if (!!saved.attendant.paid !== !!current.attendant.paid || patch.attendant) {
+    patch.attendant = {
+      ...current.attendant,
+      name: current.attendant.name.trim(),
+      pay: current.attendant.pay.trim(),
+    }
+  }
+  const savedPay = paysForTeam(saved.team, saved.teamPay)
+  const currentPay = paysForTeam(current.team, current.teamPay)
+  if (JSON.stringify(savedPay) !== JSON.stringify(currentPay)) patch.teamPay = currentPay
+  return patch
+}
+
+function mergeTasks(
+  saved: Record<string, boolean>,
+  local: Record<string, boolean>,
+  latest: Record<string, boolean>,
+): { tasks: Record<string, boolean>; conflict: boolean } {
+  const base = normalizeBookingTasks(saved)
+  const mine = normalizeBookingTasks(local)
+  const sheet = normalizeBookingTasks(latest)
+  const names = new Set([...Object.keys(base), ...Object.keys(mine), ...Object.keys(sheet)])
+  const tasks: Record<string, boolean> = { ...sheet }
+  let conflict = false
+  for (const name of names) {
+    const userChanged = !!mine[name] !== !!base[name]
+    const sheetChanged = !!sheet[name] !== !!base[name]
+    if (userChanged && sheetChanged && !!mine[name] !== !!sheet[name]) conflict = true
+    if (userChanged) tasks[name] = !!mine[name]
+  }
+  return { tasks, conflict }
+}
+
+/**
+ * Put in-progress local edits on top of a newer sheet copy.
+ * A real conflict is when the sheet and the card both changed the same field to different values.
+ */
+export function rebaseLocalCard(
+  saved: PipelineCouple,
+  local: PipelineCouple,
+  latest: PipelineCouple,
+): { couple: PipelineCouple; conflict: boolean } {
+  let conflict = false
+  const next: PipelineCouple = {
+    ...latest,
+    photo: local.photo || latest.photo,
+    photoKey: local.photoKey || latest.photoKey,
+    fields: { ...(latest.fields ?? {}) },
+    services: { ...latest.services },
+    attendant: { ...latest.attendant },
+    teamPay: { ...latest.teamPay },
+    bookingTasks: { ...normalizeBookingTasks(latest.bookingTasks) },
+  }
+
+  for (const key of TEXT_KEYS) {
+    const before = textOf(saved, key).trim()
+    const mine = textOf(local, key)
+    const sheet = textOf(latest, key)
+    const userChanged = mine.trim() !== before
+    const sheetChanged = sheet.trim() !== before
+    if (userChanged && sheetChanged && mine.trim() !== sheet.trim()) conflict = true
+    if (userChanged) (next as unknown as Record<string, unknown>)[key] = mine
+  }
+
+  for (const key of ['retainerPaid', 'balancePaid', 'pskPaid', 'totalPaid'] as const) {
+    const userChanged = !!local[key] !== !!saved[key]
+    const sheetChanged = !!latest[key] !== !!saved[key]
+    if (userChanged && sheetChanged && !!local[key] !== !!latest[key]) conflict = true
+    if (userChanged) next[key] = local[key]
+  }
+
+  if (local.bookingStatus !== saved.bookingStatus) {
+    if (latest.bookingStatus !== saved.bookingStatus && latest.bookingStatus !== local.bookingStatus) conflict = true
+    next.bookingStatus = local.bookingStatus
+  }
+  if ((local.lockOverride ?? '') !== (saved.lockOverride ?? '')) {
+    if ((latest.lockOverride ?? '') !== (saved.lockOverride ?? '') && (latest.lockOverride ?? '') !== (local.lockOverride ?? '')) {
+      conflict = true
+    }
+    next.lockOverride = local.lockOverride
+  }
+
+  for (const key of ['live', 'dj', 'photobooth'] as const) {
+    const userChanged = local.services[key] !== saved.services[key]
+    const sheetChanged = latest.services[key] !== saved.services[key]
+    if (userChanged && sheetChanged && local.services[key] !== latest.services[key]) conflict = true
+    if (userChanged) next.services[key] = local.services[key]
+  }
+
+  const tasks = mergeTasks(saved.bookingTasks, local.bookingTasks, latest.bookingTasks)
+  next.bookingTasks = tasks.tasks
+  if (tasks.conflict) conflict = true
+
+  if (local.attendant.name.trim() !== saved.attendant.name.trim() || local.attendant.pay.trim() !== saved.attendant.pay.trim() || !!local.attendant.paid !== !!saved.attendant.paid) {
+    const sheetMoved =
+      latest.attendant.name.trim() !== saved.attendant.name.trim() ||
+      latest.attendant.pay.trim() !== saved.attendant.pay.trim() ||
+      !!latest.attendant.paid !== !!saved.attendant.paid
+    const sameAsLocal =
+      latest.attendant.name.trim() === local.attendant.name.trim() &&
+      latest.attendant.pay.trim() === local.attendant.pay.trim() &&
+      !!latest.attendant.paid === !!local.attendant.paid
+    if (sheetMoved && !sameAsLocal) conflict = true
+    next.attendant = { ...local.attendant }
+  }
+
+  const savedPay = JSON.stringify(paysForTeam(saved.team, saved.teamPay))
+  const localPay = JSON.stringify(paysForTeam(local.team, local.teamPay))
+  const latestPay = JSON.stringify(paysForTeam(latest.team, latest.teamPay))
+  if (localPay !== savedPay) {
+    if (latestPay !== savedPay && latestPay !== localPay) conflict = true
+    next.teamPay = { ...local.teamPay }
+  }
+
+  const plannerFields = { ...(latest.fields ?? {}) }
+  for (const key of PLANNER_KEYS) {
+    const before = (saved.fields?.[key] ?? '').trim()
+    const mine = local.fields?.[key] ?? ''
+    const sheet = latest.fields?.[key] ?? ''
+    const userChanged = mine.trim() !== before
+    const sheetChanged = sheet.trim() !== before
+    if (userChanged && sheetChanged && mine.trim() !== sheet.trim()) conflict = true
+    if (userChanged) plannerFields[key] = mine
+  }
+  next.fields = { ...plannerFields, ...pickOtherFields(local.fields, latest.fields) }
+  return { couple: next, conflict }
+}
+
+function pickOtherFields(
+  local: Record<string, string> | undefined,
+  latest: Record<string, string> | undefined,
+): Record<string, string> {
+  const next = { ...(latest ?? {}) }
+  for (const [key, value] of Object.entries(local ?? {})) {
+    if ((PLANNER_KEYS as readonly string[]).includes(key)) continue
+    next[key] = value
+  }
+  return next
+}
+
+export function cardSaveLabel(
+  saveState: 'idle' | 'saving' | 'saved' | 'error',
+  dirty: boolean,
+  conflict: boolean,
+): string {
+  if (saveState === 'saving') return 'Saving…'
+  if (!conflict && saveState === 'saved' && !dirty) return 'Saved ✓'
+  return 'Save'
 }

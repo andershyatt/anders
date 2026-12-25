@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { keepCachedPhoto, mergeCouplePhotos } from './photoMerge.ts'
+import { applyHydratedPhotos, keepCachedPhoto, mergeCouplePhotos } from './photoMerge.ts'
 import { EMPTY_ATTENDANT, type PipelineCouple } from './types.ts'
 
 function couple(token: string, photo: string): PipelineCouple {
@@ -55,4 +55,19 @@ test('list refresh drops a cached thumbnail when the photo key changed', () => {
   const cached = { ...couple('a', 'data:image/jpeg;base64,abc'), photoKey: 'old-file' }
   const fresh = { ...couple('a', ''), photoKey: 'new-file' }
   assert.equal(mergeCouplePhotos([fresh], [cached])[0]?.photo, '')
+})
+
+test('photo hydration keeps typed names and checked tasks on the open card', () => {
+  const editing = {
+    ...couple('a', ''),
+    partnerFullName: 'Jordan Hale',
+    clientFullName: 'Avery Collins',
+    bookingTasks: { 'Post email booking & planner sent': true },
+  }
+  const hydrated = [{ ...couple('a', 'data:image/jpeg;base64,thumb'), photoKey: 'file-a' }]
+  const next = applyHydratedPhotos([editing], hydrated)[0]
+  assert.equal(next?.photo, 'data:image/jpeg;base64,thumb')
+  assert.equal(next?.partnerFullName, 'Jordan Hale')
+  assert.equal(next?.clientFullName, 'Avery Collins')
+  assert.equal(next?.bookingTasks['Post email booking & planner sent'], true)
 })
