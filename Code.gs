@@ -4695,7 +4695,9 @@ function writePrivateNotes_(token, notes) {
 
 /**
  * Public contact-form intake. Creates a Lead tracking row and a Pipeline card at Inquiry.
- * Does not email the visitor or Anders. The live HoneyBook form is unchanged.
+ * After a successful save, creates a Gmail reply draft for the visitor and emails Anders
+ * a notification with the submitted fields. Honeypot submissions are ignored and send nothing.
+ * The live HoneyBook form is unchanged.
  */
 function contactInquiry_(body) {
   body = body || {};
@@ -4795,10 +4797,42 @@ function contactInquiry_(body) {
     }
   } catch (leadErr) {}
 
+  var draftCreated = false;
+  var notified = false;
+  try {
+    var shortDate = shortInquiryDate_(dateStr);
+    var eventTypeLabel = inquiryEventTypeLabel_(gig);
+    var eventTypeDisplay = inquiryEventTypeDisplay_(gig);
+    var draftSubject = 'Music for your ' + eventTypeLabel + ' on ' + shortDate;
+    var draftBody = inquiryDraftBody_(wedding, gig, partner1, partner2);
+    var draft = createInquiryReplyDraft_(email, draftSubject, draftBody);
+    draftCreated = draft.created === true;
+    notified = notifyInquiry_({
+      displayNames: displayNames,
+      wedding: wedding,
+      partner1: partner1,
+      partner2: partner2,
+      moreInfo: wedding ? '' : moreInfo,
+      email: email,
+      shortDate: shortDate,
+      eventTypeDisplay: eventTypeDisplay,
+      venue: venue,
+      venueAddress: venueAddress,
+      guestCount: guestCount,
+      services: inquiryServicesLabel_(body.live === true, body.dj === true, body.photobooth === true),
+      leadSource: leadSource,
+      notes: inquiryNotesForEmail_(body, privateNotes, legacyNotes)
+    }, draft);
+  } catch (mailErr) {
+    Logger.log('contactInquiry_: draft or notification failed: ' + (mailErr && mailErr.message ? mailErr.message : mailErr));
+  }
+
   return {
     ok: true,
     token: parsed.token,
     stage: 'Inquiry',
+    draftCreated: draftCreated,
+    notified: notified,
     saved: {
       coupleNames: displayNames,
       partner1FullName: partner1,
@@ -4814,5 +4848,198 @@ function contactInquiry_(body) {
       photobooth: body.photobooth === true
     }
   };
+}
+
+/** Run once from the Apps Script editor to authorize Gmail draft creation. */
+function authorizeGmailDrafts() {
+  GmailApp.getDrafts(0, 1);
+}
+
+function shortInquiryDate_(iso) {
+  var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '').trim());
+  if (!match) return String(iso || '').trim();
+  return String(Number(match[2])) + '/' + String(Number(match[3])) + '/' + match[1].slice(-2);
+}
+
+function inquiryEventTypeLabel_(gig) {
+  if (gig === 'Party') return 'party';
+  if (gig === 'Corporate') return 'corporate event';
+  return 'wedding';
+}
+
+function inquiryEventTypeDisplay_(gig) {
+  if (gig === 'Party') return 'Party';
+  if (gig === 'Corporate') return 'Corporate Event';
+  return 'Wedding';
+}
+
+function inquiryDraftGreeting_(wedding, partner1, partner2) {
+  var first1 = firstNameOf_(partner1) || String(partner1 || '').trim();
+  if (wedding) {
+    var first2 = firstNameOf_(partner2);
+    return first2 ? 'Hi ' + first1 + ' & ' + first2 + ',' : 'Hi ' + first1 + ',';
+  }
+  return 'Hi ' + first1 + ',';
+}
+
+function inquiryDraftBody_(wedding, gig, partner1, partner2) {
+  var greeting = inquiryDraftGreeting_(wedding, partner1, partner2);
+  if (wedding) {
+    return [
+      greeting,
+      '',
+      'Thank you for contacting me about music for your wedding and congratulations on your engagement! I am available on your day and I\'d be happy to help you out.',
+      '',
+      'My standard package for up to 6 hours starts at $4,000. That includes a combination of live music and DJ services, which you can mix up however you\'d like. The live portion includes an acoustic duo of myself and one of my musical partners. That partner would remain throughout the event to assist me as needed while I DJ. In addition to my standard package, I also offer solo and trio packages, as well as an open air photo booth.',
+      '',
+      'Would you like me to send you a digital brochure with more details?',
+      '',
+      'Best,',
+      'Anders'
+    ].join('\n');
+  }
+  var kind = inquiryEventTypeLabel_(gig);
+  return [
+    greeting,
+    '',
+    'Thank you for contacting me about music for your ' + kind + '. I am available on your date and I\'d be happy to help you out!',
+    '',
+    'For up to 4 hours, my price is $2,000. If you\'re interested, I also offer acoustic duo and trio options that can incorporate added elements like backup vocals, violin, and light percussion. Additional performers are $500 each.',
+    '',
+    'If you haven\'t already, check out the song list on my website (https://andershyattmusic.com/song-list/). As you can see, I play a wide range of music and I\'m skilled at adapting to the tastes of the room.',
+    '',
+    'Would you like to see a proposal or schedule a call to discuss further?',
+    '',
+    'Best,',
+    'Anders'
+  ].join('\n');
+}
+
+function inquiryComposeUrl_(email, subject, body) {
+  return 'https://mail.google.com/mail/u/0/?view=cm&fs=1'
+    + '&to=' + encodeURIComponent(email)
+    + '&su=' + encodeURIComponent(subject)
+    + '&body=' + encodeURIComponent(body);
+}
+
+function createInquiryReplyDraft_(email, subject, body) {
+  try {
+    var draft = GmailApp.createDraft(email, subject, body);
+    var draftMessageId = draft.getMessage().getId();
+    return {
+      created: true,
+      url: 'https://mail.google.com/mail/u/0/#drafts?compose=' + encodeURIComponent(draftMessageId)
+    };
+  } catch (err) {
+    Logger.log('contactInquiry_: Gmail draft failed: ' + (err && err.message ? err.message : err));
+    return {
+      created: false,
+      url: inquiryComposeUrl_(email, subject, body)
+    };
+  }
+}
+
+function inquiryServicesLabel_(live, dj, photobooth) {
+  var selected = [];
+  if (live) selected.push('Live music');
+  if (dj) selected.push('DJ');
+  if (photobooth) selected.push('Photo booth');
+  return selected.length ? selected.join(', ') : 'None selected';
+}
+
+function inquiryNotesForEmail_(body, privateNotes, legacyNotes) {
+  var raw = String((body && (body.privateNotes || body.eventDetails || body.notes || body.message)) || '').trim();
+  if (raw) return raw.slice(0, 2000);
+  return privateNotes || legacyNotes || '';
+}
+
+function inquiryFieldRows_(info) {
+  var rows = [];
+  rows.push(['Event type', info.eventTypeDisplay]);
+  if (info.wedding) {
+    rows.push(['Partner 1 full name', info.partner1 || '(not provided)']);
+    rows.push(['Partner 2 full name', info.partner2 || '(not provided)']);
+  } else {
+    rows.push(['Full name', info.partner1 || '(not provided)']);
+    if (info.moreInfo) rows.push(['More info', info.moreInfo]);
+  }
+  rows.push(['Email', info.email]);
+  rows.push(['Event Date', info.shortDate]);
+  rows.push(['Event Location (Venue)', info.venue || '(not provided)']);
+  if (info.venueAddress) rows.push(['Venue Address', info.venueAddress]);
+  if (info.guestCount) rows.push(['Estimated guest count', info.guestCount]);
+  rows.push(['Services interested in', info.services]);
+  rows.push(['How did you hear about Anders Hyatt Music?', info.leadSource || '(not provided)']);
+  if (info.notes) rows.push(['Tell us about your event', info.notes]);
+  return rows;
+}
+
+function inquiryNotificationText_(info, draft) {
+  var lines = ['New contact form inquiry', ''];
+  inquiryFieldRows_(info).forEach(function (row) {
+    if (row[0] === 'Tell us about your event') {
+      lines.push(row[0] + ':');
+      lines.push(row[1]);
+    } else {
+      lines.push(row[0] + ': ' + row[1]);
+    }
+  });
+  lines.push('');
+  if (draft.created) {
+    lines.push('Open reply draft in Gmail: ' + draft.url);
+  } else {
+    lines.push('Create reply draft in Gmail: ' + draft.url);
+    lines.push('Automatic draft creation is off until authorizeGmailDrafts is run once in Apps Script.');
+  }
+  lines.push('Open Pipeline: https://andershyattmusic.com/pipeline/');
+  return lines.join('\n');
+}
+
+function inquiryNotificationHtml_(info, draft) {
+  var esc = digestEscape_;
+  var rowsHtml = inquiryFieldRows_(info).map(function (row) {
+    var value = esc(row[1]).replace(/\n/g, '<br>');
+    return '<tr>'
+      + '<td style="padding:8px 12px 8px 0;vertical-align:top;color:#607234;font-size:13px;font-weight:700;white-space:nowrap;">' + esc(row[0]) + '</td>'
+      + '<td style="padding:8px 0;vertical-align:top;color:#243746;font-size:15px;line-height:1.45;">' + value + '</td>'
+      + '</tr>';
+  }).join('');
+  var buttonLabel = draft.created ? 'Open reply draft in Gmail' : 'Create reply draft in Gmail';
+  var note = draft.created
+    ? ''
+    : '<p style="margin:12px 0 0;color:#5c6750;font-size:13px;line-height:1.45;font-family:Helvetica,Arial,sans-serif;">Automatic draft creation is off until <code>authorizeGmailDrafts</code> is run once in Apps Script.</p>';
+  return ''
+    + '<div style="margin:0;padding:24px;background:#f8f7f4;font-family:Georgia,\'Times New Roman\',serif;color:#243746;">'
+    + '<div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e4e0d6;padding:28px 28px 24px;">'
+    + '<p style="margin:0 0 6px;color:#607234;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;font-family:Helvetica,Arial,sans-serif;">Anders Hyatt Music</p>'
+    + '<h1 style="margin:0 0 18px;font-size:26px;line-height:1.25;font-weight:normal;color:#243746;">New inquiry from ' + esc(info.displayNames) + '</h1>'
+    + '<p style="margin:0 0 18px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#243746;">'
+    + esc(info.eventTypeDisplay) + ' · ' + esc(info.shortDate)
+    + '</p>'
+    + '<table style="width:100%;border-collapse:collapse;font-family:Helvetica,Arial,sans-serif;">' + rowsHtml + '</table>'
+    + '<p style="margin:24px 0 0;">'
+    + '<a href="' + esc(draft.url) + '" style="display:inline-block;background:#607234;color:#ffffff;text-decoration:none;padding:12px 18px;font-family:Helvetica,Arial,sans-serif;font-size:15px;font-weight:700;">' + buttonLabel + '</a>'
+    + '</p>'
+    + note
+    + '<p style="margin:16px 0 0;">'
+    + '<a href="https://andershyattmusic.com/pipeline/" style="display:inline-block;background:#243746;color:#ffffff;text-decoration:none;padding:10px 16px;font-family:Helvetica,Arial,sans-serif;font-size:14px;font-weight:700;">Open Pipeline</a>'
+    + '</p>'
+    + '</div></div>';
+}
+
+function notifyInquiry_(info, draft) {
+  try {
+    MailApp.sendEmail({
+      to: NOTIFY_EMAIL,
+      subject: 'New inquiry: ' + info.displayNames + ' (' + info.eventTypeDisplay + ' · ' + info.shortDate + ')',
+      body: inquiryNotificationText_(info, draft),
+      htmlBody: inquiryNotificationHtml_(info, draft),
+      replyTo: info.email
+    });
+    return true;
+  } catch (err) {
+    Logger.log('contactInquiry_: notification email failed: ' + (err && err.message ? err.message : err));
+    return false;
+  }
 }
 
