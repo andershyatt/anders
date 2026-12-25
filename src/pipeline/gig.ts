@@ -362,11 +362,11 @@ function filledText(value: string | undefined): boolean {
   return Boolean(value?.trim())
 }
 
-/** Basic info inputs, not the lock or the service toggles. Party and corporate include More info. */
+/** Basic info inputs, not the lock or the service toggles. Party and corporate include More info. Wedding cards also count the two full-name fields. */
 export function basicInfoSummary(couple: PipelineCouple): string {
   const values = [
     couple.names,
-    ...(couple.gigType === 'Wedding' ? [] : [couple.moreInfo]),
+    ...(couple.gigType === 'Wedding' ? [couple.clientFullName ?? '', couple.partnerFullName || couple.partnerName || ''] : [couple.moreInfo]),
     couple.date,
     couple.guestCount,
     couple.venue,

@@ -28,8 +28,8 @@ import {
   type NewCoupleInput,
 } from './api'
 import { completionTone, coupleProgress } from './progress'
-import { clearPipelineCache, coupleLocallyEdited, readPipelineCache, writePipelineCache } from './listCache'
-import { keepCachedPhoto, mergeCouplePhotos } from './photoMerge'
+import { clearPipelineCache, coupleLocallyEdited, mergeFreshCouples, readPipelineCache, writePipelineCache } from './listCache'
+import { applyHydratedPhotos, keepCachedPhoto, mergeCouplePhotos } from './photoMerge'
 import {
   couplePhotoKey,
   hydrateCouplePhoto,
@@ -47,7 +47,8 @@ import LeadStageCard from './LeadStageCard'
 import { useStandalone } from '../standalone'
 import ThemeToggle from '../lib/ThemeToggle'
 import GigNotebook from './GigNotebook'
-import { applyCardPatch, deferredEdits, hasEdits } from './cardEdits'
+import { applyCardPatch, cardSaveLabel, cardSavePatch, deferredEdits, hasEdits, rebaseLocalCard } from './cardEdits'
+import { shouldKeepLocalCard } from './refresh'
 import { createSaveChain, persistCardPatch } from './cardSave'
 import { cardHeading } from './gig'
 import { gigTypeLabel, resolvedLockDays } from '../planner/gigType'
@@ -220,6 +221,8 @@ export default function PipelineApp() {
   const cardGuards = useRef(new Map<string, { dirty: boolean; saving: boolean; revert: () => void }>())
   const loadInFlight = useRef(false)
   const lastLoadAt = useRef(0)
+  const loadStartedAt = useRef(0)
+  const lastCardSaveAt = useRef(new Map<string, number>())
   const refreshQueued = useRef(false)
   const refreshNowQueued = useRef(false)
   const listReady = useRef(false)
@@ -278,18 +281,34 @@ export default function PipelineApp() {
     for (const couple of couples) counts[stageOf(couple.bookingStatus)] += 1
     return counts
   }, [couples])
+  function rememberSavedCard(next: PipelineCouple) {
+    lastCardSaveAt.current.set(next.token, Date.now())
+    const previous = serverList.current.find((item) => item.token === next.token)
+    const photo = keepCachedPhoto(next.photo, previous?.photo)
+    const merged = { ...next, photo }
+    if (previous) serverList.current = serverList.current.map((item) => (item.token === merged.token ? merged : item))
+    else serverList.current = [...serverList.current, merged]
+    writePipelineCache(serverList.current)
+  }
+
   function applyFresh(list: PipelineCouple[]) {
     const withPhotos = mergeCouplePhotos(list, serverList.current)
     setCouples((current) =>
-      withPhotos.map((item) => {
+      mergeFreshCouples(withPhotos, current, serverList.current, (token, local, baseline) => {
+        const guard = cardGuards.current.get(token)
+        return shouldKeepLocalCard({
+          dirty: guard ? guard.dirty : Boolean(baseline && coupleLocallyEdited(local, baseline)),
+          saving: Boolean(guard?.saving),
+          savedAt: lastCardSaveAt.current.get(token) ?? 0,
+          loadStartedAt: loadStartedAt.current,
+        })
+      }).map((item) => {
         const local = current.find((couple) => couple.token === item.token)
-        const baseline = serverList.current.find((couple) => couple.token === item.token)
         const photo =
           item.photoKey && local?.photoKey && item.photoKey !== local.photoKey
             ? item.photo
             : keepCachedPhoto(item.photo, local?.photo)
-        if (!local || !baseline || !coupleLocallyEdited(local, baseline)) return { ...item, photo }
-        return { ...item, ...local, photo: photo || local.photo, photoKey: item.photoKey, fields: { ...item.fields, ...local.fields } }
+        return { ...item, photo }
       }),
     )
     serverList.current = withPhotos
@@ -334,9 +353,8 @@ export default function PipelineApp() {
     if (nextKey === 'fixture') return
     const hydrated = await hydrateCachedPhotos(serverList.current)
     if (epoch !== loadEpoch.current) return
-    const applyHydrated = (couple: PipelineCouple) => hydrated.find((item) => item.token === couple.token) ?? couple
-    setCouples((current) => current.map(applyHydrated))
-    serverList.current = serverList.current.map(applyHydrated)
+    setCouples((current) => applyHydratedPhotos(current, hydrated))
+    serverList.current = applyHydratedPhotos(serverList.current, hydrated)
     const cached = await readCachedPhotos(serverList.current.map((couple) => couple.token))
     const tokens = tokensNeedingPhotoFetch(serverList.current, cached)
     if (!tokens.length) return
@@ -390,6 +408,7 @@ export default function PipelineApp() {
     if (!nextKey || nextKey === 'fixture' || loadInFlight.current) return
     const epoch = ++loadEpoch.current
     loadInFlight.current = true
+    loadStartedAt.current = Date.now()
     if (couples.length === 0 && !hasSavedCopy()) setStatus('loading')
     setError('')
     try {
@@ -425,7 +444,13 @@ export default function PipelineApp() {
       }
       showStaleCopy()
     } finally {
-      if (epoch === loadEpoch.current) loadInFlight.current = false
+      if (epoch === loadEpoch.current) {
+        loadInFlight.current = false
+        if (refreshNowQueued.current) {
+          refreshNowQueued.current = false
+          refreshNow(true)
+        }
+      }
     }
   }
 
@@ -532,14 +557,27 @@ export default function PipelineApp() {
   }
   function refreshNow(confirmed = false) {
     const adminKey = keyRef.current
-    if (!adminKey || adminKey === 'fixture' || !listReady.current) return
-    if (loadInFlight.current) return
+    if (!adminKey) return
+    if (adminKey === 'fixture') {
+      setCopy('updating')
+      window.setTimeout(() => {
+        setCouples(FIXTURE_COUPLES)
+        setCopy('live')
+      }, 250)
+      return
+    }
+    if (!listReady.current || loadInFlight.current) {
+      refreshNowQueued.current = true
+      if (hasSavedCopy()) setCopy('updating')
+      return
+    }
     const guards = [...cardGuards.current.values()]
     if (!confirmed && guards.some((guard) => guard.dirty)) {
       if (!window.confirm('A card has unsaved changes. Refresh the other cards and keep those edits?')) return
     }
     if (guards.some((guard) => guard.saving)) {
       refreshNowQueued.current = true
+      if (hasSavedCopy()) setCopy('updating')
       return
     }
     refreshNowQueued.current = false
@@ -1030,6 +1068,7 @@ export default function PipelineApp() {
                   adminKey={key}
                   spotifyReady={spotifyReady}
                   onChange={(next) => setCouples((current) => current.map((item) => (item.token === next.token ? next : item)))}
+                  onSaved={rememberSavedCard}
                   onReplace={(next) => {
                     const previous = serverList.current.find((item) => item.token === next.token)
                     const photo =
@@ -1121,6 +1160,7 @@ function CoupleCard({
   spotifyReady,
   onChange,
   onReplace,
+  onSaved,
   onRemove,
   onNotice,
   onError,
@@ -1139,6 +1179,7 @@ function CoupleCard({
   spotifyReady: boolean
   onChange: (couple: PipelineCouple) => void
   onReplace: (couple: PipelineCouple) => void
+  onSaved: (couple: PipelineCouple) => void
   onRemove: (token: string) => void
   onNotice: (value: string, href?: string) => void
   onError: (value: string) => void
@@ -1176,20 +1217,24 @@ function CoupleCard({
   const bookedCollapsed = SERVICE_TOGGLES.filter(([key]) => couple.services[key]).map(([, label]) => label)
 
   const coupleRef = useRef(couple)
-  coupleRef.current = couple
   const savedRef = useRef(couple)
   const editing = useRef(false)
   const accepting = useRef(false)
   const persistCount = useRef(0)
   const saveChain = useRef(createSaveChain())
   if (accepting.current) {
+    coupleRef.current = couple
     savedRef.current = couple
     editing.current = false
     accepting.current = false
-  } else if (!editing.current && persistCount.current === 0) {
+  } else if (persistCount.current === 0 && !coupleLocallyEdited(coupleRef.current, savedRef.current)) {
+    coupleRef.current = couple
     savedRef.current = couple
+  } else if (couple.token === coupleRef.current.token && !coupleLocallyEdited(couple, coupleRef.current)) {
+    coupleRef.current = couple
   }
-  const dirty = hasEdits(deferredEdits(savedRef.current, couple))
+  const dirty = hasEdits(deferredEdits(savedRef.current, coupleRef.current))
+  const unsaved = dirty || persistCount.current > 0 || coupleLocallyEdited(coupleRef.current, savedRef.current)
 
   function moveToStage(stage: BookingStage) {
     if (stage === tone) return
@@ -1204,7 +1249,7 @@ function CoupleCard({
     onChange(next)
     void save({ bookingStatus: stage, archiveReason }).catch((reason: unknown) => onError(messageFor(reason)))
   }
-  if (!dirty) editing.current = false
+  if (!dirty && persistCount.current === 0 && !coupleLocallyEdited(coupleRef.current, savedRef.current)) editing.current = false
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [conflict, setConflict] = useState(false)
   const [refreshingCard, setRefreshingCard] = useState(false)
@@ -1213,7 +1258,7 @@ function CoupleCard({
   const saveTimer = useRef(0)
 
   function edit(next: PipelineCouple) {
-    if (hasEdits(deferredEdits(coupleRef.current, next))) editing.current = true
+    if (coupleLocallyEdited(next, savedRef.current) || hasEdits(deferredEdits(savedRef.current, next))) editing.current = true
     coupleRef.current = next
     onChange(next)
   }
@@ -1227,7 +1272,7 @@ function CoupleCard({
   }
 
   function requestToggle() {
-    if (!collapsed && dirty) {
+    if (!collapsed && unsaved) {
       if (!window.confirm('This card has unsaved changes. Leave without saving?')) return
       revert()
     }
@@ -1239,9 +1284,38 @@ function CoupleCard({
   const onGuardRef = useRef(onGuard)
   onGuardRef.current = onGuard
   useEffect(() => {
-    onGuardRef.current(couple.token, { dirty, saving: saveState === 'saving', revert: () => revertRef.current() })
+    onGuardRef.current(couple.token, { dirty: unsaved, saving: saveState === 'saving' || persistCount.current > 0, revert: () => revertRef.current() })
     return () => onGuardRef.current(couple.token, null)
-  }, [dirty, couple.token, saveState])
+  }, [unsaved, couple.token, saveState])
+
+  async function persistPatch(patch: NotebookPatch, keepalive = false) {
+    const send = (body: NotebookPatch) => adminSetStatus(adminKey, couple.token, body, keepalive)
+    const first = await persistCardPatch({
+      getSaved: () => savedRef.current,
+      setSaved: (saved) => {
+        savedRef.current = saved
+      },
+      patch,
+      send,
+    })
+    if (!first.conflict) return first
+    const latest = await adminCouple(adminKey, couple.token)
+    const rebased = rebaseLocalCard(savedRef.current, coupleRef.current, latest)
+    if (rebased.conflict) return first
+    savedRef.current = latest
+    coupleRef.current = rebased.couple
+    onChange(rebased.couple)
+    const retryPatch = cardSavePatch(latest, rebased.couple)
+    if (!hasEdits(retryPatch)) return { conflict: false, fields: [], current: {} }
+    return persistCardPatch({
+      getSaved: () => savedRef.current,
+      setSaved: (saved) => {
+        savedRef.current = saved
+      },
+      patch: retryPatch,
+      send,
+    })
+  }
 
   async function save(patch: NotebookPatch) {
     if (readOnly) return
@@ -1256,23 +1330,18 @@ function CoupleCard({
     persistCount.current += 1
     try {
       await saveChain.current(async () => {
-        const result = await persistCardPatch({
-          getSaved: () => savedRef.current,
-          setSaved: (saved) => {
-            savedRef.current = saved
-          },
-          patch,
-          send: (body) => adminSetStatus(adminKey, couple.token, body),
-        })
+        const result = await persistPatch(patch)
         if (result.conflict) {
           editing.current = true
           setConflict(true)
+          setSaveState('idle')
           return
         }
         setConflict(false)
         const stamped = { ...coupleRef.current, updatedBy: 'Anders' as const }
         coupleRef.current = stamped
         onChange(stamped)
+        onSaved(savedRef.current)
       })
     } finally {
       persistCount.current -= 1
@@ -1292,19 +1361,9 @@ function CoupleCard({
         if (!hasEdits(patch)) return
         savingRef.current = true
         setSaveState('saving')
-        const next = applyCardPatch(coupleRef.current, patch)
-        coupleRef.current = next
-        onChange(next)
         try {
           if (adminKey !== 'fixture') {
-            const result = await persistCardPatch({
-              getSaved: () => savedRef.current,
-              setSaved: (saved) => {
-                savedRef.current = saved
-              },
-              patch,
-              send: (body) => adminSetStatus(adminKey, couple.token, body, keepalive),
-            })
+            const result = await persistPatch(patch, keepalive)
             if (result.conflict) {
               editing.current = true
               setConflict(true)
@@ -1321,6 +1380,7 @@ function CoupleCard({
             const stamped = { ...coupleRef.current, updatedBy: 'Anders' as const }
             coupleRef.current = stamped
             onChange(stamped)
+            onSaved(savedRef.current)
           }
           setSaveState(stillDirty ? 'idle' : 'saved')
         } catch {
@@ -1670,11 +1730,11 @@ function CoupleCard({
           </a>
           <button
             type="button"
-            className={saveState === 'saved' && !dirty ? 'gold is-saved' : 'gold'}
+            className={!conflict && saveState === 'saved' && !dirty ? 'gold is-saved' : 'gold'}
             disabled={readOnly || !dirty || saveState === 'saving'}
             onClick={() => void saveCard()}
           >
-            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' && !dirty ? 'Saved ✓' : 'Save'}
+            {cardSaveLabel(saveState, dirty, conflict)}
           </button>
           <button
             type="button"
@@ -1751,7 +1811,7 @@ function CoupleCard({
                     void adminCouple(adminKey, couple.token)
                       .then((full) => {
                         setDetail(full)
-                        onChange({ ...couple, fields: full.fields })
+                        onChange({ ...coupleRef.current, fields: full.fields })
                       })
                       .catch((reason: unknown) => onError(messageFor(reason)))
                   }
@@ -1949,14 +2009,14 @@ function CoupleCard({
         )}
         <div className="pipeline-save-row">
           <p className="sr-only" role="status">
-            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' && !dirty ? 'Saved' : ''}
+            {saveState === 'saving' ? 'Saving…' : !conflict && saveState === 'saved' && !dirty ? 'Saved' : ''}
           </p>
           {saveState === 'error' && <p role="alert">Couldn't save, try again</p>}
           {conflict && (
             <p className="pipeline-save-conflict" role="alert">
               This card changed in the sheet since you opened it. Refresh to see the latest, then redo your edit.{' '}
               <button type="button" className="pipeline-note__retry" onClick={() => void refreshThisCard()} disabled={refreshingCard}>
-                Refresh card
+                {refreshingCard ? 'Refreshing…' : 'Refresh card'}
               </button>
             </p>
           )}

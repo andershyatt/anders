@@ -233,6 +233,20 @@ test('a genuine outside sheet change still conflicts', async () => {
   assert.deepEqual(saved.bookingTasks, {})
 })
 
+test('a stale cached checklist can rebase onto the sheet and keep the new check', async () => {
+  const first = BOOKING_TASKS[0]
+  const second = BOOKING_TASKS[7]
+  const saved = couple({ bookingTasks: {} })
+  const local = couple({ bookingTasks: { [second]: true } })
+  const sheet = couple({ bookingTasks: { [first]: true } })
+  const { rebaseLocalCard, cardSavePatch } = await import('./cardEdits.ts')
+  const rebased = rebaseLocalCard(saved, local, sheet)
+  assert.equal(rebased.conflict, false)
+  const patch = cardSavePatch(sheet, rebased.couple)
+  assert.equal(patch.bookingTasks?.[first], true)
+  assert.equal(patch.bookingTasks?.[second], true)
+})
+
 test('an overlapping save that skips the queue can treat this card as an outside change', async () => {
   let sheet = couple()
   const first = couple()

@@ -5,6 +5,7 @@ import {
   coupleFirstNames,
   coupleNamesInputValue,
   firstNameOf,
+  partnerFullNameInput,
   partnerFullNameOf,
   pipelineDisplayNames,
 } from './coupleNames.ts'
@@ -25,6 +26,12 @@ test('wedding pipeline display uses first names and party names stay intact', ()
 test('partner full name falls back to the older Partner name column', () => {
   assert.equal(partnerFullNameOf({ partnerFullName: 'Jordan Hale', partnerName: 'Jordan' }), 'Jordan Hale')
   assert.equal(partnerFullNameOf({ partnerFullName: '', partnerName: 'Jordan Hale' }), 'Jordan Hale')
+})
+
+test('partner full name input keeps spaces while typing', () => {
+  assert.equal(partnerFullNameInput({ partnerFullName: 'Jordan ', partnerName: 'Jordan ' }), 'Jordan ')
+  assert.equal(partnerFullNameInput({ partnerFullName: 'Jordan Hale', partnerName: 'Jordan Hale' }), 'Jordan Hale')
+  assert.equal(partnerFullNameInput({ partnerFullName: '', partnerName: 'Jordan Hale' }), 'Jordan Hale')
 })
 
 test('Couple names stay editable while typing and normalize after the edit', () => {

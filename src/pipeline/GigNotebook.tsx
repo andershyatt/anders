@@ -35,7 +35,7 @@ import {
 } from './gig'
 import type { SongMomentRow } from '../planner/songLine'
 import LeadSourceSelect from './LeadSourceSelect'
-import { commitCoupleNames, coupleFirstNames, coupleNamesInputValue, partnerFullNameOf } from './coupleNames'
+import { commitCoupleNames, coupleFirstNames, coupleNamesInputValue, partnerFullNameInput } from './coupleNames'
 import type { PipelineCouple } from './types'
 
 const NotebookReadOnly = createContext(false)
@@ -129,6 +129,10 @@ export default function GigNotebook({
     onChange(next)
   }
 
+  const changeField = (patch: Partial<PipelineCouple>) => {
+    change({ ...coupleRef.current, ...patch })
+  }
+
   return (
     <NotebookReadOnly.Provider value={readOnly}>
     <div
@@ -151,7 +155,7 @@ export default function GigNotebook({
           onChange={(event) => {
             const next = event.target.value
             if (wedding) setNamesDraft(next)
-            change({ ...couple, names: next })
+            changeField({ names: next })
           }}
           onBlur={() => {
             if (!wedding) return
@@ -174,37 +178,29 @@ export default function GigNotebook({
               value={couple.clientFullName ?? ''}
               placeholder="First and last name"
               readOnly={readOnly}
-              onChange={(event) => change({ ...couple, clientFullName: event.target.value })}
+              onChange={(event) => changeField({ clientFullName: event.target.value })}
             />
             <label htmlFor={`partner-full-name-${couple.token}`}>Partner 2 full name</label>
             <input
               id={`partner-full-name-${couple.token}`}
-              value={partnerFullNameOf(couple)}
+              value={partnerFullNameInput(couple)}
               placeholder="First and last name"
               readOnly={readOnly}
               onChange={(event) =>
-                change({ ...couple, partnerFullName: event.target.value, partnerName: event.target.value })
+                changeField({ partnerFullName: event.target.value, partnerName: event.target.value })
               }
             />
           </>
         )}
         {!wedding && (
           <>
-            <label htmlFor={`full-name-${couple.token}`}>Full name</label>
-            <input
-              id={`full-name-${couple.token}`}
-              value={couple.clientFullName ?? ''}
-              placeholder="First and last name"
-              readOnly={readOnly}
-              onChange={(event) => change({ ...couple, clientFullName: event.target.value })}
-            />
             <label htmlFor={`more-${couple.token}`}>More info</label>
             <input
               id={`more-${couple.token}`}
               value={couple.moreInfo}
               placeholder="Company, or the reason for the party"
               readOnly={readOnly}
-              onChange={(event) => change({ ...couple, moreInfo: event.target.value })}
+              onChange={(event) => changeField({ moreInfo: event.target.value })}
             />
           </>
         )}
@@ -222,7 +218,7 @@ export default function GigNotebook({
               type="date"
               value={/^\d{4}-\d{2}-\d{2}$/.test(couple.date) ? couple.date : ''}
               readOnly={readOnly}
-              onChange={(event) => change({ ...couple, date: event.target.value })}
+              onChange={(event) => changeField({ date: event.target.value })}
             />
           </div>
           <div>
@@ -231,7 +227,7 @@ export default function GigNotebook({
               id={`guests-${couple.token}`}
               value={couple.guestCount}
               readOnly={readOnly}
-              onChange={(event) => change({ ...couple, guestCount: event.target.value })}
+              onChange={(event) => changeField({ guestCount: event.target.value })}
             />
           </div>
         </div>
@@ -239,7 +235,7 @@ export default function GigNotebook({
           id={`venue-${couple.token}`}
           value={couple.venue}
           readOnly={readOnly}
-          onChange={(venue) => change({ ...couple, venue })}
+          onChange={(venue) => changeField({ venue })}
           onPick={onVenuePick}
         />
         <label htmlFor={`address-${couple.token}`}>Venue address</label>
@@ -247,7 +243,7 @@ export default function GigNotebook({
           id={`address-${couple.token}`}
           value={couple.venueAddress}
           readOnly={readOnly}
-          onChange={(event) => change({ ...couple, venueAddress: event.target.value })}
+          onChange={(event) => changeField({ venueAddress: event.target.value })}
         />
         <div className="pipeline-pair">
           <div>
@@ -256,7 +252,7 @@ export default function GigNotebook({
               id={`start-${couple.token}`}
               value={couple.startTime}
               readOnly={readOnly}
-              onChange={(event) => change({ ...couple, startTime: event.target.value })}
+              onChange={(event) => changeField({ startTime: event.target.value })}
             />
           </div>
           <div>
@@ -265,7 +261,7 @@ export default function GigNotebook({
               id={`length-${couple.token}`}
               value={couple.length}
               readOnly={readOnly}
-              onChange={(event) => change({ ...couple, length: event.target.value })}
+              onChange={(event) => changeField({ length: event.target.value })}
             />
           </div>
         </div>
@@ -275,7 +271,7 @@ export default function GigNotebook({
           value={couple.leadSource}
           options={leadSources}
           disabled={readOnly}
-          onChange={(leadSource) => change({ ...couple, leadSource })}
+          onChange={(leadSource) => changeField({ leadSource })}
         />
         <LockDaysField couple={couple} onChange={change} />
       </Section>
@@ -294,7 +290,7 @@ export default function GigNotebook({
           value={couple.contractLink}
           placeholder="https://"
           readOnly={readOnly}
-          onChange={(event) => change({ ...couple, contractLink: event.target.value })}
+          onChange={(event) => changeField({ contractLink: event.target.value })}
         />
         {contractHref && (
           <p className="pipeline-contract-link">
@@ -310,7 +306,7 @@ export default function GigNotebook({
           value={/^\d{4}-\d{2}-\d{2}$/.test(couple.dateBooked) ? couple.dateBooked : ''}
           readOnly={readOnly}
           onChange={(event) => {
-            change({ ...couple, dateBooked: event.target.value })
+            changeField({ dateBooked: event.target.value })
           }}
         />
         <p className="pipeline-note">Client contact info</p>
@@ -324,7 +320,7 @@ export default function GigNotebook({
               autoComplete="email"
               value={couple.clientEmail}
               readOnly={readOnly}
-              onChange={(event) => change({ ...couple, clientEmail: event.target.value })}
+              onChange={(event) => changeField({ clientEmail: event.target.value })}
             />
           </div>
           <div>
@@ -336,7 +332,7 @@ export default function GigNotebook({
               autoComplete="tel"
               value={couple.clientPhone}
               readOnly={readOnly}
-              onChange={(event) => change({ ...couple, clientPhone: event.target.value })}
+              onChange={(event) => changeField({ clientPhone: event.target.value })}
             />
           </div>
         </div>
@@ -348,10 +344,12 @@ export default function GigNotebook({
           showPaid={false}
           aside={couple.retainerPaid && couple.balancePaid ? 'Paid in full' : ''}
           onAmount={(totalFee) => {
-            change({ ...couple, totalFee, balance: balanceFromFees(totalFee, couple.retainer) })
+            const current = coupleRef.current
+            change({ ...current, totalFee, balance: balanceFromFees(totalFee, current.retainer) })
           }}
           onCommit={(totalFee) => {
-            change({ ...couple, totalFee, balance: wholeDollars(balanceFromFees(totalFee, couple.retainer)) })
+            const current = coupleRef.current
+            change({ ...current, totalFee, balance: wholeDollars(balanceFromFees(totalFee, current.retainer)) })
           }}
         />
         <MoneyRow
@@ -360,10 +358,12 @@ export default function GigNotebook({
           amount={couple.retainer}
           paid={couple.retainerPaid}
           onAmount={(retainer) => {
-            change({ ...couple, retainer, balance: balanceFromFees(couple.totalFee, retainer) })
+            const current = coupleRef.current
+            change({ ...current, retainer, balance: balanceFromFees(current.totalFee, retainer) })
           }}
           onCommit={(retainer) => {
-            change({ ...couple, retainer, balance: wholeDollars(balanceFromFees(couple.totalFee, retainer)) })
+            const current = coupleRef.current
+            change({ ...current, retainer, balance: wholeDollars(balanceFromFees(current.totalFee, retainer)) })
           }}
           onPaid={(retainerPaid) => patch({ retainerPaid }, { retainerPaid })}
         />
@@ -372,7 +372,7 @@ export default function GigNotebook({
           label="Balance"
           amount={couple.balance}
           paid={couple.balancePaid}
-          onAmount={(balance) => change({ ...couple, balance })}
+          onAmount={(balance) => changeField({ balance })}
           onPaid={(balancePaid) => patch({ balancePaid }, { balancePaid })}
         />
         {otherPerformers.length > 0 && <p className="pipeline-note">Performers come from Your team.</p>}
@@ -384,8 +384,10 @@ export default function GigNotebook({
                 value={row.pay}
                 placeholder="Pay"
                 onValue={(pay) => {
-                  const teamPay = { ...performers, [name]: { ...row, pay } }
-                  change({ ...couple, teamPay })
+                  const current = paysForTeam(coupleRef.current.team, teamPayRef.current)
+                  const teamPay = { ...current, [name]: { ...(current[name] ?? row), pay } }
+                  teamPayRef.current = teamPay
+                  change({ ...coupleRef.current, teamPay })
                 }}
               />
               <Tick
@@ -417,13 +419,15 @@ export default function GigNotebook({
               value={couple.attendant.name}
               placeholder="Attendant name"
               readOnly={readOnly}
-              onChange={(event) => change({ ...couple, attendant: { ...couple.attendant, name: event.target.value } })}
+              onChange={(event) =>
+                change({ ...coupleRef.current, attendant: { ...coupleRef.current.attendant, name: event.target.value } })
+              }
             />
             <DollarField
               aria-label="Attendant pay"
               value={couple.attendant.pay}
               placeholder="Pay"
-              onValue={(pay) => change({ ...couple, attendant: { ...couple.attendant, pay } })}
+              onValue={(pay) => change({ ...coupleRef.current, attendant: { ...coupleRef.current.attendant, pay } })}
             />
             <Tick
               checked={couple.attendant.paid}
@@ -474,7 +478,13 @@ export default function GigNotebook({
           rows={4}
           value={couple.team}
           readOnly={readOnly}
-          onChange={(event) => change({ ...couple, team: event.target.value, teamPay: paysForTeam(event.target.value, couple.teamPay) })}
+          onChange={(event) =>
+            change({
+              ...coupleRef.current,
+              team: event.target.value,
+              teamPay: paysForTeam(event.target.value, coupleRef.current.teamPay),
+            })
+          }
         />
       </Section>
 
@@ -485,7 +495,7 @@ export default function GigNotebook({
           rows={3}
           value={couple.privateNotes ?? ''}
           readOnly={readOnly}
-          onChange={(event) => change({ ...couple, privateNotes: event.target.value })}
+          onChange={(event) => changeField({ privateNotes: event.target.value })}
         />
       </Section>
 
@@ -494,7 +504,12 @@ export default function GigNotebook({
           rows={4}
           value={fields['Songs to learn'] ?? ''}
           readOnly={readOnly}
-          onChange={(event) => change({ ...couple, fields: { ...fields, 'Songs to learn': event.target.value } })}
+          onChange={(event) =>
+            change({
+              ...coupleRef.current,
+              fields: { ...(coupleRef.current.fields ?? {}), 'Songs to learn': event.target.value },
+            })
+          }
         />
       </Section>
 
@@ -504,7 +519,12 @@ export default function GigNotebook({
           rows={6}
           value={fields.Timeline ?? ''}
           readOnly={readOnly}
-          onChange={(event) => change({ ...couple, fields: { ...fields, Timeline: event.target.value } })}
+          onChange={(event) =>
+            change({
+              ...coupleRef.current,
+              fields: { ...(coupleRef.current.fields ?? {}), Timeline: event.target.value },
+            })
+          }
         />
       </Section>
 
@@ -519,7 +539,7 @@ export default function GigNotebook({
                 id={`booth-start-${couple.token}`}
                 value={couple.boothStart}
                 readOnly={readOnly}
-                onChange={(event) => change({ ...couple, boothStart: event.target.value })}
+                onChange={(event) => changeField({ boothStart: event.target.value })}
               />
             </div>
             <div>
@@ -530,7 +550,7 @@ export default function GigNotebook({
                 id={`booth-end-${couple.token}`}
                 value={couple.boothEnd}
                 readOnly={readOnly}
-                onChange={(event) => change({ ...couple, boothEnd: event.target.value })}
+                onChange={(event) => changeField({ boothEnd: event.target.value })}
               />
             </div>
           </div>
@@ -559,7 +579,12 @@ export default function GigNotebook({
           rows={4}
           value={fields.Notes ?? ''}
           readOnly={readOnly}
-          onChange={(event) => change({ ...couple, fields: { ...fields, Notes: event.target.value } })}
+          onChange={(event) =>
+            change({
+              ...coupleRef.current,
+              fields: { ...(coupleRef.current.fields ?? {}), Notes: event.target.value },
+            })
+          }
         />
       </Section>
     </div>

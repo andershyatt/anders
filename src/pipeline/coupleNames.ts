@@ -41,3 +41,9 @@ export function commitCoupleNames(draft: string): string {
 export function partnerFullNameOf(couple: { partnerFullName?: string; partnerName?: string }): string {
   return (couple.partnerFullName ?? '').trim() || (couple.partnerName ?? '').trim()
 }
+
+/** Raw Partner 2 text for the input. Do not trim while Anders is typing, including spaces. */
+export function partnerFullNameInput(couple: { partnerFullName?: string; partnerName?: string }): string {
+  if (couple.partnerFullName) return couple.partnerFullName
+  return couple.partnerName ?? ''
+}
