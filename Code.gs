@@ -3761,7 +3761,145 @@ function applyBrochurePipeline_(body) {
  * Then emails the couple a confirmation with a summary of their selections (Reply-To Anders).
  * If body.token matches a Couples row, Basic details and the Pipeline stage are updated.
  * eventDate arrives as YYYY-MM-DD. Prices arrive as numbers.
+ *
+ * The HTTP request validates, queues the payload, and returns immediately.
+ * processBrochureQueue_ then runs the contract draft, both emails, and Pipeline sync.
  */
+
+var BROCHURE_QUEUE_PREFIX = 'BROCHURE_QUEUE_';
+var BROCHURE_QUEUE_MAX_BYTES = 9000;
+
+function brochureSelection_(body) {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'bad_request' };
+  var email = typeof body.email === 'string' ? body.email.trim() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return { ok: false, error: 'invalid_email' };
+
+  var queuedKey = '';
+  try {
+    queuedKey = enqueueBrochureSelection_(body);
+    if (queuedKey) {
+      try {
+        scheduleBrochureQueueTrigger_();
+        return { ok: true, queued: true };
+      } catch (trigErr) {
+        try { PropertiesService.getScriptProperties().deleteProperty(queuedKey); } catch (delErr) {}
+        throw trigErr;
+      }
+    }
+  } catch (queueErr) {
+    try { Logger.log('brochureSelection_: queue failed, running synchronously: ' + (queueErr && queueErr.message ? queueErr.message : queueErr)); } catch (ignore) {}
+  }
+  return runBrochureSelectionWork_(body);
+}
+
+function brochureQueueBytes_(text) {
+  return Utilities.newBlob(String(text || '')).getBytes().length;
+}
+
+function brochureQueueJson_(body) {
+  var copy = {};
+  for (var k in body) if (Object.prototype.hasOwnProperty.call(body, k)) copy[k] = body[k];
+  var json = JSON.stringify(copy);
+  if (brochureQueueBytes_(json) <= BROCHURE_QUEUE_MAX_BYTES) return json;
+
+  function trimField_(field) {
+    var text = copy[field] == null ? '' : String(copy[field]);
+    while (text.length && brochureQueueBytes_(JSON.stringify(copy)) > BROCHURE_QUEUE_MAX_BYTES) {
+      var over = brochureQueueBytes_(JSON.stringify(copy)) - BROCHURE_QUEUE_MAX_BYTES;
+      var cut = Math.max(1, Math.min(text.length, over + 24));
+      text = text.substring(0, text.length - cut);
+      copy[field] = text;
+    }
+  }
+  trimField_('summaryText');
+  if (brochureQueueBytes_(JSON.stringify(copy)) > BROCHURE_QUEUE_MAX_BYTES) trimField_('notes');
+  json = JSON.stringify(copy);
+  if (brochureQueueBytes_(json) > BROCHURE_QUEUE_MAX_BYTES) return '';
+  return json;
+}
+
+function enqueueBrochureSelection_(body) {
+  var json = brochureQueueJson_(body);
+  if (!json) return '';
+  var key = BROCHURE_QUEUE_PREFIX + new Date().getTime() + '_' + Utilities.getUuid();
+  PropertiesService.getScriptProperties().setProperty(key, json);
+  return key;
+}
+
+function brochureQueueTriggerExists_() {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'processBrochureQueue_') return true;
+  }
+  return false;
+}
+
+function scheduleBrochureQueueTrigger_() {
+  if (brochureQueueTriggerExists_()) return;
+  ScriptApp.newTrigger('processBrochureQueue_').timeBased().after(1000).create();
+}
+
+function deleteBrochureQueueTriggers_() {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'processBrochureQueue_') ScriptApp.deleteTrigger(triggers[i]);
+  }
+}
+
+function brochureQueueKeys_(props) {
+  var all = props.getProperties();
+  var keys = [];
+  for (var k in all) {
+    if (Object.prototype.hasOwnProperty.call(all, k) && k.indexOf(BROCHURE_QUEUE_PREFIX) === 0) keys.push(k);
+  }
+  keys.sort();
+  return keys;
+}
+
+function processBrochureQueue_() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    try { scheduleBrochureQueueTrigger_(); } catch (busyErr) {
+      Logger.log('processBrochureQueue_: could not reschedule after lock timeout: ' + (busyErr && busyErr.message ? busyErr.message : busyErr));
+    }
+    return;
+  }
+  try {
+    deleteBrochureQueueTriggers_();
+    var props = PropertiesService.getScriptProperties();
+    var keys = brochureQueueKeys_(props);
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      var raw = props.getProperty(key);
+      props.deleteProperty(key);
+      if (!raw) continue;
+      try {
+        runBrochureSelectionWork_(JSON.parse(raw));
+      } catch (workErr) {
+        Logger.log('processBrochureQueue_: work failed for ' + key + ': ' + (workErr && workErr.message ? workErr.message : workErr));
+      }
+    }
+    var leftover = brochureQueueKeys_(props);
+    if (leftover.length) {
+      try { scheduleBrochureQueueTrigger_(); }
+      catch (againErr) {
+        Logger.log('processBrochureQueue_: leftover queue could not be rescheduled: ' + (againErr && againErr.message ? againErr.message : againErr));
+        for (var j = 0; j < leftover.length; j++) {
+          var leftKey = leftover[j];
+          var leftRaw = props.getProperty(leftKey);
+          props.deleteProperty(leftKey);
+          if (!leftRaw) continue;
+          try { runBrochureSelectionWork_(JSON.parse(leftRaw)); }
+          catch (leftErr) {
+            Logger.log('processBrochureQueue_: leftover work failed for ' + leftKey + ': ' + (leftErr && leftErr.message ? leftErr.message : leftErr));
+          }
+        }
+      }
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
 
 /**
  * UPDATED for contract autofill: same two emails as before, plus an automatic
@@ -3769,7 +3907,7 @@ function applyBrochurePipeline_(body) {
  * ONLY to Anders's notification email, never to the couple's confirmation.
  * Draft creation is wrapped in try/catch so both emails still send if Drive/Docs fails.
  */
-function brochureSelection_(body) {
+function runBrochureSelectionWork_(body) {
   if (!body || typeof body !== 'object') return { ok: false, error: 'bad_request' };
   var email = typeof body.email === 'string' ? body.email.trim() : '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return { ok: false, error: 'invalid_email' };
@@ -3947,7 +4085,7 @@ function brochureSelection_(body) {
  *                                    plus optional overrides (see contractValues_).
  *   testContractDraftSample()      - run from the Apps Script editor; creates the
  *                                    SAMPLE Smith & Jones draft in Bookings.
- *   brochureSelection_(body)       - UPDATED below: auto-drafts on /brochure/ submit.
+ *   runBrochureSelectionWork_(body) - auto-drafts on /brochure/ submit (queued from brochureSelection_).
  *
  * Nothing here emails or shares anything with clients. The draft link only goes
  * into Anders's own notification email.
