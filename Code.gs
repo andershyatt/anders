@@ -4797,6 +4797,7 @@ function contactInquiry_(body) {
     }
   } catch (leadErr) {}
 
+  var conflict = findBookedConflict_(dateStr, parsed.token);
   var draftCreated = false;
   var notified = false;
   try {
@@ -4804,7 +4805,9 @@ function contactInquiry_(body) {
     var eventTypeLabel = inquiryEventTypeLabel_(gig);
     var eventTypeDisplay = inquiryEventTypeDisplay_(gig);
     var draftSubject = 'Music for your ' + eventTypeLabel + ' on ' + shortDate;
-    var draftBody = inquiryDraftBody_(wedding, gig, partner1, partner2);
+    var draftBody = conflict.booked
+      ? inquiryDeclineDraftBody_(wedding, gig, partner1, partner2)
+      : inquiryDraftBody_(wedding, gig, partner1, partner2);
     var draft = createInquiryReplyDraft_(email, draftSubject, draftBody);
     draftCreated = draft.created === true;
     notified = notifyInquiry_({
@@ -4821,7 +4824,9 @@ function contactInquiry_(body) {
       guestCount: guestCount,
       services: inquiryServicesLabel_(body.live === true, body.dj === true, body.photobooth === true),
       leadSource: leadSource,
-      notes: inquiryNotesForEmail_(body, privateNotes, legacyNotes)
+      notes: inquiryNotesForEmail_(body, privateNotes, legacyNotes),
+      alreadyBooked: conflict.booked === true,
+      existingName: conflict.existingName || ''
     }, draft);
   } catch (mailErr) {
     Logger.log('contactInquiry_: draft or notification failed: ' + (mailErr && mailErr.message ? mailErr.message : mailErr));
@@ -4833,6 +4838,7 @@ function contactInquiry_(body) {
     stage: 'Inquiry',
     draftCreated: draftCreated,
     notified: notified,
+    alreadyBooked: conflict.booked === true,
     saved: {
       coupleNames: displayNames,
       partner1FullName: partner1,
@@ -4852,7 +4858,96 @@ function contactInquiry_(body) {
 
 /** Run once from the Apps Script editor to authorize Gmail draft creation. */
 function authorizeGmailDrafts() {
-  GmailApp.getDrafts(0, 1);
+  GmailApp.getDrafts();
+}
+
+function bookedConflictEmpty_() {
+  return { booked: false, existingName: '' };
+}
+
+function bookedStageHit_(value) {
+  var stage = bookingStage_(value);
+  return stage === 'Booked' || stage === 'Completed';
+}
+
+/**
+ * Looks up whether Anders already has a Booked or Completed gig on dateStr.
+ * excludeToken is the inquiry just saved, so it is never treated as the conflict.
+ * Any lookup error falls back to not booked so form submission still succeeds.
+ */
+function findBookedConflict_(dateStr, excludeToken) {
+  var empty = bookedConflictEmpty_();
+  try {
+    var wantDate = String(dateStr || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(wantDate)) return empty;
+    var skipToken = norm_(excludeToken);
+    var leadMap = {};
+    try { leadMap = leadRowsByToken_(); } catch (leadMapErr) { leadMap = {}; }
+
+    try {
+      var sh = couplesSheet_();
+      var headers = headerRow_(sh);
+      var last = sh.getLastRow();
+      if (last >= 2) {
+        var values = sh.getRange(2, 1, last - 1, headers.length).getValues();
+        var display = sh.getRange(2, 1, last - 1, headers.length).getDisplayValues();
+        var dateCol = headers.indexOf('Event Date');
+        var statusCol = headers.indexOf('Booking status');
+        var namesCol = headers.indexOf('Couple Names');
+        var tokenCol = headers.indexOf('Token');
+        var closedCol = headers.indexOf('Status');
+        for (var i = 0; i < values.length; i++) {
+          if (closedCol >= 0 && norm_(values[i][closedCol]) === 'closed') continue;
+          var token = tokenCol >= 0 ? String(values[i][tokenCol] || '').trim() : String(values[i][0] || '').trim();
+          if (skipToken && norm_(token) === skipToken) continue;
+          var rawDate = dateCol >= 0 ? values[i][dateCol] : '';
+          var shownDate = dateCol >= 0 ? display[i][dateCol] : '';
+          if (dayOf_(rawDate, shownDate) !== wantDate) continue;
+          var status = statusCol >= 0 ? values[i][statusCol] : '';
+          var lead = leadMap[norm_(token)];
+          var overlayBooked = lead && lead.stage && bookedStageHit_(lead.stage);
+          if (!bookedStageHit_(status) && !overlayBooked) continue;
+          var name = namesCol >= 0 ? String(display[i][namesCol] || values[i][namesCol] || '').trim() : '';
+          return { booked: true, existingName: name };
+        }
+      }
+    } catch (coupleErr) {
+      Logger.log('findBookedConflict_: Couples lookup failed: ' + (coupleErr && coupleErr.message ? coupleErr.message : coupleErr));
+    }
+
+    try {
+      var leadSh = leadSheet_();
+      var leadHeaders = ensureLeadHeaders_(leadSh);
+      var leadLast = lastFilledLeadRow_(leadSh);
+      if (leadLast >= 2) {
+        var leadValues = leadSh.getRange(2, 1, leadLast - 1, leadHeaders.length).getValues();
+        var leadDisplay = leadSh.getRange(2, 1, leadLast - 1, leadHeaders.length).getDisplayValues();
+        var stageCol = leadHeaders.indexOf('Stage');
+        var eventCol = leadHeaders.indexOf('Event date');
+        if (eventCol < 0) eventCol = 1;
+        var tokenLeadCol = leadHeaders.indexOf('Pipeline token');
+        var contactCol = leadHeaders.indexOf('Contact name');
+        for (var j = 0; j < leadValues.length; j++) {
+          var leadToken = tokenLeadCol >= 0 ? String(leadDisplay[j][tokenLeadCol] || leadValues[j][tokenLeadCol] || '').trim() : '';
+          if (skipToken && leadToken && norm_(leadToken) === skipToken) continue;
+          var leadDate = isoFromLeadDate_(leadValues[j][eventCol], leadDisplay[j][eventCol]);
+          if (!leadDate) leadDate = dayOf_(leadValues[j][eventCol], leadDisplay[j][eventCol]);
+          if (leadDate !== wantDate) continue;
+          var leadStage = stageCol >= 0 ? (leadDisplay[j][stageCol] || leadValues[j][stageCol]) : '';
+          if (!bookedStageHit_(leadStage)) continue;
+          var leadName = contactCol >= 0 ? String(leadDisplay[j][contactCol] || leadValues[j][contactCol] || '').trim() : '';
+          return { booked: true, existingName: leadName };
+        }
+      }
+    } catch (leadErr) {
+      Logger.log('findBookedConflict_: Lead tracking lookup failed: ' + (leadErr && leadErr.message ? leadErr.message : leadErr));
+    }
+
+    return empty;
+  } catch (err) {
+    Logger.log('findBookedConflict_: ' + (err && err.message ? err.message : err));
+    return empty;
+  }
 }
 
 function shortInquiryDate_(iso) {
@@ -4915,6 +5010,49 @@ function inquiryDraftBody_(wedding, gig, partner1, partner2) {
   ].join('\n');
 }
 
+function inquiryDeclineDraftBody_(wedding, gig, partner1, partner2) {
+  var greeting = inquiryDraftGreeting_(wedding, partner1, partner2);
+  if (wedding) {
+    return [
+      greeting,
+      '',
+      'Thank you for getting in touch. Unfortunately I am already booked on that date. Otherwise I would have been happy to help you with music for your wedding.',
+      '',
+      'I wish you all the best and congratulations on your engagement!',
+      '',
+      'Best,',
+      'Anders'
+    ].join('\n');
+  }
+  var kind = inquiryEventTypeLabel_(gig);
+  return [
+    greeting,
+    '',
+    'Thank you for getting in touch. Unfortunately I am already booked on that date. Otherwise I would have been happy to help you with music for your ' + kind + '.',
+    '',
+    'I wish you all the best with your ' + kind + '!',
+    '',
+    'Best,',
+    'Anders'
+  ].join('\n');
+}
+
+function inquiryAlreadyBookedNotice_(info, draft) {
+  if (!info || info.alreadyBooked !== true) return '';
+  var notice = 'Already booked on ' + String(info.shortDate || '').trim();
+  if (info.existingName) notice += ' (' + String(info.existingName).trim() + ')';
+  notice += '.';
+  if (draft && draft.created) notice += ' An unavailable/decline reply draft was created.';
+  else notice += ' An unavailable/decline reply draft link was prepared.';
+  return notice;
+}
+
+function inquiryDraftButtonLabel_(info, draft) {
+  var decline = info && info.alreadyBooked === true;
+  if (draft && draft.created) return decline ? 'Open decline draft in Gmail' : 'Open reply draft in Gmail';
+  return decline ? 'Create decline draft in Gmail' : 'Create reply draft in Gmail';
+}
+
 function inquiryComposeUrl_(email, subject, body) {
   return 'https://mail.google.com/mail/u/0/?view=cm&fs=1'
     + '&to=' + encodeURIComponent(email)
@@ -4975,7 +5113,10 @@ function inquiryFieldRows_(info) {
 }
 
 function inquiryNotificationText_(info, draft) {
-  var lines = ['New contact form inquiry', ''];
+  var lines = ['New contact form inquiry'];
+  var bookedNotice = inquiryAlreadyBookedNotice_(info, draft);
+  if (bookedNotice) lines.push(bookedNotice);
+  lines.push('');
   inquiryFieldRows_(info).forEach(function (row) {
     if (row[0] === 'Tell us about your event') {
       lines.push(row[0] + ':');
@@ -4985,10 +5126,8 @@ function inquiryNotificationText_(info, draft) {
     }
   });
   lines.push('');
-  if (draft.created) {
-    lines.push('Open reply draft in Gmail: ' + draft.url);
-  } else {
-    lines.push('Create reply draft in Gmail: ' + draft.url);
+  lines.push(inquiryDraftButtonLabel_(info, draft) + ': ' + draft.url);
+  if (!draft.created) {
     lines.push('Automatic draft creation is off until authorizeGmailDrafts is run once in Apps Script.');
   }
   lines.push('Open Pipeline: https://andershyattmusic.com/pipeline/');
@@ -5004,7 +5143,11 @@ function inquiryNotificationHtml_(info, draft) {
       + '<td style="padding:8px 0;vertical-align:top;color:#243746;font-size:15px;line-height:1.45;">' + value + '</td>'
       + '</tr>';
   }).join('');
-  var buttonLabel = draft.created ? 'Open reply draft in Gmail' : 'Create reply draft in Gmail';
+  var buttonLabel = inquiryDraftButtonLabel_(info, draft);
+  var bookedNotice = inquiryAlreadyBookedNotice_(info, draft);
+  var banner = bookedNotice
+    ? '<div style="margin:0 0 18px;padding:12px 14px;background:#f8e6d8;border:1px solid #c47b4a;color:#7a2e12;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.45;font-weight:700;">' + esc(bookedNotice) + '</div>'
+    : '';
   var note = draft.created
     ? ''
     : '<p style="margin:12px 0 0;color:#5c6750;font-size:13px;line-height:1.45;font-family:Helvetica,Arial,sans-serif;">Automatic draft creation is off until <code>authorizeGmailDrafts</code> is run once in Apps Script.</p>';
@@ -5013,6 +5156,7 @@ function inquiryNotificationHtml_(info, draft) {
     + '<div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e4e0d6;padding:28px 28px 24px;">'
     + '<p style="margin:0 0 6px;color:#607234;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;font-family:Helvetica,Arial,sans-serif;">Anders Hyatt Music</p>'
     + '<h1 style="margin:0 0 18px;font-size:26px;line-height:1.25;font-weight:normal;color:#243746;">New inquiry from ' + esc(info.displayNames) + '</h1>'
+    + banner
     + '<p style="margin:0 0 18px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#243746;">'
     + esc(info.eventTypeDisplay) + ' · ' + esc(info.shortDate)
     + '</p>'
@@ -5031,7 +5175,7 @@ function notifyInquiry_(info, draft) {
   try {
     MailApp.sendEmail({
       to: NOTIFY_EMAIL,
-      subject: 'New inquiry: ' + info.displayNames + ' (' + info.eventTypeDisplay + ' · ' + info.shortDate + ')',
+      subject: (info.alreadyBooked ? 'New inquiry (Already booked): ' : 'New inquiry: ') + info.displayNames + ' (' + info.eventTypeDisplay + ' · ' + info.shortDate + ')',
       body: inquiryNotificationText_(info, draft),
       htmlBody: inquiryNotificationHtml_(info, draft),
       replyTo: info.email
