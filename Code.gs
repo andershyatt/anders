@@ -5343,7 +5343,9 @@ function notifyInquiry_(info, draft) {
   }
 }
 
-/* ---------- Inquiry reply sync (Gmail → Follow up) ---------- */
+/* ---------- Inquiry reply sync (Gmail → Follow up / Brochure sent) ---------- */
+
+var BROCHURE_URL_NEEDLE = 'andershyattmusic.com/brochure';
 
 /** Calendar day `days` before todayIso_(), as yyyy-MM-dd. */
 function isoDaysAgo_(days) {
@@ -5370,28 +5372,123 @@ function recipientsHaveEmail_(field, email) {
   return new RegExp('(^|[^a-z0-9._%+\\-])' + escaped + '([^a-z0-9._%+\\-]|$)').test(text);
 }
 
+/** Client email cell, split when more than one address is stored. */
+function coupleClientEmails_(couple) {
+  var raw = String(couple && couple.clientEmail || '').trim();
+  if (!raw) return [];
+  var seen = {};
+  var emails = [];
+  raw.split(/[,;]+/).forEach(function (part) {
+    var text = String(part || '').trim();
+    var angle = /<([^>]+)>/.exec(text);
+    var email = String(angle ? angle[1] : text).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || seen[email]) return;
+    seen[email] = true;
+    emails.push(email);
+  });
+  if (!emails.length && raw) emails.push(raw.toLowerCase());
+  return emails;
+}
+
+/** True when To or Cc includes any of these couple addresses. */
+function messageToCouple_(msg, emails) {
+  var to = msg.getTo();
+  var cc = msg.getCc();
+  for (var i = 0; i < emails.length; i++) {
+    if (recipientsHaveEmail_(to, emails[i]) || recipientsHaveEmail_(cc, emails[i])) return true;
+  }
+  return false;
+}
+
+/** True when From is one of the couple addresses (their reply, not Anders sending). */
+function messageFromCouple_(msg, emails) {
+  var from = msg.getFrom();
+  for (var i = 0; i < emails.length; i++) {
+    if (recipientsHaveEmail_(from, emails[i])) return true;
+  }
+  return false;
+}
+
+/** True when plain text or HTML contains the brochure URL, ignoring case. */
+function textHasBrochureLink_(text) {
+  var raw = String(text || '').toLowerCase();
+  if (!raw) return false;
+  if (raw.indexOf(BROCHURE_URL_NEEDLE) !== -1) return true;
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, '%20')).indexOf(BROCHURE_URL_NEEDLE) !== -1;
+  } catch (err) {
+    return false;
+  }
+}
+
+/** True when a sent message's plain or HTML body contains the brochure URL. */
+function messageHasBrochureLink_(msg) {
+  var plain = '';
+  var html = '';
+  try { plain = msg.getPlainBody(); } catch (plainErr) {}
+  try { html = msg.getBody(); } catch (htmlErr) {}
+  return textHasBrochureLink_(plain) || textHasBrochureLink_(html);
+}
+
+/**
+ * Scan Gmail for sent mail to these couple addresses in the last 30 days.
+ * replied: a non-draft message to the couple on or after replyStageDate.
+ * brochure: a non-draft message to the couple whose body contains the brochure URL.
+ * brochureStageDate, when set, ignores brochure mail sent before that day.
+ * Self-notifications to NOTIFY_EMAIL are ignored because To/Cc must include the couple.
+ */
+function inquirySentMailFlags_(emails, replyStageDate, brochureStageDate) {
+  var flags = { replied: false, brochure: false };
+  if (!emails || !emails.length) return flags;
+  var seenThreads = {};
+  for (var e = 0; e < emails.length; e++) {
+    var email = emails[e];
+    var threads = GmailApp.search('in:sent to:' + email + ' newer_than:30d', 0, 10);
+    for (var t = 0; t < threads.length; t++) {
+      var threadId = threads[t].getId();
+      if (seenThreads[threadId]) continue;
+      seenThreads[threadId] = true;
+      var messages = threads[t].getMessages();
+      for (var m = 0; m < messages.length; m++) {
+        var msg = messages[m];
+        if (msg.isDraft()) continue;
+        if (messageFromCouple_(msg, emails)) continue;
+        if (!messageToCouple_(msg, emails)) continue;
+        var sent = Utilities.formatDate(msg.getDate(), sheetTz_(), 'yyyy-MM-dd');
+        if (replyStageDate && sent >= replyStageDate) flags.replied = true;
+        if ((!brochureStageDate || sent >= brochureStageDate) && messageHasBrochureLink_(msg)) flags.brochure = true;
+        if (flags.replied && flags.brochure) return flags;
+      }
+    }
+  }
+  return flags;
+}
+
 /**
  * True when Gmail has a non-draft sent message to `email` on or after `stageDate`.
  * Search is limited to the last 30 days; the Stage date check drops older threads.
  */
 function inquiryHasSentReply_(email, stageDate) {
-  var threads = GmailApp.search('in:sent to:' + email + ' newer_than:30d', 0, 5);
-  for (var t = 0; t < threads.length; t++) {
-    var messages = threads[t].getMessages();
-    for (var m = 0; m < messages.length; m++) {
-      var msg = messages[m];
-      if (msg.isDraft()) continue;
-      if (!recipientsHaveEmail_(msg.getTo(), email) && !recipientsHaveEmail_(msg.getCc(), email)) continue;
-      var sent = Utilities.formatDate(msg.getDate(), sheetTz_(), 'yyyy-MM-dd');
-      if (sent >= stageDate) return true;
-    }
+  return inquirySentMailFlags_([String(email || '').trim().toLowerCase()].filter(Boolean), stageDate).replied;
+}
+
+/** Write a Pipeline stage on the Couples row and keep Lead tracking in sync. */
+function advanceSyncedLeadStage_(sh, couple, statusCol, stageDateCol, stage) {
+  if (statusCol >= 0) sh.getRange(couple.row, statusCol + 1).setValue(stage);
+  if (stageDateCol >= 0) {
+    sh.getRange(couple.row, stageDateCol + 1).setNumberFormat('@');
+    sh.getRange(couple.row, stageDateCol + 1).setValue(todayIso_());
   }
-  return false;
+  SpreadsheetApp.flush();
+  if (couple.token) syncLeadFromCouple_(couple.token);
 }
 
 /**
- * Time-driven sync: any Inquiry lead Anders has emailed since Stage date moves to Follow up.
- * Run installInquiryReplyTrigger once from the editor to schedule this every 5 minutes.
+ * Time-driven sync:
+ * - Inquiry lead Anders emailed since Stage date, without a brochure link → Follow up
+ * - Inquiry or Follow up lead Anders emailed a brochure link → Brochure sent
+ * Later stages are left alone. Run installInquiryReplyTrigger once from the editor
+ * to schedule this every 5 minutes.
  */
 function syncRepliedInquiries() {
   var checked = 0;
@@ -5430,21 +5527,19 @@ function syncRepliedInquiries() {
 
   for (var c = 0; c < couples.length; c++) {
     var couple = couples[c];
-    if (leadStage_(couple.bookingStatus) !== 'Inquiry') continue;
-    var email = String(couple.clientEmail || '').trim();
-    if (!email) continue;
+    var stage = leadStage_(couple.bookingStatus);
+    if (stage !== 'Inquiry' && stage !== 'Follow up') continue;
+    var emails = coupleClientEmails_(couple);
+    if (!emails.length) continue;
     checked++;
     try {
-      var stageDate = inquiryStageDate_('', couple.stageDate);
-      if (!inquiryHasSentReply_(email, stageDate)) continue;
-
-      if (statusCol >= 0) sh.getRange(couple.row, statusCol + 1).setValue('Follow up');
-      if (stageDateCol >= 0) {
-        sh.getRange(couple.row, stageDateCol + 1).setNumberFormat('@');
-        sh.getRange(couple.row, stageDateCol + 1).setValue(todayIso_());
-      }
-      SpreadsheetApp.flush();
-      if (couple.token) syncLeadFromCouple_(couple.token);
+      var inquiryDate = stage === 'Inquiry' ? inquiryStageDate_('', couple.stageDate) : '';
+      var flags = inquirySentMailFlags_(emails, inquiryDate, inquiryDate);
+      var next = '';
+      if (flags.brochure) next = 'Brochure sent';
+      else if (stage === 'Inquiry' && flags.replied) next = 'Follow up';
+      if (!next) continue;
+      advanceSyncedLeadStage_(sh, couple, statusCol, stageDateCol, next);
       moved++;
     } catch (err) {
       errors++;
