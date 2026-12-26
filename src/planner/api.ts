@@ -2,6 +2,10 @@ import { fetchScript } from './scriptFetch'
 import { normalizePlannerTime } from './format'
 import { ALL_SERVICES, type BookedServices, type PlannerBasics } from './fields'
 import { gigTypeOf, resolvedLockDays, type GigType } from './gigType'
+import { parsePlannerContract, type PlannerContract } from './contract'
+import type { CheckoutKind, CheckoutMethod } from './checkout'
+
+export type { PlannerContract }
 
 export interface CoupleInfo {
   names?: string
@@ -28,6 +32,8 @@ export interface PlannerLoadSuccess {
   basics: PlannerBasics | null
   /** Null when an older backend omits payment amounts. */
   payment: PlannerPayment | null
+  /** Null when an older backend omits the contract. */
+  contract: PlannerContract | null
   /** Uploaded timeline PDF, when the backend has one. */
   timelinePdf: { name: string; url: string } | null
   services: BookedServices
@@ -194,6 +200,7 @@ export function parsePlannerLoad(value: unknown): PlannerLoadResult | null {
     fields,
     basics: parseBasics(record.basics),
     payment: parsePayment(record.payment),
+    contract: parsePlannerContract(record.contract),
     timelinePdf: parsePlannerFile(record.timelinePdf),
     services: parseServices(record.services),
     photo: parseLoadedPhoto(record.photo),
@@ -453,6 +460,32 @@ export async function loadPlannerPhoto(token: string): Promise<{ dataUrl: string
     return { dataUrl: photo.dataUrl, photoKey: typeof record.photoKey === 'string' ? record.photoKey.trim() : '' }
   } catch {
     return null
+  }
+}
+
+export async function startStripeCheckout(
+  token: string,
+  kind: CheckoutKind,
+  method: CheckoutMethod,
+): Promise<{ ok: true; url: string; sessionId: string } | PlannerFailure> {
+  try {
+    const response = await fetchScript({ action: 'stripeCheckout', token, c: token, kind, method })
+    const record = asRecord(await readJson(response))
+    if (!record || typeof record.ok !== 'boolean') return { ok: false, error: 'server_error' }
+    if (!record.ok) {
+      return { ok: false, error: typeof record.error === 'string' ? record.error : 'server_error' }
+    }
+    const url = typeof record.url === 'string' ? record.url.trim() : ''
+    if (!/^https:\/\/checkout\.stripe\.com\//i.test(url) && !/^https:\/\/.+stripe\.com\//i.test(url)) {
+      return { ok: false, error: 'checkout_failed' }
+    }
+    return {
+      ok: true,
+      url,
+      sessionId: typeof record.sessionId === 'string' ? record.sessionId : '',
+    }
+  } catch {
+    return { ok: false, error: 'server_error' }
   }
 }
 

@@ -361,6 +361,10 @@ function doGet(e) {
       try { return json_(brochurePrefill_(p.c || p.token)); }
       catch (err) { return json_({ ok: false, error: 'prefill_failed' }); }
     }
+    if (p.action === 'stripeCheckout') {
+      try { return json_(stripeCheckout_(p)); }
+      catch (err) { return json_({ ok: false, error: 'checkout_failed', message: String(err && err.message ? err.message : err) }); }
+    }
     if (p.action !== 'load') return json_({ ok: false, error: 'unknown_action' });
     return loadResponse_(p.c || p.code);
   } catch (err) {
@@ -391,6 +395,39 @@ function paymentFor_(couple) {
   };
   if (headers.indexOf('Balance due date') !== -1) payment.balanceDueDate = dayOf_(raw('Balance due date'), txt('Balance due date'));
   return payment;
+}
+
+/**
+ * Additive planner-load field. Live deploy: add this helper and
+ * `contract: plannerContractFor_(couple)` on the existing load JSON.
+ * Do not replace the live script wholesale.
+ */
+function plannerContractUrl_(value) {
+  var text = String(value == null ? '' : value).trim();
+  if (!text || /\s/.test(text)) return '';
+  if (/^https?:\/\//i.test(text)) return text;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}([/?#].*)?$/i.test(text)) return 'https://' + text;
+  return '';
+}
+
+function plannerContractFor_(couple) {
+  var headers = headerRow_(couple.sheet);
+  var width = Math.max(headers.length, 1);
+  var values = couple.sheet.getRange(couple.row, 1, 1, width).getValues()[0];
+  var display = couple.sheet.getRange(couple.row, 1, 1, width).getDisplayValues()[0];
+  var txt = function (name) {
+    var i = headers.indexOf(name);
+    return i === -1 ? '' : String(display[i] == null ? '' : display[i]).trim();
+  };
+  var raw = function (name) {
+    var i = headers.indexOf(name);
+    return i === -1 ? '' : values[i];
+  };
+  var tasks = normalizedTasks_(jsonObject_(raw('Booking tasks')));
+  var signed = tasks['Contract signed & linked to card'] === true;
+  var link = plannerContractUrl_(txt('Contract link'));
+  var status = signed ? 'signed' : link ? 'ready' : 'pending';
+  return { status: status, signed: signed, link: link };
 }
 
 function loadResponse_(token) {
@@ -425,6 +462,7 @@ function loadResponse_(token) {
       ok: true,
       basics: couple.basics,
       payment: paymentFor_(couple),
+      contract: plannerContractFor_(couple),
       lockedFields: Object.keys(LOCKED_FIELDS),
       couple: { names: facingNames, date: couple.date, venue: couple.venue },
       fields: fields,
@@ -483,6 +521,10 @@ function doPost(e) {
     }
     if (body.action === 'resolveSlug') return resolveSlug_(body.slug);
     if (body.action === 'load') return loadResponse_(body.c);
+    if (body.action === 'stripeCheckout') {
+      try { return json_(stripeCheckout_(body)); }
+      catch (err) { return json_({ ok: false, error: 'checkout_failed', message: String(err && err.message ? err.message : err) }); }
+    }
     if (body.action === 'loadPhoto') return loadPhoto_(body.c);
     if (body.action === 'importPlaylist') return importPlaylist_(body);
     if (body.action === 'searchSongs') return searchSongs_(body);
@@ -5936,14 +5978,14 @@ function syncRepliedInquiries() {
   var sh = ss.getSheetByName(COUPLES_SHEET);
   if (!sh) {
     Logger.log('syncRepliedInquiries: Couples sheet is missing.');
-    return { ok: true, checked: 0, moved: 0 };
+    return finishScheduledSync_({ ok: true, checked: 0, moved: 0 });
   }
   ensureHeaders_(sh, ['Stage date', 'Client email']);
   var headers = headerRow_(sh);
   var last = sh.getLastRow();
   if (last < 2) {
     Logger.log('syncRepliedInquiries: checked 0, moved 0');
-    return { ok: true, checked: 0, moved: 0 };
+    return finishScheduledSync_({ ok: true, checked: 0, moved: 0 });
   }
 
   var statusCol = headers.indexOf('Booking status');
@@ -5986,7 +6028,22 @@ function syncRepliedInquiries() {
   }
 
   Logger.log('syncRepliedInquiries: checked ' + checked + ', moved ' + moved + (errors ? ', errors ' + errors : ''));
-  return { ok: true, checked: checked, moved: moved };
+  return finishScheduledSync_({ ok: true, checked: checked, moved: moved });
+}
+
+function finishScheduledSync_(result) {
+  try { result.signedContracts = syncSignedContracts_(); }
+  catch (err) {
+    Logger.log('syncSignedContracts_ failed: ' + (err && err.message ? err.message : err));
+    result.signedContracts = { ok: false };
+  }
+  try {
+    if (stripeSecretKey_()) result.stripePayments = syncStripePayments_();
+  } catch (err) {
+    Logger.log('syncStripePayments_ failed: ' + (err && err.message ? err.message : err));
+    result.stripePayments = { ok: false };
+  }
+  return result;
 }
 
 /** Idempotent installer for the 5-minute Inquiry reply trigger. Run once from the editor. */
@@ -5997,5 +6054,534 @@ function installInquiryReplyTrigger() {
   }
   ScriptApp.newTrigger('syncRepliedInquiries').timeBased().everyMinutes(5).create();
   Logger.log('Installed syncRepliedInquiries to run every 5 minutes.');
+}
+
+/* ---------- Signed contracts + Stripe Checkout ---------- */
+
+var COUPLE_PLANNER_ORIGIN = 'https://andershyattmusic.com/planner/';
+var PROCESSED_ESIGN_MSG_IDS = 'PROCESSED_ESIGN_MSG_IDS';
+var PROCESSED_STRIPE_SESSION_IDS = 'PROCESSED_STRIPE_SESSION_IDS';
+var PROCESSED_ID_CAP = 250;
+
+function couplePlannerLink_(token) {
+  return COUPLE_PLANNER_ORIGIN + '?c=' + encodeURIComponent(String(token || '').trim());
+}
+
+function htmlEscape_(text) {
+  return String(text == null ? '' : text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function paymentAmountDollars_(value) {
+  var text = String(value == null ? '' : value).replace(/[$,\s]/g, '');
+  if (!text) return 0;
+  var n = Number(text);
+  return isFinite(n) && n > 0 ? n : 0;
+}
+
+function stripeCheckoutCents_(amountDollars, method) {
+  var amount = Number(amountDollars);
+  if (!isFinite(amount) || amount <= 0) return 0;
+  if (method === 'ach') return Math.round(amount * 0.99 * 100);
+  return Math.round(amount * 100);
+}
+
+function stripeSessionShouldFulfill_(session) {
+  if (!session || typeof session !== 'object') return false;
+  var token = session.metadata && session.metadata.token ? String(session.metadata.token).trim() : '';
+  return Boolean(token) && session.payment_status === 'paid';
+}
+
+function parseEsignedContractSubject_(subject) {
+  var text = String(subject || '').trim();
+  if (!text) return null;
+  var quoted = /"([^"]+)"/.exec(text);
+  var title = quoted ? quoted[1] : text.replace(/^eSigned Document Ready:\s*/i, '');
+  var match = /Contract\s*[\u2013\u2014-]\s*(.+?)\s*\((\d{4}-\d{2}-\d{2})\)/i.exec(title);
+  if (!match) return null;
+  var names = String(match[1] || '').replace(/\s+/g, ' ').trim();
+  var eventDate = match[2];
+  if (!names || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) return null;
+  return { names: names, eventDate: eventDate };
+}
+
+function coupleNamesMatch_(left, right) {
+  var a = contractNormName_(left);
+  var b = contractNormName_(right);
+  return Boolean(a) && a === b;
+}
+
+function stripeSecretKey_() {
+  try {
+    return String(PropertiesService.getScriptProperties().getProperty('STRIPE_SECRET_KEY') || '').trim();
+  } catch (err) {
+    return '';
+  }
+}
+
+function readProcessedIds_(key) {
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty(key);
+    var parsed = JSON.parse(raw || '[]');
+    return Array.isArray(parsed) ? parsed.map(function (id) { return String(id); }) : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+function processedIdSet_(key) {
+  var set = {};
+  readProcessedIds_(key).forEach(function (id) { if (id) set[id] = true; });
+  return set;
+}
+
+function rememberProcessedId_(key, id) {
+  var want = String(id || '').trim();
+  if (!want) return;
+  var ids = readProcessedIds_(key).filter(function (item) { return item && item !== want; });
+  ids.push(want);
+  if (ids.length > PROCESSED_ID_CAP) ids = ids.slice(ids.length - PROCESSED_ID_CAP);
+  PropertiesService.getScriptProperties().setProperty(key, JSON.stringify(ids));
+}
+
+function coupleRowFields_(sh, row) {
+  var headers = headerRow_(sh);
+  var width = Math.max(headers.length, 1);
+  var values = sh.getRange(row, 1, 1, width).getValues()[0];
+  var display = sh.getRange(row, 1, 1, width).getDisplayValues()[0];
+  return {
+    headers: headers,
+    get: function (name) {
+      var i = headers.indexOf(name);
+      return i === -1 ? '' : values[i];
+    },
+    txt: function (name) {
+      var i = headers.indexOf(name);
+      return i === -1 ? '' : String(display[i] == null ? '' : display[i]).trim();
+    }
+  };
+}
+
+function putCoupleField_(sh, row, header, value) {
+  var headers = headerRow_(sh);
+  var i = headers.indexOf(header);
+  if (i === -1) return false;
+  sh.getRange(row, i + 1).setValue(value);
+  return true;
+}
+
+function tickCoupleBookingTask_(sh, row, taskName) {
+  var fields = coupleRowFields_(sh, row);
+  if (fields.headers.indexOf('Booking tasks') === -1) return false;
+  var tasks = jsonObject_(fields.get('Booking tasks'));
+  tasks[taskName] = true;
+  putCoupleField_(sh, row, 'Booking tasks', JSON.stringify(tasks));
+  return true;
+}
+
+function findCoupleByNameAndDate_(names, eventDate) {
+  var sh = couplesSheet_();
+  var last = sh.getLastRow();
+  if (last < 2) return null;
+  var headers = headerRow_(sh);
+  var nameCol = headers.indexOf('Couple Names');
+  var dateCol = headers.indexOf('Event Date');
+  var closedCol = headers.indexOf('Status');
+  if (nameCol === -1 || dateCol === -1) return null;
+  var values = sh.getRange(2, 1, last - 1, headers.length).getValues();
+  var display = sh.getRange(2, 1, last - 1, headers.length).getDisplayValues();
+  var hits = [];
+  for (var i = 0; i < values.length; i++) {
+    if (closedCol >= 0 && norm_(values[i][closedCol]) === 'closed') continue;
+    var rowNames = String(values[i][nameCol] == null ? '' : values[i][nameCol]).trim();
+    var rowDate = dayOf_(values[i][dateCol], display[i][dateCol]);
+    if (coupleNamesMatch_(rowNames, names) && rowDate === eventDate) {
+      hits.push({ sheet: sh, row: i + 2, names: rowNames, date: rowDate });
+    }
+  }
+  if (hits.length !== 1) return null;
+  return hits[0];
+}
+
+function signedContractPdf_(message) {
+  var attachments = [];
+  try { attachments = message.getAttachments() || []; } catch (err) { attachments = []; }
+  for (var i = 0; i < attachments.length; i++) {
+    var blob = attachments[i];
+    var name = '';
+    var type = '';
+    try { name = String(blob.getName() || ''); } catch (nameErr) {}
+    try { type = String(blob.getContentType() || ''); } catch (typeErr) {}
+    if (/pdf/i.test(type) || /\.pdf$/i.test(name)) return blob;
+  }
+  return null;
+}
+
+function saveSignedContractPdf_(couple, blob, parsed) {
+  var fields = coupleRowFields_(couple.sheet, couple.row);
+  var eventType = fields.txt('Event Type') || fields.txt('Gig type') || 'Wedding';
+  var plan = {
+    eventIso: parsed.eventDate,
+    names: couple.names || parsed.names,
+    eventType: eventType
+  };
+  var folders = contractFolderFor_(plan, {});
+  var fileName = 'Signed Contract \u2013 ' + contractSafeFileName_(plan.names) + ' (' + plan.eventIso + ').pdf';
+  try { blob.setName(fileName); } catch (nameErr) {}
+  var file = folders.contract.createFile(blob);
+  try { file.setName(fileName); } catch (renameErr) {}
+  return file.getUrl();
+}
+
+function signedContractDraftBodies_(names, token) {
+  var greeting = brochureDraftGreeting_(null, names);
+  var link = couplePlannerLink_(token);
+  var text = [
+    greeting,
+    '',
+    'Thank you for signing the contract. Your planner is ready whenever you are:',
+    '',
+    link,
+    '',
+    'You can submit the retainer there. Pay by bank transfer (ACH) to save 1%, or pay by card right from the planner.',
+    '',
+    'Best,',
+    'Anders'
+  ].join('\n');
+  var html = [
+    htmlEscape_(greeting),
+    '',
+    'Thank you for signing the contract. Your planner is ready whenever you are:',
+    '',
+    '<a href="' + htmlEscape_(link) + '">' + htmlEscape_(link) + '</a>',
+    '',
+    'You can submit the retainer there. Pay by bank transfer (ACH) to save 1%, or pay by card right from the planner.',
+    '',
+    'Best,',
+    'Anders'
+  ].join('<br>');
+  return { text: text, html: html, subject: 'Thank you for signing' };
+}
+
+function retainerReceivedDraftBodies_(names, token) {
+  var greeting = brochureDraftGreeting_(null, names);
+  var link = couplePlannerLink_(token);
+  var text = [
+    greeting,
+    '',
+    'Thank you \u2014 your retainer is received, and your date is officially locked in.',
+    '',
+    'You can use your planner for the timeline and song requests:',
+    '',
+    link,
+    '',
+    'Best,',
+    'Anders'
+  ].join('\n');
+  var html = [
+    htmlEscape_(greeting),
+    '',
+    'Thank you \u2014 your retainer is received, and your date is officially locked in.',
+    '',
+    'You can use your planner for the timeline and song requests:',
+    '',
+    '<a href="' + htmlEscape_(link) + '">' + htmlEscape_(link) + '</a>',
+    '',
+    'Best,',
+    'Anders'
+  ].join('<br>');
+  return { text: text, html: html, subject: 'Your date is locked in' };
+}
+
+function draftCoupleReply_(email, bodies) {
+  var want = String(email || '').trim();
+  if (!want) return { created: false };
+  return createBrochureSelectionReplyDraft_(want, bodies.subject, bodies.text, bodies.html);
+}
+
+function firstCoupleEmail_(fields) {
+  var emails = coupleClientEmails_({ clientEmail: fields.txt('Client email') });
+  return emails.length ? emails[0] : '';
+}
+
+/**
+ * Detect Google Docs eSignature completion emails, file the signed PDF,
+ * update the Couples row, and leave an unsent Gmail reply draft.
+ */
+function syncSignedContracts_() {
+  var processed = processedIdSet_(PROCESSED_ESIGN_MSG_IDS);
+  var checked = 0;
+  var saved = 0;
+  var skipped = 0;
+  var errors = 0;
+  var threads = [];
+  try {
+    threads = GmailApp.search('from:esignature-noreply@google.com subject:"eSigned Document Ready"', 0, 50) || [];
+  } catch (err) {
+    Logger.log('syncSignedContracts_: Gmail search failed: ' + (err && err.message ? err.message : err));
+    return { ok: false, checked: 0, saved: 0, skipped: 0, errors: 1 };
+  }
+
+  for (var t = 0; t < threads.length; t++) {
+    var messages = [];
+    try { messages = threads[t].getMessages() || []; } catch (msgErr) { messages = []; }
+    for (var m = 0; m < messages.length; m++) {
+      var message = messages[m];
+      var id = '';
+      try { if (message.isDraft && message.isDraft()) continue; } catch (draftErr) {}
+      try { id = String(message.getId() || ''); } catch (idErr) { id = ''; }
+      if (!id || processed[id]) continue;
+      var from = '';
+      var subject = '';
+      try { from = String(message.getFrom() || ''); } catch (fromErr) {}
+      try { subject = String(message.getSubject() || ''); } catch (subErr) {}
+      if (from.toLowerCase().indexOf('esignature-noreply@google.com') === -1) continue;
+      if (subject.toLowerCase().indexOf('esigned document ready') === -1) continue;
+      checked++;
+      try {
+        var parsed = parseEsignedContractSubject_(subject);
+        if (!parsed) {
+          Logger.log('syncSignedContracts_: could not parse subject for message ' + id);
+          rememberProcessedId_(PROCESSED_ESIGN_MSG_IDS, id);
+          processed[id] = true;
+          skipped++;
+          continue;
+        }
+        var couple = findCoupleByNameAndDate_(parsed.names, parsed.eventDate);
+        if (!couple) {
+          Logger.log('syncSignedContracts_: no unique Couples row for ' + parsed.names + ' ' + parsed.eventDate);
+          skipped++;
+          continue;
+        }
+        var fields = coupleRowFields_(couple.sheet, couple.row);
+        var token = fields.txt('Token');
+        var existingLink = plannerContractUrl_(fields.txt('Contract link'));
+        var tasks = normalizedTasks_(jsonObject_(fields.get('Booking tasks')));
+        var alreadySigned = tasks['Contract signed & linked to card'] === true && existingLink;
+        var pdfUrl = existingLink;
+        if (!alreadySigned) {
+          var pdf = signedContractPdf_(message);
+          if (!pdf) {
+            Logger.log('syncSignedContracts_: signed PDF missing on message ' + id);
+            skipped++;
+            continue;
+          }
+          pdfUrl = saveSignedContractPdf_(couple, pdf, parsed);
+          putCoupleField_(couple.sheet, couple.row, 'Contract link', pdfUrl);
+          tickCoupleBookingTask_(couple.sheet, couple.row, 'Contract signed & linked to card');
+          if (!fields.txt('Retainer')) {
+            Logger.log('syncSignedContracts_: Retainer is blank for ' + parsed.names + '; leaving the sheet unchanged.');
+          }
+        }
+        SpreadsheetApp.flush();
+        var email = firstCoupleEmail_(coupleRowFields_(couple.sheet, couple.row));
+        if (email && token) draftCoupleReply_(email, signedContractDraftBodies_(couple.names || parsed.names, token));
+        rememberProcessedId_(PROCESSED_ESIGN_MSG_IDS, id);
+        processed[id] = true;
+        saved++;
+      } catch (err) {
+        errors++;
+        Logger.log('syncSignedContracts_: message ' + id + ' failed: ' + (err && err.message ? err.message : err));
+      }
+    }
+  }
+
+  Logger.log('syncSignedContracts_: checked ' + checked + ', saved ' + saved + ', skipped ' + skipped + (errors ? ', errors ' + errors : ''));
+  return { ok: errors === 0, checked: checked, saved: saved, skipped: skipped, errors: errors };
+}
+
+/** On-demand helper for the Apps Script editor. Does not send email. */
+function syncSignedContracts() {
+  return syncSignedContracts_();
+}
+
+function stripeProductName_(kind, names, method) {
+  var label = kind === 'balance' ? 'Wedding Music Balance' : 'Wedding Music Retainer';
+  var who = String(names || '').trim() || 'Couple';
+  var title = label + ' \u2014 ' + who;
+  if (method === 'ach') title += ' (1% ACH discount)';
+  return title;
+}
+
+function coupleCheckoutRecord_(token) {
+  var couple = findCouple_(token);
+  if (!couple) return null;
+  var fields = coupleRowFields_(couple.sheet, couple.row);
+  return {
+    couple: couple,
+    fields: fields,
+    token: couple.token,
+    names: couple.names,
+    email: firstCoupleEmail_(fields),
+    retainer: paymentAmountDollars_(fields.txt('Retainer') || fields.get('Retainer')),
+    balance: paymentAmountDollars_(fields.txt('Balance') || fields.get('Balance')),
+    retainerPaid: yesFlag_(fields.get('Retainer paid')),
+    balancePaid: yesFlag_(fields.get('Balance paid'))
+  };
+}
+
+function stripeFormBody_(fields) {
+  return Object.keys(fields).map(function (key) {
+    return encodeURIComponent(key) + '=' + encodeURIComponent(fields[key]);
+  }).join('&');
+}
+
+function stripeApi_(method, path, secret, fields) {
+  var options = {
+    method: method,
+    headers: { Authorization: 'Bearer ' + secret },
+    muteHttpExceptions: true
+  };
+  if (fields) {
+    options.payload = stripeFormBody_(fields);
+    options.contentType = 'application/x-www-form-urlencoded';
+  }
+  var response = UrlFetchApp.fetch('https://api.stripe.com' + path, options);
+  var code = response.getResponseCode();
+  var text = response.getContentText() || '';
+  var parsed = null;
+  try { parsed = JSON.parse(text); } catch (err) { parsed = null; }
+  return { code: code, body: parsed, text: text };
+}
+
+/**
+ * Create a Stripe Checkout Session for a couple retainer or balance.
+ * Never charges a card itself; the couple finishes payment on Stripe.
+ */
+function stripeCheckout_(body) {
+  var secret = stripeSecretKey_();
+  if (!secret) return { ok: false, error: 'Stripe is not configured yet.' };
+  var token = String((body && (body.token || body.c)) || '').trim();
+  var kind = String((body && body.kind) || '').trim();
+  var method = String((body && body.method) || '').trim();
+  if (!token) return { ok: false, error: 'invalid_token' };
+  if (kind !== 'retainer' && kind !== 'balance') return { ok: false, error: 'invalid_kind' };
+  if (method !== 'ach' && method !== 'card') return { ok: false, error: 'invalid_method' };
+
+  var record = coupleCheckoutRecord_(token);
+  if (!record) return { ok: false, error: 'invalid_token' };
+
+  var amount = kind === 'balance' ? record.balance : record.retainer;
+  var alreadyPaid = kind === 'balance' ? record.balancePaid : record.retainerPaid;
+  if (!(amount > 0)) return { ok: false, error: 'Payment amount is missing.' };
+  if (alreadyPaid) return { ok: false, error: 'This payment is already marked paid.' };
+  if (kind === 'balance' && !record.retainerPaid) return { ok: false, error: 'The retainer needs to be paid first.' };
+
+  var cents = stripeCheckoutCents_(amount, method);
+  if (!(cents > 0)) return { ok: false, error: 'Payment amount is missing.' };
+
+  var fields = {
+    mode: 'payment',
+    'payment_method_types[0]': method === 'ach' ? 'us_bank_account' : 'card',
+    'line_items[0][price_data][currency]': 'usd',
+    'line_items[0][price_data][unit_amount]': String(cents),
+    'line_items[0][price_data][product_data][name]': stripeProductName_(kind, record.names, method),
+    'line_items[0][quantity]': '1',
+    client_reference_id: token,
+    'metadata[token]': token,
+    'metadata[kind]': kind,
+    'metadata[method]': method,
+    'metadata[base_amount]': String(amount),
+    success_url: couplePlannerLink_(token) + '&payment=success&kind=' + encodeURIComponent(kind) + '&method=' + encodeURIComponent(method),
+    cancel_url: couplePlannerLink_(token) + '&payment=cancelled'
+  };
+  if (method === 'ach') {
+    fields['payment_method_options[us_bank_account][financial_connections][permissions][0]'] = 'payment_method';
+  }
+  if (record.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(record.email)) fields.customer_email = record.email;
+
+  var result = stripeApi_('post', '/v1/checkout/sessions', secret, fields);
+  if (result.code < 200 || result.code >= 300 || !result.body || !result.body.url) {
+    var stripeError = result.body && result.body.error && result.body.error.message ? result.body.error.message : 'checkout_failed';
+    Logger.log('stripeCheckout_: Stripe returned ' + result.code);
+    return { ok: false, error: stripeError };
+  }
+  return { ok: true, url: result.body.url, sessionId: result.body.id };
+}
+
+function applyPaidRetainer_(record) {
+  var sh = record.couple.sheet;
+  var row = record.couple.row;
+  putCoupleField_(sh, row, 'Retainer paid', 'Yes');
+  var status = leadStage_(record.fields.get('Booking status'));
+  if (status !== 'Booked' && status !== 'Completed') putCoupleField_(sh, row, 'Booking status', 'Booked');
+  if (!record.fields.txt('Date booked')) putCoupleField_(sh, row, 'Date booked', todayIso_());
+  tickCoupleBookingTask_(sh, row, 'Retainer received');
+  SpreadsheetApp.flush();
+  if (record.token) {
+    try { syncLeadFromCouple_(record.token); } catch (err) {
+      Logger.log('syncStripePayments_: lead sync failed: ' + (err && err.message ? err.message : err));
+    }
+  }
+  if (record.email) draftCoupleReply_(record.email, retainerReceivedDraftBodies_(record.names, record.token));
+}
+
+function applyPaidBalance_(record) {
+  var sh = record.couple.sheet;
+  var row = record.couple.row;
+  putCoupleField_(sh, row, 'Balance paid', 'Yes');
+  var retainerPaid = record.retainerPaid || yesFlag_(coupleRowFields_(sh, row).get('Retainer paid'));
+  if (retainerPaid) putCoupleField_(sh, row, 'Total fee paid', 'Yes');
+  SpreadsheetApp.flush();
+}
+
+/**
+ * Poll recent Checkout Sessions and mark a Couples payment paid only after
+ * Stripe reports payment_status === 'paid'. ACH can stay unpaid while processing.
+ */
+function syncStripePayments_() {
+  var secret = stripeSecretKey_();
+  if (!secret) return { ok: true, skipped: true, checked: 0, paid: 0 };
+  var processed = processedIdSet_(PROCESSED_STRIPE_SESSION_IDS);
+  var result = stripeApi_('get', '/v1/checkout/sessions?limit=50', secret);
+  if (result.code < 200 || result.code >= 300 || !result.body) {
+    Logger.log('syncStripePayments_: Stripe list failed with ' + result.code);
+    return { ok: false, checked: 0, paid: 0 };
+  }
+  var sessions = Array.isArray(result.body.data) ? result.body.data : [];
+  var checked = 0;
+  var paid = 0;
+  var errors = 0;
+  for (var i = 0; i < sessions.length; i++) {
+    var session = sessions[i] || {};
+    var id = String(session.id || '').trim();
+    if (!id || processed[id]) continue;
+    if (!stripeSessionShouldFulfill_(session)) continue;
+    checked++;
+    try {
+      var token = String(session.metadata.token || '').trim();
+      var kind = String(session.metadata.kind || '').trim();
+      var record = coupleCheckoutRecord_(token);
+      if (!record) {
+        Logger.log('syncStripePayments_: no couple for session ' + id);
+        continue;
+      }
+      if (kind === 'retainer') {
+        if (!record.retainerPaid) applyPaidRetainer_(record);
+      } else if (kind === 'balance') {
+        if (!record.balancePaid) applyPaidBalance_(record);
+      } else {
+        rememberProcessedId_(PROCESSED_STRIPE_SESSION_IDS, id);
+        processed[id] = true;
+        continue;
+      }
+      rememberProcessedId_(PROCESSED_STRIPE_SESSION_IDS, id);
+      processed[id] = true;
+      paid++;
+    } catch (err) {
+      errors++;
+      Logger.log('syncStripePayments_: session ' + id + ' failed: ' + (err && err.message ? err.message : err));
+    }
+  }
+  Logger.log('syncStripePayments_: checked ' + checked + ', paid ' + paid + (errors ? ', errors ' + errors : ''));
+  return { ok: errors === 0, checked: checked, paid: paid, errors: errors };
+}
+
+/** On-demand helper for the Apps Script editor. Does not send email. */
+function syncStripePayments() {
+  return syncStripePayments_();
 }
 

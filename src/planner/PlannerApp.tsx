@@ -1,5 +1,15 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
-import { isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerLoadSuccess, type PlannerPayment } from './api'
+import { isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, startStripeCheckout, uploadFloorPlan, uploadTimelinePdf, type PlannerContract, type PlannerLoadSuccess, type PlannerPayment } from './api'
+import { contractIsSigned, contractStatusCopy } from './contract'
+import {
+  achSavingsDollars,
+  checkoutDollars,
+  checkoutDue,
+  formatCheckoutMoney,
+  paymentSuccessCopy,
+  type CheckoutKind,
+  type CheckoutMethod,
+} from './checkout'
 import { cachedPhotoIsCurrent, deleteCachedPhoto, photoKeyFromSource, readCachedPhoto, writeCachedPhoto } from '../photoCache'
 import { plannerHasLocalEdits, preservePlannerEdits } from './preserveEdits'
 import ParentDanceList from './ParentDanceList'
@@ -322,6 +332,9 @@ function BasicsCard({
   lockOverride,
   lockDays,
   payment,
+  contract,
+  token,
+  fixture = false,
   nameLabel = 'Names',
   showTeam = true,
   adminEditing = false,
@@ -333,10 +346,15 @@ function BasicsCard({
   lockOverride: string
   lockDays: number
   payment: PlannerPayment | null
+  contract: PlannerContract | null
+  token: string
+  fixture?: boolean
   nameLabel?: string
   showTeam?: boolean
   adminEditing?: boolean
 }) {
+  const [checkoutBusy, setCheckoutBusy] = useState<CheckoutMethod | null>(null)
+  const [checkoutError, setCheckoutError] = useState('')
   const rows = [
     { label: nameLabel, value: basics.names },
     { label: 'Event type', value: basics.eventType },
@@ -376,6 +394,33 @@ function BasicsCard({
     balance ? { label: 'Balance paid', value: payment?.balancePaid ? 'Yes' : 'No' } : null,
     due ? { label: 'Balance due date', value: due } : null,
   ].filter((row): row is { label: string; value: string } => row !== null)
+  const dueCheckout = checkoutDue({
+    signed: contractIsSigned(contract),
+    retainer: payment?.retainer ?? '',
+    retainerPaid: payment?.retainerPaid === true,
+    balance: payment?.balance ?? '',
+    balancePaid: payment?.balancePaid === true,
+  })
+
+  async function openCheckout(kind: CheckoutKind, method: CheckoutMethod) {
+    setCheckoutError('')
+    if (fixture || !token) {
+      setCheckoutError('Open your personal planner link to pay the retainer or remaining balance.')
+      return
+    }
+    setCheckoutBusy(method)
+    const result = await startStripeCheckout(token, kind, method)
+    if (!result.ok) {
+      setCheckoutBusy(null)
+      setCheckoutError(
+        result.error === 'Stripe is not configured yet.'
+          ? 'Online payment is not available yet. Please contact Anders.'
+          : "We couldn't open checkout. Please try again, or contact Anders.",
+      )
+      return
+    }
+    window.location.assign(result.url)
+  }
 
   return (
     <div className="planner-basics">
@@ -398,6 +443,51 @@ function BasicsCard({
             </div>
           ))}
         </dl>
+      )}
+      <div className="planner-contract">
+        <h3>Contract</h3>
+        <p>
+          {contractStatusCopy(contract?.status ?? 'pending')}
+          {contract?.link ? (
+            <>
+              {' · '}
+              <a href={contract.link} target="_blank" rel="noopener noreferrer">
+                Open
+              </a>
+            </>
+          ) : null}
+        </p>
+      </div>
+      {dueCheckout && (
+        <div className="planner-pay">
+          <h3>{dueCheckout.kind === 'balance' ? 'Remaining balance' : 'Retainer'}</h3>
+          <div className="planner-pay__buttons">
+            <button
+              type="button"
+              className="planner-pay__ach"
+              disabled={checkoutBusy !== null}
+              onClick={() => void openCheckout(dueCheckout.kind, 'ach')}
+            >
+              {checkoutBusy === 'ach'
+                ? 'Opening secure checkout...'
+                : `Pay by Bank Transfer (ACH, 1% off) — ${formatCheckoutMoney(checkoutDollars(dueCheckout.amount, 'ach'))}`}
+              {checkoutBusy !== 'ach' && (
+                <span className="planner-pay__save">Save {formatCheckoutMoney(achSavingsDollars(dueCheckout.amount))}</span>
+              )}
+            </button>
+            <button
+              type="button"
+              className="planner-pay__card"
+              disabled={checkoutBusy !== null}
+              onClick={() => void openCheckout(dueCheckout.kind, 'card')}
+            >
+              {checkoutBusy === 'card'
+                ? 'Opening secure checkout...'
+                : `Pay by Card — ${formatCheckoutMoney(checkoutDollars(dueCheckout.amount, 'card'))}`}
+            </button>
+          </div>
+          {checkoutError ? <p className="planner-pay__error">{checkoutError}</p> : null}
+        </div>
       )}
       <p className="planner-basics__note">Need to change something here? Just let Anders know.</p>
     </div>
@@ -837,6 +927,7 @@ function plannerView(result: PlannerLoadSuccess, preview: BookedServices | null)
     lockDays: result.lockDays ?? (result.gigType === 'Party' || result.gigType === 'Corporate' ? 3 : 7),
     lastUpdated: result.lastUpdated,
     payment: result.payment ?? null,
+    contract: result.contract ?? null,
   }
 }
 
@@ -876,6 +967,15 @@ export default function PlannerApp() {
   const [songNotices, setSongNotices] = useState<Record<string, { kind: 'text'; text: string } | { kind: 'picker'; options: string[] }>>({})
   const [basics, setBasics] = useState<PlannerBasics>(cachedView?.basics ?? EMPTY_BASICS)
   const [payment, setPayment] = useState<PlannerPayment | null>(cachedView?.payment ?? null)
+  const [contract, setContract] = useState<PlannerContract | null>(cachedView?.contract ?? null)
+  const paymentReturn = (() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('payment') !== 'success') return null
+    return {
+      kind: params.get('kind') === 'balance' ? 'balance' : 'retainer',
+      method: params.get('method') === 'ach' ? 'ach' : 'card',
+    }
+  })()
   const [fields, setFields] = useState<Record<string, string>>(openingDraft.fields)
   const [savedFields, setSavedFields] = useState<Record<string, string>>(() => cachedView?.fields ?? emptyFields(plannerFieldKeys))
   const [draftNote, setDraftNote] = useState(openingDraft.restored)
@@ -976,6 +1076,7 @@ export default function PlannerApp() {
       setTimelinePdf(view.timelinePdf)
       setBasics(view.basics)
       setPayment(view.payment)
+      setContract(view.contract)
       setServices(view.services)
       setGenderNeutral(view.genderNeutral)
       setBookingStatus(view.bookingStatus)
@@ -1483,6 +1584,11 @@ export default function PlannerApp() {
 
             {copy === 'updating' && <p className="planner-hold-note">Updating…</p>}
             {copy === 'offline' && <p className="planner-hold-note">Offline, showing saved copy</p>}
+            {paymentReturn && (
+              <p className="planner-pay-banner" role="status">
+                {paymentSuccessCopy(paymentReturn.kind, paymentReturn.method)}
+              </p>
+            )}
             <form
               className={`planner-form${locked ? ' is-locked' : ''}`}
               data-suggestions={suggestionsReady ? 'ready' : 'loading'}
@@ -1573,7 +1679,7 @@ export default function PlannerApp() {
                       ),
                     )}
                   {section.id === 'basics' && (
-                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} payment={payment} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} adminEditing={adminEditing} />
+                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} payment={payment} contract={contract} token={token} fixture={Boolean(fixtureKind)} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} adminEditing={adminEditing} />
                   )}
                   {section.id === 'photo-booth' && (
                     <PhotoBoothPanel
