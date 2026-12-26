@@ -5343,3 +5343,126 @@ function notifyInquiry_(info, draft) {
   }
 }
 
+/* ---------- Inquiry reply sync (Gmail → Follow up) ---------- */
+
+/** Calendar day `days` before todayIso_(), as yyyy-MM-dd. */
+function isoDaysAgo_(days) {
+  var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(todayIso_() || '').trim());
+  if (!match) return todayIso_();
+  var utc = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  utc -= (Number(days) || 0) * 24 * 60 * 60 * 1000;
+  return Utilities.formatDate(new Date(utc), 'UTC', 'yyyy-MM-dd');
+}
+
+/** Inquiry start date from Stage date, or 30 days ago when that cell is blank. */
+function inquiryStageDate_(value, shown) {
+  var iso = dayOf_(value, shown);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  return isoDaysAgo_(30);
+}
+
+/** True when a To/Cc header contains this address, ignoring case. */
+function recipientsHaveEmail_(field, email) {
+  var want = String(email || '').trim().toLowerCase();
+  var text = String(field || '').toLowerCase();
+  if (!want || !text) return false;
+  var escaped = want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('(^|[^a-z0-9._%+\\-])' + escaped + '([^a-z0-9._%+\\-]|$)').test(text);
+}
+
+/**
+ * True when Gmail has a non-draft sent message to `email` on or after `stageDate`.
+ * Search is limited to the last 30 days; the Stage date check drops older threads.
+ */
+function inquiryHasSentReply_(email, stageDate) {
+  var threads = GmailApp.search('in:sent to:' + email + ' newer_than:30d', 0, 5);
+  for (var t = 0; t < threads.length; t++) {
+    var messages = threads[t].getMessages();
+    for (var m = 0; m < messages.length; m++) {
+      var msg = messages[m];
+      if (msg.isDraft()) continue;
+      if (!recipientsHaveEmail_(msg.getTo(), email) && !recipientsHaveEmail_(msg.getCc(), email)) continue;
+      var sent = Utilities.formatDate(msg.getDate(), sheetTz_(), 'yyyy-MM-dd');
+      if (sent >= stageDate) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Time-driven sync: any Inquiry lead Anders has emailed since Stage date moves to Follow up.
+ * Run installInquiryReplyTrigger once from the editor to schedule this every 5 minutes.
+ */
+function syncRepliedInquiries() {
+  var checked = 0;
+  var moved = 0;
+  var errors = 0;
+  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  var sh = ss.getSheetByName(COUPLES_SHEET);
+  if (!sh) {
+    Logger.log('syncRepliedInquiries: Couples sheet is missing.');
+    return { ok: true, checked: 0, moved: 0 };
+  }
+  ensureHeaders_(sh, ['Stage date', 'Client email']);
+  var headers = headerRow_(sh);
+  var last = sh.getLastRow();
+  if (last < 2) {
+    Logger.log('syncRepliedInquiries: checked 0, moved 0');
+    return { ok: true, checked: 0, moved: 0 };
+  }
+
+  var statusCol = headers.indexOf('Booking status');
+  var stageDateCol = headers.indexOf('Stage date');
+  var closedCol = headers.indexOf('Status');
+  var values = sh.getRange(2, 1, last - 1, headers.length).getValues();
+  var display = sh.getRange(2, 1, last - 1, headers.length).getDisplayValues();
+  var couples = [];
+  values.forEach(function (row, index) {
+    if (closedCol >= 0 && norm_(row[closedCol]) === 'closed') return;
+    var get = function (h) { var idx = headers.indexOf(h); return idx === -1 ? '' : row[idx]; };
+    var txt = function (h) { var idx = headers.indexOf(h); return idx === -1 ? '' : String(display[index][idx] == null ? '' : display[index][idx]).trim(); };
+    var dateCol = headers.indexOf('Event Date');
+    var summary = coupleSummary_(get, txt, dayOf_(get('Event Date'), dateCol === -1 ? '' : display[index][dateCol]));
+    summary.row = index + 2;
+    couples.push(summary);
+  });
+  overlayLeadStages_(couples);
+
+  for (var c = 0; c < couples.length; c++) {
+    var couple = couples[c];
+    if (leadStage_(couple.bookingStatus) !== 'Inquiry') continue;
+    var email = String(couple.clientEmail || '').trim();
+    if (!email) continue;
+    checked++;
+    try {
+      var stageDate = inquiryStageDate_('', couple.stageDate);
+      if (!inquiryHasSentReply_(email, stageDate)) continue;
+
+      if (statusCol >= 0) sh.getRange(couple.row, statusCol + 1).setValue('Follow up');
+      if (stageDateCol >= 0) {
+        sh.getRange(couple.row, stageDateCol + 1).setNumberFormat('@');
+        sh.getRange(couple.row, stageDateCol + 1).setValue(todayIso_());
+      }
+      SpreadsheetApp.flush();
+      if (couple.token) syncLeadFromCouple_(couple.token);
+      moved++;
+    } catch (err) {
+      errors++;
+      Logger.log('syncRepliedInquiries: row ' + couple.row + ' failed: ' + (err && err.message ? err.message : err));
+    }
+  }
+
+  Logger.log('syncRepliedInquiries: checked ' + checked + ', moved ' + moved + (errors ? ', errors ' + errors : ''));
+  return { ok: true, checked: checked, moved: moved };
+}
+
+/** Idempotent installer for the 5-minute Inquiry reply trigger. Run once from the editor. */
+function installInquiryReplyTrigger() {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'syncRepliedInquiries') ScriptApp.deleteTrigger(triggers[i]);
+  }
+  ScriptApp.newTrigger('syncRepliedInquiries').timeBased().everyMinutes(5).create();
+  Logger.log('Installed syncRepliedInquiries to run every 5 minutes.');
+}
+
