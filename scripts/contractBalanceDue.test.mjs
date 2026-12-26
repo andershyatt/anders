@@ -16,8 +16,15 @@ function loadContractApi() {
   const context = {
     Utilities: {
       formatDate(date, _tz, pattern) {
-        if (pattern !== 'yyyy-MM-dd') throw new Error('unexpected date pattern: ' + pattern)
-        return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate())
+        if (pattern === 'yyyy-MM-dd') {
+          return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate())
+        }
+        if (pattern === 'EEEE, MMMM d, yyyy') {
+          const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+          const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+          return weekdays[date.getUTCDay()] + ', ' + months[date.getUTCMonth()] + ' ' + date.getUTCDate() + ', ' + date.getUTCFullYear()
+        }
+        throw new Error('unexpected date pattern: ' + pattern)
       },
     },
     Logger: { log() {} },
