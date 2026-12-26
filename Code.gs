@@ -3758,12 +3758,13 @@ function applyBrochurePipeline_(body) {
  * Package builder (/brochure/) "Send my selections".
  * Emails the couple's package, add-ons, estimate, timeline answers and notes to NOTIFY_EMAIL,
  * with Reply-To set to the couple's email so Anders can reply directly.
- * Then emails the couple a confirmation with a summary of their selections (Reply-To Anders).
+ * Does not email the couple. Anders reviews the unsent Gmail reply draft and sends it himself.
  * If body.token matches a Couples row, Basic details and the Pipeline stage are updated.
  * eventDate arrives as YYYY-MM-DD. Prices arrive as numbers.
  *
  * The HTTP request validates, queues the payload, and returns immediately.
- * processBrochureQueue_ then runs the contract draft, both emails, and Pipeline sync.
+ * processBrochureQueue_ then runs the contract draft, Anders's notification email,
+ * the unsent Gmail reply draft, and Pipeline sync.
  */
 
 var BROCHURE_QUEUE_PREFIX = 'BROCHURE_QUEUE_';
@@ -3902,11 +3903,11 @@ function processBrochureQueue_() {
 }
 
 /**
- * UPDATED for contract autofill: same two emails as before, plus an automatic
- * draft contract and a Gmail reply draft for the couple. The contract link,
- * template, "Still to fill" list, and Gmail draft link are appended ONLY to
- * Anders's notification email, never to the couple's confirmation.
- * Draft creation is wrapped in try/catch so both emails still send if Drive/Docs
+ * Brochure submit work: Anders's notification email, an automatic draft contract,
+ * and an unsent Gmail reply draft for the couple. The contract link, template,
+ * "Still to fill" list, and Gmail draft link are appended ONLY to Anders's
+ * notification email. No automatic email is sent to the couple.
+ * Draft creation is wrapped in try/catch so Anders's email still sends if Drive/Docs
  * or Gmail fails. The Gmail reply is a draft only and is never sent automatically.
  */
 function runBrochureSelectionWork_(body) {
@@ -3936,11 +3937,6 @@ function runBrochureSelectionWork_(body) {
     var m = money_(price);
     return label + (m ? ' - ' + m : '');
   }
-  function num_(value) {
-    var n = Number(value);
-    return (value == null || value === '' || !isFinite(n)) ? null : n;
-  }
-
   var name = textOr_(body.coupleNames, '', 200);
   var rawDate = textOr_(body.eventDate, '', 40);
   var eventDate = rawDate ? friendlyDate_(rawDate) : '';
@@ -3963,7 +3959,7 @@ function runBrochureSelectionWork_(body) {
   var summary = textOr_(body.summaryText, '', 10000);
   var pageUrl = textOr_(body.pageUrl, '', 2000);
 
-  // ---------- 1) Notification to Anders (unchanged) ----------
+  // ---------- 1) Notification to Anders ----------
   var lines = [
     'Anders Hyatt Music - Package Builder Selections',
     '',
@@ -3995,15 +3991,13 @@ function runBrochureSelectionWork_(body) {
   if (summary) lines.push('', '----------', "Couple's summary as shown on the page:", '', summary);
   if (pageUrl) lines.push('', 'Sent from: ' + pageUrl);
 
-  // ---------- 1a) Auto-draft the contract (never blocks the emails) ----------
+  // ---------- 1a) Auto-draft the contract (never blocks Anders's email) ----------
   var draftLines = [];
-  var contractUrl = '';
   try {
     var draftInput = {};
     for (var dk in body) if (Object.prototype.hasOwnProperty.call(body, dk)) draftInput[dk] = body[dk];
     draftInput.email = email;
     var contractDraft = generateContractDraft_(draftInput);
-    if (contractDraft && contractDraft.url) contractUrl = String(contractDraft.url).trim();
     draftLines = contractDraftEmailLines_(contractDraft, null);
   } catch (draftErr) {
     try { draftLines = contractDraftEmailLines_(null, draftErr); }
@@ -4011,17 +4005,11 @@ function runBrochureSelectionWork_(body) {
   }
   lines = lines.concat(draftLines);
 
-  // ---------- 1b) Gmail reply draft for the couple (never blocks the emails) ----------
+  // ---------- 1b) Unsent Gmail reply draft for the couple (never blocks Anders's email) ----------
   try {
     var gmailSubject = brochureSelectionDraftSubject_(eventDate);
-    var gmailFormat = {
-      yes: yes_,
-      hoursLabel: hoursLabel_,
-      withPrice: withPrice_,
-      money: money_
-    };
-    var gmailBody = brochureSelectionDraftBody_(body, name, packageName, contractUrl, gmailFormat);
-    var gmailHtml = brochureSelectionDraftHtmlBody_(body, name, packageName, contractUrl, gmailFormat);
+    var gmailBody = brochureSelectionDraftBody_(body, name);
+    var gmailHtml = brochureSelectionDraftHtmlBody_(body, name);
     var gmailDraft = createBrochureSelectionReplyDraft_(email, gmailSubject, gmailBody, gmailHtml);
     lines = lines.concat(brochureGmailDraftEmailLines_(gmailDraft));
   } catch (gmailErr) {
@@ -4033,61 +4021,7 @@ function runBrochureSelectionWork_(body) {
   var mail = { to: NOTIFY_EMAIL, subject: subject, body: lines.join('\n'), replyTo: email };
   MailApp.sendEmail(mail);
 
-  // ---------- 2) Confirmation to the couple ----------
-  // Sent after Anders's notification. If it ever fails, Anders already has the selections;
-  // the error is logged and the couple still sees "Selections sent!" on the page.
-  try {
-    var c = [];
-    c.push(name ? 'Hi ' + name + ',' : 'Hi there,');
-    c.push('');
-    c.push('Thank you for sending over your selections! We\'ll get back to you soon with a proposal, customized based on the details you shared with us.');
-    c.push('');
-    c.push('Here\'s a summary of what you requested:');
-    c.push('');
-    c.push('Package: ' + withPrice_(packageName, body.packagePrice));
-    if (yes_(body.photoBooth)) c.push('Add-on: ' + withPrice_('Photo Booth', body.photoBoothPrice));
-    if (yes_(body.musicExtraHour)) c.push('Add-on: ' + withPrice_('Music overtime' + hoursLabel_(body.musicExtraHours), body.musicExtraHourPrice));
-    if (yes_(body.photoBooth) && yes_(body.photoBoothExtraHour)) c.push('Add-on: ' + withPrice_('Photo Booth overtime' + hoursLabel_(body.photoBoothExtraHours), body.photoBoothExtraHourPrice));
-
-    c.push('');
-    if (eventDate) c.push('Wedding date: ' + eventDate);
-    if (venue) c.push('Venue: ' + venue);
-    if (timelineText) {
-      c.push('Timing: ' + timelineText);
-    } else {
-      if (musicStart || musicEnd) c.push('Music timing: ' + (musicStart || '(not provided)') + ' \u2013 ' + (musicEnd || '(not provided)'));
-      if (yes_(body.photoBooth) && (boothStart || boothEnd)) c.push('Photo booth timing: ' + (boothStart || '(not provided)') + ' \u2013 ' + (boothEnd || '(not provided)'));
-    }
-
-    var totalN = num_(body.estimateTotal), retN = num_(body.retainer);
-    c.push('');
-    c.push('Estimated total: ' + (total || '(not provided)'));
-    c.push('Retainer to hold your date: ' + (retainer || '(not provided)'));
-    if (totalN !== null && retN !== null) c.push('Remaining balance (due one month prior to wedding): ' + money_(totalN - retN));
-
-    var coupleNotes = textOr_(body.notes, '', 5000);
-    if (coupleNotes) c.push('', 'Your notes:', coupleNotes);
-
-    c.push('');
-    c.push('This is an estimate; final pricing will be confirmed in your proposal.');
-    c.push('');
-    c.push('If you\'d like to change anything, just reply to this email.');
-    c.push('');
-    c.push('Cheers,');
-    c.push('Anders');
-    c.push('Anders Hyatt Music');
-    c.push('andershyattmusic.com');
-
-    MailApp.sendEmail({
-      to: email,
-      subject: 'Thanks for your selections' + (name ? ', ' + name : '') + '!',
-      body: c.join('\n'),
-      name: 'Anders Hyatt Music',
-      replyTo: 'anders@andershyattmusic.com'
-    });
-  } catch (err) {
-    Logger.log('brochureSelection_: confirmation email to couple failed for ' + email + ': ' + (err && err.message ? err.message : err));
-  }
+  // No automatic email to the couple. Anders sends the Gmail reply draft himself.
   try { applyBrochurePipeline_(body); }
   catch (pipeErr) {
     Logger.log('brochureSelection_: Pipeline update failed: ' + (pipeErr && pipeErr.message ? pipeErr.message : pipeErr));
@@ -4118,35 +4052,11 @@ function brochureDraftGreeting_(body, coupleNames) {
   return firsts ? 'Hi ' + firsts + ',' : 'Hi there,';
 }
 
-function brochureDraftEventTypeLabel_(body) {
-  body = body || {};
-  var raw = String(body.eventType || body.gigType || '').trim();
-  if (!raw && body.token) {
-    try {
-      var couple = findCouple_(String(body.token).trim());
-      if (couple) raw = String((couple.basics && couple.basics.eventType) || couple.gigType || '').trim();
-    } catch (err) {}
-  }
-  var gig = gigTypeOf_(raw);
-  if (gig === 'Party') return 'Party';
-  if (gig === 'Corporate') return 'Corporate Event';
-  return 'Wedding';
-}
-
-function brochureDraftContractTitle_(body, coupleNames) {
-  var firsts = coupleFirstNames_(brochureDraftNames_(body, coupleNames));
-  var eventType = brochureDraftEventTypeLabel_(body);
-  if (!firsts) return 'Your ' + eventType + ' Contract';
-  return firsts + '\'s ' + eventType + ' Contract';
-}
-
-function brochureSelectionDraftLines_(body, coupleNames, packageName, contractUrl, format) {
+function brochureSelectionDraftLines_(body, coupleNames) {
   var lines = [
     brochureDraftGreeting_(body, coupleNames),
     '',
-    'Thank you for sending over your selections! I\'ve reviewed everything and here is a proposal based on your choices:',
-    '',
-    String(contractUrl || '').trim() || '[INSERT CONTRACT LINK]',
+    'Thank you for sending over your selections! I\'ve reviewed everything and I\'m sending your proposal over separately via Google Docs for e-signature.',
     '',
     'Once the contract is signed and the first payment is in, your date is officially locked in. If there\'s anything you\'d like to discuss, just let me know.',
     '',
@@ -4160,16 +4070,13 @@ function brochureSelectionDraftLines_(body, coupleNames, packageName, contractUr
   return lines;
 }
 
-function brochureSelectionDraftBody_(body, coupleNames, packageName, contractUrl, format) {
-  return brochureSelectionDraftLines_(body, coupleNames, packageName, contractUrl, format).join('\n');
+function brochureSelectionDraftBody_(body, coupleNames) {
+  return brochureSelectionDraftLines_(body, coupleNames).join('\n');
 }
 
-function brochureSelectionDraftHtmlBody_(body, coupleNames, packageName, contractUrl, format) {
-  var url = String(contractUrl || '').trim();
-  var title = brochureDraftContractTitle_(body, coupleNames);
+function brochureSelectionDraftHtmlBody_(body, coupleNames) {
   var consultHtml = 'If you\'d like to chat through any details, either before or after booking, you can <a href="' + BROCHURE_CONSULTATION_CALL_URL + '">schedule a consultation call here</a>.';
-  return brochureSelectionDraftLines_(body, coupleNames, packageName, contractUrl, format).map(function (line) {
-    if (url && line === url) return '<a href="' + digestEscape_(url) + '">' + digestEscape_(title) + '</a>';
+  return brochureSelectionDraftLines_(body, coupleNames).map(function (line) {
     if (line === BROCHURE_CONSULTATION_CALL_LINE) return consultHtml;
     return digestEscape_(line);
   }).join('<br>');
@@ -4287,8 +4194,9 @@ function createBrochureSelectionReplyDraft_(email, subject, draftBody, htmlBody)
  *   runBrochureSelectionWork_(body) - auto-drafts on /brochure/ submit (queued from brochureSelection_).
  *
  * This block does not email or share anything with clients. The draft contract
- * link goes into Anders's notification email, and into the unsent Gmail reply
- * draft created by runBrochureSelectionWork_.
+ * link goes into Anders's notification email. The unsent Gmail reply draft
+ * created by runBrochureSelectionWork_ tells the couple the proposal will
+ * arrive separately via Google Docs for e-signature.
  * ========================================================================== */
 
 var CONTRACT_BOOKINGS_FOLDER_ID = '1pkTa09tUzbtjgZKnnFmGMsLapeDsng-p';
