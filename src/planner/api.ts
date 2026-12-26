@@ -91,6 +91,7 @@ function bookingStatusText(value: unknown): string {
     value === 'Inquiry' ||
     value === 'Follow up' ||
     value === 'Brochure sent' ||
+    value === 'Brochure submitted' ||
     value === 'Contract sent' ||
     value === 'Archive'
   ) {

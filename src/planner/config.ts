@@ -22,3 +22,10 @@ export function plannerLink(token: string, fromPipeline = false): string {
   if (fromPipeline) url.searchParams.set('from', 'pipeline')
   return url.toString()
 }
+
+/** Personal brochure URL: https://andershyattmusic.com/brochure/?c=TOKEN */
+export function brochureLink(token: string): string {
+  const url = new URL('/brochure/', SITE_ORIGIN)
+  url.searchParams.set('c', token)
+  return url.toString()
+}
