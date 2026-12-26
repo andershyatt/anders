@@ -9,12 +9,17 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const source = readFileSync(join(root, 'Code.gs'), 'utf8')
 const CONSULT_URL = 'https://calendar.app.google/BjbJd19PsrgPRLuj7'
 const CONSULT_HTML =
-  'If you\'d like to chat through any details\u2014either before or after booking\u2014you can <a href="' +
+  'If you\'d like to chat through any details, either before or after booking, you can <a href="' +
   CONSULT_URL +
   '">schedule a consultation call here</a>.'
 const CONSULT_TEXT =
-  'If you\'d like to chat through any details\u2014either before or after booking\u2014you can schedule a consultation call here: ' +
+  'If you\'d like to chat through any details, either before or after booking, you can schedule a consultation call here: ' +
   CONSULT_URL
+const INTRO =
+  'Thank you for sending over your selections! I\'ve reviewed everything and here is a proposal based on your choices:'
+const LOCK_IN =
+  'Once the contract is signed and the first payment is in, your date is officially locked in. If there\'s anything you\'d like to discuss, just let me know.'
+const CLOSING = 'I look forward to hearing from you!'
 
 function loadDraftApi(gmail) {
   const context = {
@@ -37,22 +42,11 @@ function loadDraftApi(gmail) {
 
 const api = loadDraftApi()
 
-function money(value) {
-  const n = Number(value)
-  if (value == null || value === '' || !Number.isFinite(n)) return ''
-  return '$' + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-}
-
-function withPrice(label, price) {
-  const m = money(price)
-  return label + (m ? ' - ' + m : '')
-}
-
 const format = {
   yes: (value) => value === true || value === 'true',
   hoursLabel: () => '',
-  withPrice,
-  money,
+  withPrice: (label) => label,
+  money: () => '',
 }
 
 function draftBodies(body, coupleNames, packageName, contractUrl) {
@@ -62,7 +56,45 @@ function draftBodies(body, coupleNames, packageName, contractUrl) {
   }
 }
 
-test('HTML contract link uses first names, event type, and escaped href', () => {
+function expectedText(greeting, contractLine) {
+  return [
+    greeting,
+    '',
+    INTRO,
+    '',
+    contractLine,
+    '',
+    LOCK_IN,
+    '',
+    CONSULT_TEXT,
+    '',
+    CLOSING,
+    '',
+    'Best,',
+    'Anders',
+  ].join('\n')
+}
+
+function expectedHtml(greeting, contractHtml) {
+  return [
+    greeting,
+    '',
+    INTRO,
+    '',
+    contractHtml,
+    '',
+    LOCK_IN,
+    '',
+    CONSULT_HTML,
+    '',
+    CLOSING,
+    '',
+    'Best,',
+    'Anders',
+  ].join('<br>')
+}
+
+test('draft wording matches Anders\'s edited proposal email', () => {
   const url = 'https://docs.google.com/document/d/abc123/edit?usp=sharing&ouid=1'
   const { text, html } = draftBodies(
     { eventType: 'Wedding', packagePrice: 4000, estimateTotal: 4000, retainer: 1000 },
@@ -71,15 +103,18 @@ test('HTML contract link uses first names, event type, and escaped href', () => 
     url,
   )
 
-  assert.match(text, /Hi Al & Kat,/)
-  assert.match(text, /You can review your proposal and contract here:\nhttps:\/\/docs\.google\.com\/document\/d\/abc123\/edit\?usp=sharing&ouid=1/)
-  assert.equal(text.includes(url), true)
-  assert.equal(html.includes(url), false)
-  assert.match(html, /Hi Al &amp; Kat,/)
-  assert.match(
+  assert.equal(text, expectedText('Hi Al & Kat,', url))
+  assert.equal(
     html,
-    /You can review your proposal and contract here:<br><a href="https:\/\/docs\.google\.com\/document\/d\/abc123\/edit\?usp=sharing&amp;ouid=1">Al &amp; Kat's Wedding Contract<\/a>/,
+    expectedHtml(
+      'Hi Al &amp; Kat,',
+      '<a href="https://docs.google.com/document/d/abc123/edit?usp=sharing&amp;ouid=1">Al &amp; Kat\'s Wedding Contract</a>',
+    ),
   )
+  assert.equal(text.includes('Package:'), false)
+  assert.equal(text.includes('Add-on:'), false)
+  assert.equal(text.includes('Estimated total:'), false)
+  assert.equal(html.includes(url), false)
   assert.equal(html.includes('<a href="https://docs.google.com/document/d/abc123/edit?usp=sharing&ouid=1">'), false)
 })
 
@@ -98,14 +133,14 @@ test('party, corporate, and unnamed drafts get the matching contract title', () 
 test('missing contract URL stays a plain placeholder with no broken anchor', () => {
   const { text, html } = draftBodies({ eventType: 'Wedding' }, 'Al & Kat', 'Live & DJ', '')
 
-  assert.match(text, /You can review your proposal and contract here:\n\[INSERT CONTRACT LINK\]/)
-  assert.match(html, /You can review your proposal and contract here:<br>\[INSERT CONTRACT LINK\]/)
+  assert.equal(text, expectedText('Hi Al & Kat,', '[INSERT CONTRACT LINK]'))
+  assert.equal(html, expectedHtml('Hi Al &amp; Kat,', '[INSERT CONTRACT LINK]'))
   assert.equal(html.includes('<a href="">'), false)
   assert.equal(/<a href="[^"]*">\[INSERT CONTRACT LINK\]<\/a>/.test(html), false)
   assert.equal(html.includes("Al &amp; Kat's Wedding Contract"), false)
 })
 
-test('HTML escapes names and package text that contain markup characters', () => {
+test('HTML escapes names that contain markup characters', () => {
   const { html } = draftBodies(
     { eventType: 'Wedding' },
     'Al <script> & Kat',
@@ -115,7 +150,7 @@ test('HTML escapes names and package text that contain markup characters', () =>
 
   assert.match(html, /Hi Al &amp; Kat,/)
   assert.equal(html.includes('<script>'), false)
-  assert.match(html, /Package: Live &amp; DJ/)
+  assert.equal(html.includes('Package:'), false)
   assert.match(html, /<a href="https:\/\/example.com\/contract\?a=1&amp;b=2">Al &amp; Kat's Wedding Contract<\/a>/)
 })
 
@@ -130,7 +165,11 @@ test('consultation call is a hyperlink in HTML and a raw URL in plain text', () 
   assert.equal(text.includes(CONSULT_TEXT), true)
   assert.equal(html.includes(CONSULT_HTML), true)
   assert.equal(html.includes(CONSULT_TEXT), false)
+  assert.equal(text.includes('\u2014'), false)
+  assert.equal(html.includes('\u2014'), false)
   assert.match(html, /<a href="https:\/\/calendar\.app\.google\/BjbJd19PsrgPRLuj7">schedule a consultation call here<\/a>/)
+  assert.match(text, /I look forward to hearing from you!\n\nBest,\nAnders$/)
+  assert.match(html, /I look forward to hearing from you!<br><br>Best,<br>Anders$/)
 })
 
 test('Gmail drafts receive the HTML body alongside the plain-text fallback', () => {
