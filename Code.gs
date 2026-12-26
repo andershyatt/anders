@@ -4101,7 +4101,7 @@ function brochureSelectionDraftSubject_(eventDate) {
 }
 
 var BROCHURE_CONSULTATION_CALL_URL = 'https://calendar.app.google/BjbJd19PsrgPRLuj7';
-var BROCHURE_CONSULTATION_CALL_LINE = 'If you\'d like to chat through any details\u2014either before or after booking\u2014you can schedule a consultation call here: ' + BROCHURE_CONSULTATION_CALL_URL;
+var BROCHURE_CONSULTATION_CALL_LINE = 'If you\'d like to chat through any details, either before or after booking, you can schedule a consultation call here: ' + BROCHURE_CONSULTATION_CALL_URL;
 
 function brochureDraftNames_(body, coupleNames) {
   var names = String(coupleNames || '').trim();
@@ -4141,37 +4141,22 @@ function brochureDraftContractTitle_(body, coupleNames) {
 }
 
 function brochureSelectionDraftLines_(body, coupleNames, packageName, contractUrl, format) {
-  body = body || {};
-  format = format || {};
-  var yes = format.yes || function (value) { return value === true || value === 'true'; };
-  var hoursLabel = format.hoursLabel || function () { return ''; };
-  var withPrice = format.withPrice || function (label) { return label; };
-  var money = format.money || function () { return ''; };
   var lines = [
     brochureDraftGreeting_(body, coupleNames),
     '',
-    'Thank you for sending over your selections! Here\'s a recap of what you picked:',
+    'Thank you for sending over your selections! I\'ve reviewed everything and here is a proposal based on your choices:',
     '',
-    'Package: ' + withPrice(packageName || '(no package selected)', body.packagePrice)
+    String(contractUrl || '').trim() || '[INSERT CONTRACT LINK]',
+    '',
+    'Once the contract is signed and the first payment is in, your date is officially locked in. If there\'s anything you\'d like to discuss, just let me know.',
+    '',
+    BROCHURE_CONSULTATION_CALL_LINE,
+    '',
+    'I look forward to hearing from you!',
+    '',
+    'Best,',
+    'Anders'
   ];
-  if (yes(body.musicExtraHour)) lines.push('Add-on: ' + withPrice('Music overtime' + hoursLabel(body.musicExtraHours), body.musicExtraHourPrice));
-  if (yes(body.photoBooth)) lines.push('Add-on: ' + withPrice('Photo Booth', body.photoBoothPrice));
-  if (yes(body.photoBooth) && yes(body.photoBoothExtraHour)) lines.push('Add-on: ' + withPrice('Photo Booth overtime' + hoursLabel(body.photoBoothExtraHours), body.photoBoothExtraHourPrice));
-  var total = money(body.estimateTotal);
-  var retainer = money(body.retainer);
-  if (total || retainer) lines.push('');
-  if (total) lines.push('Estimated total: ' + total);
-  if (retainer) lines.push('Retainer to hold the date: ' + retainer);
-  lines.push('');
-  lines.push('You can review your proposal and contract here:');
-  lines.push(String(contractUrl || '').trim() || '[INSERT CONTRACT LINK]');
-  lines.push('');
-  lines.push('Once it\'s signed and the retainer is in, your date is officially locked in. If anything needs adjusting, just let me know.');
-  lines.push('');
-  lines.push(BROCHURE_CONSULTATION_CALL_LINE);
-  lines.push('');
-  lines.push('Best,');
-  lines.push('Anders');
   return lines;
 }
 
@@ -4182,7 +4167,7 @@ function brochureSelectionDraftBody_(body, coupleNames, packageName, contractUrl
 function brochureSelectionDraftHtmlBody_(body, coupleNames, packageName, contractUrl, format) {
   var url = String(contractUrl || '').trim();
   var title = brochureDraftContractTitle_(body, coupleNames);
-  var consultHtml = 'If you\'d like to chat through any details\u2014either before or after booking\u2014you can <a href="' + BROCHURE_CONSULTATION_CALL_URL + '">schedule a consultation call here</a>.';
+  var consultHtml = 'If you\'d like to chat through any details, either before or after booking, you can <a href="' + BROCHURE_CONSULTATION_CALL_URL + '">schedule a consultation call here</a>.';
   return brochureSelectionDraftLines_(body, coupleNames, packageName, contractUrl, format).map(function (line) {
     if (url && line === url) return '<a href="' + digestEscape_(url) + '">' + digestEscape_(title) + '</a>';
     if (line === BROCHURE_CONSULTATION_CALL_LINE) return consultHtml;
