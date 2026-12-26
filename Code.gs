@@ -3903,9 +3903,11 @@ function processBrochureQueue_() {
 
 /**
  * UPDATED for contract autofill: same two emails as before, plus an automatic
- * draft contract. The draft link, template and "Still to fill" list are appended
- * ONLY to Anders's notification email, never to the couple's confirmation.
- * Draft creation is wrapped in try/catch so both emails still send if Drive/Docs fails.
+ * draft contract and a Gmail reply draft for the couple. The contract link,
+ * template, "Still to fill" list, and Gmail draft link are appended ONLY to
+ * Anders's notification email, never to the couple's confirmation.
+ * Draft creation is wrapped in try/catch so both emails still send if Drive/Docs
+ * or Gmail fails. The Gmail reply is a draft only and is never sent automatically.
  */
 function runBrochureSelectionWork_(body) {
   if (!body || typeof body !== 'object') return { ok: false, error: 'bad_request' };
@@ -3995,16 +3997,35 @@ function runBrochureSelectionWork_(body) {
 
   // ---------- 1a) Auto-draft the contract (never blocks the emails) ----------
   var draftLines = [];
+  var contractUrl = '';
   try {
     var draftInput = {};
     for (var dk in body) if (Object.prototype.hasOwnProperty.call(body, dk)) draftInput[dk] = body[dk];
     draftInput.email = email;
-    draftLines = contractDraftEmailLines_(generateContractDraft_(draftInput), null);
+    var contractDraft = generateContractDraft_(draftInput);
+    if (contractDraft && contractDraft.url) contractUrl = String(contractDraft.url).trim();
+    draftLines = contractDraftEmailLines_(contractDraft, null);
   } catch (draftErr) {
     try { draftLines = contractDraftEmailLines_(null, draftErr); }
     catch (noteErr) { draftLines = ['', '----------', 'Draft contract: could not be created automatically.']; }
   }
   lines = lines.concat(draftLines);
+
+  // ---------- 1b) Gmail reply draft for the couple (never blocks the emails) ----------
+  try {
+    var gmailSubject = brochureSelectionDraftSubject_(eventDate);
+    var gmailBody = brochureSelectionDraftBody_(body, name, packageName, contractUrl, {
+      yes: yes_,
+      hoursLabel: hoursLabel_,
+      withPrice: withPrice_,
+      money: money_
+    });
+    var gmailDraft = createBrochureSelectionReplyDraft_(email, gmailSubject, gmailBody);
+    lines = lines.concat(brochureGmailDraftEmailLines_(gmailDraft));
+  } catch (gmailErr) {
+    try { Logger.log('brochureSelection_: Gmail draft failed: ' + (gmailErr && gmailErr.message ? gmailErr.message : gmailErr)); } catch (ignoreGmail) {}
+    lines = lines.concat(['', '----------', 'Gmail reply draft: could not be created automatically.']);
+  }
 
   var subject = 'Package selections' + (name ? ' from ' + name : '') + (eventDate ? ' (' + eventDate + ')' : '');
   var mail = { to: NOTIFY_EMAIL, subject: subject, body: lines.join('\n'), replyTo: email };
@@ -4072,6 +4093,150 @@ function runBrochureSelectionWork_(body) {
   return { ok: true };
 }
 
+function brochureSelectionDraftSubject_(eventDate) {
+  var date = String(eventDate || '').trim();
+  return date ? 'Your contract for ' + date : 'Your Anders Hyatt Music contract';
+}
+
+function brochureDraftGreeting_(body, coupleNames) {
+  var names = String(coupleNames || '').trim();
+  if (!names && body) {
+    var partner1 = String(body.clientFullName || body.partner1FullName || '').trim();
+    var partner2 = String(body.client2FullName || body.partner2FullName || body.partnerFullName || '').trim();
+    names = partner1 && partner2 ? partner1 + ' & ' + partner2 : (partner1 || partner2);
+  }
+  var firsts = coupleFirstNames_(names);
+  return firsts ? 'Hi ' + firsts + ',' : 'Hi there,';
+}
+
+function brochureSelectionDraftBody_(body, coupleNames, packageName, contractUrl, format) {
+  body = body || {};
+  format = format || {};
+  var yes = format.yes || function (value) { return value === true || value === 'true'; };
+  var hoursLabel = format.hoursLabel || function () { return ''; };
+  var withPrice = format.withPrice || function (label) { return label; };
+  var money = format.money || function () { return ''; };
+  var lines = [
+    brochureDraftGreeting_(body, coupleNames),
+    '',
+    'Thank you for sending over your selections! Here\'s a recap of what you picked:',
+    '',
+    'Package: ' + withPrice(packageName || '(no package selected)', body.packagePrice)
+  ];
+  if (yes(body.musicExtraHour)) lines.push('Add-on: ' + withPrice('Music overtime' + hoursLabel(body.musicExtraHours), body.musicExtraHourPrice));
+  if (yes(body.photoBooth)) lines.push('Add-on: ' + withPrice('Photo Booth', body.photoBoothPrice));
+  if (yes(body.photoBooth) && yes(body.photoBoothExtraHour)) lines.push('Add-on: ' + withPrice('Photo Booth overtime' + hoursLabel(body.photoBoothExtraHours), body.photoBoothExtraHourPrice));
+  var total = money(body.estimateTotal);
+  var retainer = money(body.retainer);
+  if (total || retainer) lines.push('');
+  if (total) lines.push('Estimated total: ' + total);
+  if (retainer) lines.push('Retainer to hold the date: ' + retainer);
+  lines.push('');
+  lines.push('You can review your proposal and contract here:');
+  lines.push(String(contractUrl || '').trim() || '[INSERT CONTRACT LINK]');
+  lines.push('');
+  lines.push('Once it\'s signed and the retainer is in, your date is officially locked in. If anything needs adjusting, just let me know.');
+  lines.push('');
+  lines.push('Best,');
+  lines.push('Anders');
+  return lines.join('\n');
+}
+
+function brochureGmailDraftEmailLines_(draft) {
+  var lines = ['', '----------', 'Gmail reply draft'];
+  if (draft && draft.created && draft.url) {
+    lines.push('Open draft: ' + draft.url);
+    if (draft.threaded) lines.push('This draft is in the couple\'s existing Gmail conversation.');
+    else lines.push('No existing conversation was found, so this is a new draft.');
+    lines.push('Review the draft, then send it when you are ready. It is not sent automatically.');
+    return lines;
+  }
+  lines.push('Could not create the Gmail reply draft automatically.');
+  if (draft && draft.url) lines.push('Compose: ' + draft.url);
+  lines.push('Automatic draft creation is off until authorizeGmailDrafts is run once in Apps Script.');
+  return lines;
+}
+
+function brochureThreadInvolvesCouple_(thread, email) {
+  var emails = [String(email || '').trim().toLowerCase()].filter(Boolean);
+  if (!emails.length || !thread) return false;
+  var messages = thread.getMessages();
+  for (var m = 0; m < messages.length; m++) {
+    var msg = messages[m];
+    if (messageFromCouple_(msg, emails) || messageToCouple_(msg, emails)) return true;
+  }
+  return false;
+}
+
+function lastNonDraftGmailMessage_(thread) {
+  if (!thread) return null;
+  var messages = thread.getMessages();
+  for (var i = messages.length - 1; i >= 0; i--) {
+    try {
+      if (!messages[i].isDraft()) return messages[i];
+    } catch (err) {}
+  }
+  return null;
+}
+
+/**
+ * Most recent Gmail conversation with this couple in the last 90 days.
+ * Self-notifications sent only to NOTIFY_EMAIL are ignored because To/Cc/From
+ * must include the couple.
+ */
+function findCoupleGmailThread_(email) {
+  var want = String(email || '').trim().replace(/"/g, '');
+  if (!want) return null;
+  var threads = GmailApp.search('(to:"' + want + '" OR from:"' + want + '") newer_than:90d', 0, 20);
+  for (var i = 0; i < threads.length; i++) {
+    if (brochureThreadInvolvesCouple_(threads[i], want)) return threads[i];
+  }
+  return null;
+}
+
+function gmailDraftOpenUrl_(draft) {
+  var draftMessageId = draft.getMessage().getId();
+  return 'https://mail.google.com/mail/u/0/#drafts?compose=' + encodeURIComponent(draftMessageId);
+}
+
+/**
+ * Creates a Gmail draft reply for the couple. Never sends.
+ * Uses the existing conversation when one is found; otherwise starts a new draft.
+ * If Anders sent the last message, reply-all keeps the couple on the draft.
+ */
+function createBrochureSelectionReplyDraft_(email, subject, draftBody) {
+  try {
+    var thread = null;
+    try { thread = findCoupleGmailThread_(email); }
+    catch (searchErr) {
+      Logger.log('brochureSelection_: Gmail thread search failed: ' + (searchErr && searchErr.message ? searchErr.message : searchErr));
+    }
+    var draft;
+    var threaded = false;
+    if (thread) {
+      var last = lastNonDraftGmailMessage_(thread);
+      var emails = [String(email || '').trim().toLowerCase()];
+      if (last && messageFromCouple_(last, emails)) draft = thread.createDraftReply(draftBody);
+      else draft = thread.createDraftReplyAll(draftBody);
+      threaded = true;
+    } else {
+      draft = GmailApp.createDraft(email, subject, draftBody);
+    }
+    return {
+      created: true,
+      threaded: threaded,
+      url: gmailDraftOpenUrl_(draft)
+    };
+  } catch (err) {
+    Logger.log('brochureSelection_: Gmail draft failed: ' + (err && err.message ? err.message : err));
+    return {
+      created: false,
+      threaded: false,
+      url: inquiryComposeUrl_(email, subject, draftBody)
+    };
+  }
+}
+
 /* ==========================================================================
  * AHM contract autofill (draft contracts for Google Docs eSignature)
  *
@@ -4087,8 +4252,9 @@ function runBrochureSelectionWork_(body) {
  *                                    SAMPLE Smith & Jones draft in Bookings.
  *   runBrochureSelectionWork_(body) - auto-drafts on /brochure/ submit (queued from brochureSelection_).
  *
- * Nothing here emails or shares anything with clients. The draft link only goes
- * into Anders's own notification email.
+ * This block does not email or share anything with clients. The draft contract
+ * link goes into Anders's notification email, and into the unsent Gmail reply
+ * draft created by runBrochureSelectionWork_.
  * ========================================================================== */
 
 var CONTRACT_BOOKINGS_FOLDER_ID = '1pkTa09tUzbtjgZKnnFmGMsLapeDsng-p';
@@ -5357,10 +5523,9 @@ function inquiryComposeUrl_(email, subject, body) {
 function createInquiryReplyDraft_(email, subject, body) {
   try {
     var draft = GmailApp.createDraft(email, subject, body);
-    var draftMessageId = draft.getMessage().getId();
     return {
       created: true,
-      url: 'https://mail.google.com/mail/u/0/#drafts?compose=' + encodeURIComponent(draftMessageId)
+      url: gmailDraftOpenUrl_(draft)
     };
   } catch (err) {
     Logger.log('contactInquiry_: Gmail draft failed: ' + (err && err.message ? err.message : err));
