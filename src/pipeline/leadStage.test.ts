@@ -5,8 +5,10 @@ import {
   coupleLabel,
   leadCardLines,
   leadStageOf,
+  LEAD_STAGES,
   nextLeadStage,
   nextStepFor,
+  showsBrochureLink,
 } from './leadStage.ts'
 import { EMPTY_ATTENDANT, type PipelineCouple } from './types.ts'
 
@@ -61,11 +63,26 @@ test('legacy Pipeline statuses map onto the approved stages', () => {
   assert.equal(leadStageOf('Not booked'), 'Inquiry')
   assert.equal(leadStageOf('Not yet booked'), 'Inquiry')
   assert.equal(leadStageOf('Brochure sent'), 'Brochure sent')
+  assert.equal(leadStageOf('Brochure submitted'), 'Brochure submitted')
   assert.equal(leadStageOf('Archive'), 'Archive')
+})
+
+test('lead stages keep Brochure submitted between Brochure sent and Contract sent', () => {
+  assert.deepEqual([...LEAD_STAGES], [
+    'Inquiry',
+    'Follow up',
+    'Brochure sent',
+    'Brochure submitted',
+    'Contract sent',
+    'Booked',
+    'Completed',
+    'Archive',
+  ])
 })
 
 test('couple-facing planner status hides lead stages', () => {
   assert.equal(coupleFacingStatus('Inquiry'), 'Not booked')
+  assert.equal(coupleFacingStatus('Brochure submitted'), 'Not booked')
   assert.equal(coupleFacingStatus('Contract sent'), 'Not booked')
   assert.equal(coupleFacingStatus('Archive'), 'Not booked')
   assert.equal(coupleFacingStatus('Booked'), 'Booked')
@@ -82,8 +99,27 @@ test('lead cards keep the couple, date context, and next step', () => {
   ])
   assert.equal(nextStepFor('Inquiry'), 'Reply to the inquiry')
   assert.equal(nextLeadStage('Inquiry'), 'Follow up')
+  assert.equal(nextLeadStage('Brochure sent'), 'Brochure submitted')
+  assert.equal(nextLeadStage('Brochure submitted'), 'Contract sent')
   assert.equal(nextLeadStage('Contract sent'), 'Booked')
   assert.equal(nextLeadStage('Completed'), null)
+  assert.equal(nextStepFor('Brochure submitted'), 'Review selections and send the contract')
+  assert.equal(showsBrochureLink('Inquiry'), true)
+  assert.equal(showsBrochureLink('Brochure submitted'), true)
+  assert.equal(showsBrochureLink('Contract sent'), false)
+})
+
+test('brochure submitted cards show the stage day and package', () => {
+  const submitted = couple({
+    bookingStatus: 'Brochure submitted',
+    stageDate: '2026-12-22',
+    guestCount: '120',
+  })
+  assert.deepEqual(leadCardLines(submitted), [
+    'Brochure submitted Dec 22',
+    'Package: Live & DJ',
+    'Guests: about 120',
+  ])
 })
 
 test('archive cards stay out of the active pipeline copy', () => {

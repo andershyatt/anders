@@ -912,6 +912,21 @@ body {
   padding: 0;
 }
 
+.pipeline-lead-card__copy {
+  margin-top: 0.4rem;
+}
+
+.pipeline-brochure-link {
+  background: #efe6d6;
+  border-color: #b7a48a;
+  color: #3d342c;
+}
+
+.pipeline-brochure-link:hover {
+  background: #e6d8c2;
+  border-color: #9c876c;
+}
+
 .pipeline-pill--event {
   background: #e4eef3;
   border-color: #8aa0ae;
@@ -1823,6 +1838,13 @@ html[data-theme='dark'] .pipeline-planner-link,
 html[data-theme='dark'] .pipeline-planner-link:hover {
   background: #4a382c;
   border-color: #c4845a;
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .pipeline-brochure-link,
+html[data-theme='dark'] .pipeline-brochure-link:hover {
+  background: #3a332c;
+  border-color: #b7a48a;
   color: #f4efe6;
 }
 

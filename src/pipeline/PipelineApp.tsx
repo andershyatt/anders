@@ -57,7 +57,7 @@ import { FIXTURE_COUPLES, FIXTURE_SOURCES, fixtureMode } from './fixtures'
 import type { NotebookPatch } from './api'
 
 const STAGES: BookingStage[] = [...LEAD_STAGES]
-const ADD_STAGES: BookingStage[] = ['Inquiry', 'Follow up', 'Brochure sent', 'Contract sent', 'Booked']
+const ADD_STAGES: BookingStage[] = ['Inquiry', 'Follow up', 'Brochure sent', 'Brochure submitted', 'Contract sent', 'Booked']
 const STAGE_FILTER_KEY = 'anders-pipeline-booking-stages'
 
 function asStage(value: unknown): BookingStage | null {

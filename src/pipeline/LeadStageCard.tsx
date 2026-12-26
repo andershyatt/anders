@@ -1,12 +1,33 @@
+import { useState } from 'react'
+import { brochureLink } from '../planner/config'
 import {
   coupleLabel,
   eventLine,
   leadCardLines,
   leadStageOf,
   nextStepFor,
+  showsBrochureLink,
   stageTone,
 } from './leadStage'
 import type { PipelineCouple } from './types'
+
+function CopyBrochureLink({ token }: { token: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      type="button"
+      className="pipeline-pill pipeline-brochure-link"
+      onClick={() => {
+        void navigator.clipboard.writeText(brochureLink(token)).then(() => {
+          setCopied(true)
+          window.setTimeout(() => setCopied(false), 1500)
+        })
+      }}
+    >
+      {copied ? 'Copied!' : 'Copy Brochure Link'}
+    </button>
+  )
+}
 
 export default function LeadStageCard({
   couple,
@@ -31,6 +52,11 @@ export default function LeadStageCard({
       <p className="pipeline-lead-card__next">
         {stage === 'Archive' ? nextStepFor(stage) : `Next: ${nextStepFor(stage)}`}
       </p>
+      {showsBrochureLink(stage) && couple.token ? (
+        <div className="pipeline-lead-card__copy">
+          <CopyBrochureLink token={couple.token} />
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -16,6 +16,7 @@ var LEAD_STAGES = {
   'Inquiry': true,
   'Follow up': true,
   'Brochure sent': true,
+  'Brochure submitted': true,
   'Contract sent': true,
   'Booked': true,
   'Completed': true,
@@ -356,6 +357,10 @@ function findCouple_(token) {
 function doGet(e) {
   try {
     var p = (e && e.parameter) || {};
+    if (p.action === 'brochurePrefill') {
+      try { return json_(brochurePrefill_(p.c || p.token)); }
+      catch (err) { return json_({ ok: false, error: 'prefill_failed' }); }
+    }
     if (p.action !== 'load') return json_({ ok: false, error: 'unknown_action' });
     return loadResponse_(p.c || p.code);
   } catch (err) {
@@ -462,6 +467,10 @@ function doPost(e) {
     if (body.action === 'brochureSelection') {
       try { return json_(brochureSelection_(body)); }
       catch (err) { return json_({ ok: false, error: 'send_failed' }); }
+    }
+    if (body.action === 'brochurePrefill') {
+      try { return json_(brochurePrefill_(body.token || body.c)); }
+      catch (err) { return json_({ ok: false, error: 'prefill_failed' }); }
     }
     if (body.action === 'contactInquiry') {
       try { return json_(contactInquiry_(body)); }
@@ -1359,7 +1368,7 @@ var ADD_COUPLE_HTML_ = [
   '<div><label>Length of service</label><input type="text" id="length" placeholder="5 hours"></div>',
   '<div><label>Guest count</label><input type="text" id="guestCount"></div></div>',
   '<label>Who did you book?</label><textarea id="booked" placeholder="Musicians, DJ, etc."></textarea>',
-  '<label>Booking status</label><select id="bookingStatus"><option>Inquiry</option><option>Follow up</option><option>Brochure sent</option><option>Contract sent</option><option>Booked</option><option>Completed</option><option>Archive</option></select>',
+  '<label>Booking status</label><select id="bookingStatus"><option>Inquiry</option><option>Follow up</option><option>Brochure sent</option><option>Brochure submitted</option><option>Contract sent</option><option>Booked</option><option>Completed</option><option>Archive</option></select>',
   '<label>Services booked</label><div class="checks"><label><input type="checkbox" id="live"> Live music</label>',
   '<label><input type="checkbox" id="dj"> DJ</label><label><input type="checkbox" id="photobooth"> Photo booth</label></div>',
   '<div class="checks"><label><input type="checkbox" id="knownVenue"> Known venue (I\'ve played here)</label></div>',
@@ -2597,7 +2606,7 @@ function adminSetStatus_(body) {
   };
   var allowed = {
     'Booked': true, 'Not booked': true, 'Not yet booked': true, 'Completed': true,
-    'Inquiry': true, 'Follow up': true, 'Brochure sent': true, 'Contract sent': true, 'Archive': true
+    'Inquiry': true, 'Follow up': true, 'Brochure sent': true, 'Brochure submitted': true, 'Contract sent': true, 'Archive': true
   };
   if (body.bookingStatus != null && body.bookingStatus !== '') {
     if (!allowed[body.bookingStatus]) return json_({ ok: false, error: 'bad_status' });
@@ -3604,10 +3613,153 @@ function publicPlaylist_(body) {
 }
 
 /**
- * Package builder (/brochure/) "Send my selections". No couple token.
+ * Public brochure prefill. Looks up Couples by token and returns only Basic details.
+ * Never includes private notes, fees, or other internal Pipeline fields.
+ */
+function brochurePrefill_(token) {
+  token = String(token == null ? '' : token).trim();
+  if (!token) return { ok: false, error: 'invalid_token' };
+  var couple = findCouple_(token);
+  if (!couple) return { ok: false, error: 'invalid_token' };
+  var snap = coupleLeadSnapshot_(token);
+  if (!snap) return { ok: false, error: 'invalid_token' };
+
+  var partner1 = String(snap.clientFullName || '').trim();
+  var partner2 = String(snap.partnerFullName || snap.partnerName || '').trim();
+  if (!partner1 || (!partner2 && snap.gigType === 'Wedding')) {
+    var split = splitCoupleFullNames_(snap.names, partner2);
+    if (!partner1) partner1 = split.client;
+    if (!partner2) partner2 = split.partner;
+  }
+
+  var email = String(snap.clientEmail || '').trim();
+  if (!email) {
+    try {
+      var lead = leadRowsByToken_()[norm_(token)];
+      if (lead && lead.email) email = String(lead.email).trim();
+    } catch (leadErr) {}
+  }
+
+  return {
+    ok: true,
+    prefill: {
+      coupleNames: String(snap.names || '').trim(),
+      partner1FullName: partner1,
+      partner2FullName: partner2,
+      email: email,
+      eventDate: String(snap.date || '').trim(),
+      venue: String(snap.venue || '').trim(),
+      venueAddress: String(snap.venueAddress || '').trim(),
+      guestCount: String(snap.guestCount || '').trim(),
+      gigType: String(snap.gigType || 'Wedding').trim() || 'Wedding'
+    }
+  };
+}
+
+function brochureClean_(value, max) {
+  var text = String(value == null ? '' : value).trim().slice(0, max || 200);
+  return /^[=+\-@]/.test(text) ? "'" + text : text;
+}
+
+function brochurePut_(sh, headers, row, name, value) {
+  var col = headers.indexOf(name);
+  if (col < 0) return;
+  sh.getRange(row, col + 1).setValue(value);
+}
+
+/** Current Pipeline stage, preferring the Lead tracking overlay when present. */
+function brochureLeadStage_(token, coupleStage) {
+  var stage = leadStage_(coupleStage);
+  try {
+    var lead = leadRowsByToken_()[norm_(token)];
+    if (lead && lead.stage) stage = leadStage_(lead.stage);
+  } catch (leadErr) {}
+  return stage;
+}
+
+/**
+ * After a tokenized brochure submit, copy edited Basic details onto the Couples row
+ * and advance Inquiry / Follow up / Brochure sent cards to Brochure submitted.
+ */
+function applyBrochurePipeline_(body) {
+  var token = String(body && body.token || '').trim();
+  if (!token) return;
+  var couple = findCouple_(token);
+  if (!couple) return;
+
+  var sh = couplesSheet_();
+  ensureHeaders_(sh, ['Client email', 'Client full name', 'Partner full name', 'Partner name', 'Stage date', 'Venue Address', 'Guest Count', 'Total fee']);
+  var headers = headerRow_(sh);
+  var row = couple.row;
+
+  var email = brochureClean_(body.email, 200);
+  if (email) {
+    brochurePut_(sh, headers, row, 'Client email', email);
+    brochurePut_(sh, headers, row, 'Email', email);
+  }
+
+  var dateStr = String(body.eventDate || '').trim();
+  if (/^(\d{4})-(\d{2})-(\d{2})$/.test(dateStr)) {
+    var dateCol = headers.indexOf('Event Date');
+    if (dateCol >= 0) {
+      sh.getRange(row, dateCol + 1).setNumberFormat('@');
+      sh.getRange(row, dateCol + 1).setValue(dateStr);
+    }
+  }
+
+  if (body.venue != null && String(body.venue).trim()) {
+    brochurePut_(sh, headers, row, 'Venue', brochureClean_(body.venue, 300));
+  }
+  if (body.venueAddress != null && String(body.venueAddress).trim()) {
+    brochurePut_(sh, headers, row, 'Venue Address', brochureClean_(body.venueAddress, 500));
+  }
+
+  var guests = body.estimatedGuestCount != null ? body.estimatedGuestCount : body.guestCount;
+  if (guests != null && String(guests).trim() && headers.indexOf('Guest Count') >= 0) {
+    var guestCol = headers.indexOf('Guest Count');
+    sh.getRange(row, guestCol + 1).setNumberFormat('@');
+    sh.getRange(row, guestCol + 1).setValue(brochureClean_(guests, 50));
+  }
+
+  var names = brochureClean_(body.coupleNames, 200);
+  if (names) brochurePut_(sh, headers, row, 'Couple Names', names);
+
+  var partner1 = brochureClean_(body.clientFullName || body.partner1FullName, 200);
+  var partner2 = brochureClean_(body.client2FullName || body.partner2FullName || body.partnerFullName, 200);
+  if (partner1) brochurePut_(sh, headers, row, 'Client full name', partner1);
+  if (partner2) {
+    brochurePut_(sh, headers, row, 'Partner full name', partner2);
+    brochurePut_(sh, headers, row, 'Partner name', partner2);
+  }
+
+  var feeCol = headers.indexOf('Total fee');
+  if (feeCol >= 0) {
+    var currentFee = String(sh.getRange(row, feeCol + 1).getDisplayValue() || '').trim();
+    var total = Number(body.estimateTotal);
+    if (!currentFee && body.estimateTotal != null && body.estimateTotal !== '' && isFinite(total)) {
+      sh.getRange(row, feeCol + 1).setValue(Math.round(total));
+    }
+  }
+
+  var stage = brochureLeadStage_(token, couple.bookingStatus);
+  if (stage === 'Inquiry' || stage === 'Follow up' || stage === 'Brochure sent') {
+    brochurePut_(sh, headers, row, 'Booking status', 'Brochure submitted');
+    var stageDateCol = headers.indexOf('Stage date');
+    if (stageDateCol >= 0) {
+      sh.getRange(row, stageDateCol + 1).setNumberFormat('@');
+      sh.getRange(row, stageDateCol + 1).setValue(todayIso_());
+    }
+  }
+
+  try { syncLeadFromCouple_(token); } catch (leadErr) {}
+}
+
+/**
+ * Package builder (/brochure/) "Send my selections".
  * Emails the couple's package, add-ons, estimate, timeline answers and notes to NOTIFY_EMAIL,
  * with Reply-To set to the couple's email so Anders can reply directly.
  * Then emails the couple a confirmation with a summary of their selections (Reply-To Anders).
+ * If body.token matches a Couples row, Basic details and the Pipeline stage are updated.
  * eventDate arrives as YYYY-MM-DD. Prices arrive as numbers.
  */
 
@@ -3774,6 +3926,10 @@ function brochureSelection_(body) {
     });
   } catch (err) {
     Logger.log('brochureSelection_: confirmation email to couple failed for ' + email + ': ' + (err && err.message ? err.message : err));
+  }
+  try { applyBrochurePipeline_(body); }
+  catch (pipeErr) {
+    Logger.log('brochureSelection_: Pipeline update failed: ' + (pipeErr && pipeErr.message ? pipeErr.message : pipeErr));
   }
   return { ok: true };
 }

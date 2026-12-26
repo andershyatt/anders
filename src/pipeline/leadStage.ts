@@ -5,6 +5,7 @@ export const LEAD_STAGES = [
   'Inquiry',
   'Follow up',
   'Brochure sent',
+  'Brochure submitted',
   'Contract sent',
   'Booked',
   'Completed',
@@ -17,6 +18,7 @@ export const ACTIVE_LEAD_STAGES: LeadStage[] = [
   'Inquiry',
   'Follow up',
   'Brochure sent',
+  'Brochure submitted',
   'Contract sent',
   'Booked',
   'Completed',
@@ -51,7 +53,8 @@ export function coupleFacingStatus(status: string): 'Booked' | 'Not booked' | 'C
 export function nextLeadStage(stage: LeadStage): LeadStage | null {
   if (stage === 'Inquiry') return 'Follow up'
   if (stage === 'Follow up') return 'Brochure sent'
-  if (stage === 'Brochure sent') return 'Contract sent'
+  if (stage === 'Brochure sent') return 'Brochure submitted'
+  if (stage === 'Brochure submitted') return 'Contract sent'
   if (stage === 'Contract sent') return 'Booked'
   if (stage === 'Booked') return 'Completed'
   return null
@@ -61,6 +64,7 @@ export function nextStepFor(stage: LeadStage): string {
   if (stage === 'Inquiry') return 'Reply to the inquiry'
   if (stage === 'Follow up') return 'Send the brochure'
   if (stage === 'Brochure sent') return 'Wait for brochure selections'
+  if (stage === 'Brochure submitted') return 'Review selections and send the contract'
   if (stage === 'Contract sent') return 'Signature and retainer'
   if (stage === 'Booked') return 'Planning call'
   if (stage === 'Completed') return 'Nothing open'
@@ -154,6 +158,12 @@ export function leadCardLines(couple: PipelineCouple): string[] {
     if (guests) lines.push(`Guests: about ${guests}`)
     return lines
   }
+  if (stage === 'Brochure submitted') {
+    if (stageDay) lines.push(`Brochure submitted ${stageDay}`)
+    if (pack) lines.push(`Package: ${pack}`)
+    if (guests) lines.push(`Guests: about ${guests}`)
+    return lines
+  }
   if (stage === 'Contract sent') {
     if (stageDay) lines.push(`Contract sent ${stageDay}`)
     if (retainer) lines.push(`Retainer: ${retainer}, ${couple.retainerPaid ? 'paid' : 'unpaid'}`)
@@ -182,6 +192,10 @@ export function eventLine(couple: Pick<PipelineCouple, 'gigType' | 'eventType' |
   const kind = couple.gigType === 'Wedding' ? 'Wedding' : couple.eventType.trim() || couple.gigType
   const date = formatLeadDate(couple.date)
   return date ? `${kind} · ${date}` : kind
+}
+
+export function showsBrochureLink(stage: LeadStage): boolean {
+  return stage === 'Inquiry' || stage === 'Follow up' || stage === 'Brochure sent' || stage === 'Brochure submitted'
 }
 
 export function stageTone(stage: LeadStage): 'booked' | 'pending' | 'done' | 'archive' {

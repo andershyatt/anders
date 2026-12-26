@@ -24,6 +24,7 @@
      &venue=The%20Example%20Barn  optional prefill for "Venue"
      &venueAddress=222%20N%2020th%20St%2C%20Philadelphia%2C%20PA  optional prefill for "Venue address"
      &guestCount=120           optional prefill for "Estimated guest count" (&guests= also works)
+     &c=TOKEN                  personal Pipeline link; loads Basic details from the couple's card
    ===================================================================== */
 window.AHM_CONFIG = {
   defaultStandard: 4000,      // used when ?standard= is missing or invalid
@@ -640,6 +641,49 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
   var qg = (q.get("guestCount") || q.get("guests") || "").trim().slice(0,40);
   if (qg) $("fGuests").value = qg;
 
+  var brochureToken = (q.get("c") || "").trim();
+  function fillIfEmpty(id, value, max){
+    var text = String(value == null ? "" : value).trim();
+    if (!text || $(id).value) return;
+    $(id).value = text.slice(0, max || 300);
+  }
+  function applyBrochurePrefill(prefill){
+    if (!prefill || typeof prefill !== "object") return;
+    var partner1 = String(prefill.partner1FullName || "").trim();
+    var partner2 = String(prefill.partner2FullName || "").trim();
+    var coupleNames = String(prefill.coupleNames || "").trim();
+    if (!partner1 && !partner2 && coupleNames){
+      var split = splitCoupleNames(coupleNames);
+      partner1 = split[0];
+      partner2 = split[1];
+    }
+    fillIfEmpty("fClient1", partner1, 200);
+    fillIfEmpty("fClient2", partner2, 200);
+    fillIfEmpty("fEmail", prefill.email, 200);
+    var eventDate = urlDate(prefill.eventDate);
+    if (eventDate && !$("fDate").value){
+      $("fDate").value = eventDate;
+      $("dateLine").textContent = "Your wedding day: " + longDate(eventDate);
+      $("dateLine").hidden = false;
+    }
+    fillIfEmpty("fVenue", prefill.venue, 300);
+    fillIfEmpty("fVenueAddress", prefill.venueAddress, 300);
+    fillIfEmpty("fGuests", prefill.guestCount, 40);
+    var hello = coupleNames || combinedNames();
+    if (hello) $("hello").textContent = "Hello, " + hello + "!";
+  }
+  if (brochureToken && C.submitUrl){
+    fetch(C.submitUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "brochurePrefill", token: brochureToken })
+    }).then(function(res){ return res.text(); }).then(function(txt){
+      var out = null;
+      try { out = JSON.parse(String(txt || "").trim()); } catch (x) { out = null; }
+      if (out && out.ok === true && out.prefill) applyBrochurePrefill(out.prefill);
+    }).catch(function(){ /* Lookup failed: keep the blank brochure form. */ });
+  }
+
   var pre = q.get("package");
   if (pre && C.packages[pre]){ var r = document.querySelector('input[name=package][value="'+pre+'"]'); if (r) r.checked = true; }
 
@@ -811,7 +855,7 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
     var boothOn = $("addBooth").checked, mo = musicOt(s.pkg), bo = boothOt();
     var bs = boothOn ? $("fBoothStart").value : "", be = boothOn ? $("fBoothEnd").value : "";
     var st = $("fStart").value, en = $("fEnd").value;
-    return {
+    var data = {
       action: "brochureSelection",
       coupleNames: combinedNames(),
       clientFullName: $("fClient1").value.trim(),
@@ -838,6 +882,8 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
       summaryText: summaryText(s),
       pageUrl: window.location.href
     };
+    if (brochureToken) data.token = brochureToken;
+    return data;
   }
 
   function setSending(on){
