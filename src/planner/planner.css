@@ -772,6 +772,8 @@
 }
 
 .planner-pay-banner {
+  position: relative;
+  z-index: 2;
   margin: 0 0 1rem;
   padding: 0.8rem 0.95rem;
   background: #eef3e4;
@@ -779,6 +781,16 @@
   color: #243746;
   font-size: 14px;
   line-height: 1.45;
+}
+
+.planner-pay-banner + .planner-hero-wrap .planner-hero,
+.planner-pay-banner + .planner-hero-wrap .planner-hero.is-request {
+  margin-top: 0;
+}
+
+.planner-pay__ach,
+.planner-pay__card {
+  min-width: 0;
 }
 
 @media (max-width: 640px) {
@@ -1185,6 +1197,11 @@
     margin-top: -2.25rem;
     aspect-ratio: 16 / 9;
     border-radius: 12px;
+  }
+
+  .planner-pay-banner + .planner-hero-wrap .planner-hero,
+  .planner-pay-banner + .planner-hero-wrap .planner-hero.is-request {
+    margin-top: 0;
   }
 }
 

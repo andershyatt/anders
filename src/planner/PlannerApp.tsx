@@ -1564,6 +1564,11 @@ export default function PlannerApp() {
 
         {status.kind === 'ready' && (
           <>
+            {paymentReturn && (
+              <p className="planner-pay-banner" role="status">
+                {paymentSuccessCopy(paymentReturn.kind, paymentReturn.method)}
+              </p>
+            )}
             {isWeddingGig(gigType) ? (
             <CouplePhoto
               token={token}
@@ -1584,11 +1589,6 @@ export default function PlannerApp() {
 
             {copy === 'updating' && <p className="planner-hold-note">Updating…</p>}
             {copy === 'offline' && <p className="planner-hold-note">Offline, showing saved copy</p>}
-            {paymentReturn && (
-              <p className="planner-pay-banner" role="status">
-                {paymentSuccessCopy(paymentReturn.kind, paymentReturn.method)}
-              </p>
-            )}
             <form
               className={`planner-form${locked ? ' is-locked' : ''}`}
               data-suggestions={suggestionsReady ? 'ready' : 'loading'}
