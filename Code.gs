@@ -4230,6 +4230,150 @@ var CONTRACT_PB_LAST_PREFIX = 'Photo Booth Failure.';
 var CONTRACT_JOINT_CLIENTS_HEADING = 'Joint Clients and Authorized Signatures';
 var CONTRACT_JOINT_CLIENTS_BODY_PREFIX = 'When two individuals are identified as Clients';
 var CONTRACT_FILLED_COLOR = '#000000';
+
+/* ---------- proposal cover page ---------- */
+
+var PROPOSAL_NAVY = '#243746';
+var PROPOSAL_BODY = '#3a3a3a';
+var PROPOSAL_INDENT = 18;
+
+function contractWeekdayLongDate_(iso) {
+  if (!contractValidIso_(iso)) return '';
+  var p = iso.split('-');
+  var dt = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12));
+  return Utilities.formatDate(dt, 'America/New_York', 'EEEE, MMMM d, yyyy');
+}
+
+// "Stella of New Hope" + "South Main Street, New Hope, PA, USA" -> "Stella of New Hope, New Hope, PA".
+function contractVenueShort_(name, address) {
+  name = contractText_(name);
+  var parts = contractText_(address).split(',').map(function (s) { return s.trim(); }).filter(function (s) { return s; });
+  if (parts.length && /^(usa|united states|us)$/i.test(parts[parts.length - 1])) parts.pop();
+  var city = '', state = '';
+  if (parts.length >= 2 && /^[A-Za-z]{2}$/.test(parts[parts.length - 1])) {
+    state = parts.pop().toUpperCase();
+    city = parts.pop();
+  }
+  if (!name) return [city, state].filter(function (s) { return s; }).join(', ') || contractText_(address);
+  if (!city) return name;
+  var tail = city + (state ? ', ' + state : '');
+  if (name.toLowerCase().indexOf(city.toLowerCase()) !== -1) return state && name.toLowerCase().indexOf(state.toLowerCase()) === -1 ? name + ', ' + state : name;
+  return name + ', ' + tail;
+}
+
+function contractProposalTitle_(templateKey, eventType, isWedding) {
+  if (templateKey === 'boothOnly') return 'Photo Booth Proposal';
+  if (isWedding) return 'Wedding Music Proposal';
+  var type = contractText_(eventType);
+  if (/^corporate/i.test(type)) return 'Corporate Event Music Proposal';
+  if (/party/i.test(type)) return 'Party Music Proposal';
+  return type ? type + ' Music Proposal' : 'Event Music Proposal';
+}
+
+function contractProposalTiming_(plan, values) {
+  var booth = plan.photoBooth && values.PB_START_TIME && values.PB_END_TIME
+    ? 'Photo Booth ' + values.PB_START_TIME + ' \u2013 ' + values.PB_END_TIME : '';
+  if (plan.templateKey === 'boothOnly') return booth || (values.PB_START_TIME || values.PB_END_TIME ? 'Photo Booth ' + [values.PB_START_TIME, values.PB_END_TIME].filter(String).join(' \u2013 ') : '');
+  var music = values.START_TIME && values.END_TIME ? 'Music ' + values.START_TIME + ' \u2013 ' + values.END_TIME : '';
+  return [music, booth].filter(String).join('  \u00b7  ');
+}
+
+function contractOvertimeLabel_(hours) {
+  var n = contractNum_(hours);
+  if (n === null || n <= 0) n = 1;
+  if (n === 0.5) return '30 Minutes';
+  if (n === 1) return '1 Hour';
+  return n + ' Hours';
+}
+
+// Package header + included services for the cover. Each entry: { kind, text }.
+function contractProposalServices_(plan, input, values) {
+  var key = plan.templateKey;
+  var wedding = plan.isWedding;
+  var items = [];
+  var dash = function (name) { return contractText_(name).replace(/:\s*/, ' \u2014 '); };
+  var overtime = contractYes_(input.musicExtraHour);
+  var overtimeTitle = contractOvertimeLabel_(input.musicExtraHours) + ' of Music Overtime';
+  var endTime = key === 'boothOnly' ? values.PB_END_TIME : values.END_TIME;
+  var overtimeDesc = 'A little extra time to keep the music going' + (endTime ? ', with your ' + (key === 'boothOnly' ? 'Photo Booth' : 'music') + ' running until ' + endTime : '') + '.';
+  var pbHours = values.PB_HOURS || '4';
+  var boothItem = {
+    title: pbHours + '-Hour Photo Booth',
+    desc: 'Photo booth fun for your guests' + (values.PB_START_TIME && values.PB_END_TIME ? ' from ' + values.PB_START_TIME + ' to ' + values.PB_END_TIME : '') + ', with an onsite attendant included.'
+  };
+  var dj = { title: 'Professional DJ & Emcee Services', desc: wedding
+    ? 'Your DJ and emcee keep the celebration moving and the day flowing, from the ceremony to the last dance.'
+    : 'Your DJ and emcee keep the party moving and the night flowing, from the first song to the last dance.' };
+  var sound = { title: 'Sound System', desc: 'A professional sound system sized to your space and guest count, so everyone hears clearly all day.' };
+  var lights = { title: 'Dance Floor Lighting', desc: '5\u20139 uplights around the dance floor to set the mood. Included, so use them or skip them as you like.' };
+  var subs = [];
+
+  if (key === 'liveDj') {
+    var pkg = CONTRACT_PACKAGES[plan.packageId] || {};
+    items.push({ kind: 'header', text: dash(pkg.name || 'Full Wedding Package') });
+    items.push({ kind: 'desc', text: wedding
+      ? 'Live music for your ceremony and cocktail hour, setting the tone for the moments that matter most.'
+      : 'Live music to set the tone for your event, from the first song through the celebration.' });
+    subs.push(dj, sound, lights);
+  } else if (key === 'liveOnly') {
+    items.push({ kind: 'header', text: wedding ? 'Live Music Only \u2014 Ceremony & Cocktail Hour' : 'Live Music Only' });
+    items.push({ kind: 'desc', text: wedding
+      ? 'Up to 2 hours of live guitar and vocals, usually covering your pre-ceremony, ceremony, and cocktail hour.'
+      : 'Up to 2 hours of live guitar and vocals to set the tone for your event.' });
+    subs.push(sound);
+  } else if (key === 'djOnly') {
+    items.push({ kind: 'header', text: 'DJ Only \u2014 DJ & Emcee' });
+    items.push({ kind: 'desc', text: 'DJ and emcee services for up to 6 hours, with the Sound System, wireless mics, and dance floor lighting included.' });
+    subs.push(dj, sound, lights);
+  } else {
+    items.push({ kind: 'header', text: 'Photo Booth' + (pbHours ? ' \u2014 Up to ' + pbHours + ' Hours' : '') });
+    items.push({ kind: 'desc', text: 'A handcrafted, open-air photo booth that gives your guests a fun, easy way to capture the night, with prints plus instant digital sharing.' });
+    subs.push({ title: 'Photo Booth Attendant', desc: 'A friendly attendant runs the booth' + (values.PB_START_TIME && values.PB_END_TIME ? ' from ' + values.PB_START_TIME + ' to ' + values.PB_END_TIME : '') + ', so your guests can jump right in.' });
+    subs.push({ title: 'Prints & Digital Sharing', desc: 'Prints for your guests every session, plus instant digital sharing.' });
+    subs.push({ title: 'Setup & Breakdown', desc: 'Delivery, setup, and breakdown are included, along with your choice of backdrop.' });
+  }
+  if (overtime) subs.push({ title: overtimeTitle, desc: overtimeDesc });
+  if (key !== 'boothOnly' && plan.photoBooth) subs.push(boothItem);
+  subs.forEach(function (s) {
+    items.push({ kind: 'sub', text: s.title });
+    items.push({ kind: 'subdesc', text: s.desc });
+  });
+  return items;
+}
+
+// Replaces the {{PROPOSAL_SERVICES}} marker paragraph with the formatted services block.
+function contractFillProposalServices_(body, items) {
+  for (var i = 0; i < body.getNumChildren(); i++) {
+    var child = body.getChild(i);
+    if (child.getType() !== DocumentApp.ElementType.PARAGRAPH) continue;
+    if (child.asParagraph().getText().trim() !== '{{PROPOSAL_SERVICES}}') continue;
+    for (var j = 0; j < items.length; j++) {
+      var item = items[j];
+      var p = body.insertParagraph(i + j, item.text);
+      var t = p.editAsText();
+      var last = item.text.length - 1;
+      t.setFontFamily('Arial');
+      p.setSpacingBefore(0).setSpacingAfter(2).setLineSpacing(1.05);
+      p.setIndentStart(0).setIndentFirstLine(0);
+      if (item.kind === 'header') {
+        t.setBold(0, last, true).setFontSize(0, last, 12.5).setForegroundColor(0, last, PROPOSAL_NAVY);
+        p.setSpacingBefore(4).setSpacingAfter(1).setLineSpacing(1);
+      } else if (item.kind === 'desc') {
+        t.setBold(0, last, false).setFontSize(0, last, 10).setForegroundColor(0, last, PROPOSAL_BODY);
+      } else if (item.kind === 'sub') {
+        t.setBold(0, last, true).setFontSize(0, last, 10).setForegroundColor(0, last, PROPOSAL_NAVY);
+        p.setIndentStart(PROPOSAL_INDENT).setIndentFirstLine(PROPOSAL_INDENT).setSpacingBefore(3).setSpacingAfter(0).setLineSpacing(1);
+      } else {
+        t.setBold(0, last, false).setFontSize(0, last, 10).setForegroundColor(0, last, PROPOSAL_BODY);
+        p.setIndentStart(PROPOSAL_INDENT).setIndentFirstLine(PROPOSAL_INDENT);
+      }
+    }
+    body.removeChild(child);
+    return items.length;
+  }
+  return 0;
+}
+
 var CONTRACT_BODY_COLOR = '#262626';
 
 /* ---------- small helpers ---------- */
@@ -4542,6 +4686,28 @@ function contractValues_(input, options) {
       values.PB_AMOUNT = pbAmount;
     }
   }
+  // Proposal cover page (Page 1) values.
+  var balanceDueIso = contractIso_(balanceDue);
+  var defaultDueIso = contractDefaultBalanceDue_(eventIso, eventType);
+  var balanceDueLong = balanceDue ? contractLongDate_(balanceDue) : '';
+  var balanceDuePhrase = balanceDueLong;
+  if (balanceDueLong && balanceDueIso && balanceDueIso === defaultDueIso) {
+    balanceDuePhrase = balanceDueLong + (isWedding ? ', 1 month before your wedding' : ', 2 weeks before your event');
+  }
+  var retainerDueText = contractText_(input.retainerDueDate) || 'Upon signing';
+  var proposalRetainerDue = /^upon signing$/i.test(retainerDueText)
+    ? 'Due upon signing, to hold your date'
+    : 'Due ' + contractLongDate_(retainerDueText);
+  values.PROPOSAL_TITLE = contractProposalTitle_(templateKey, eventType, isWedding);
+  values.CLIENT_NAMES = names;
+  values.PROPOSAL_EVENT_TYPE = eventType;
+  values.PROPOSAL_EVENT_DATE = contractWeekdayLongDate_(eventIso);
+  values.VENUE_SHORT = contractVenueShort_(values.VENUE_NAME, values.VENUE_ADDRESS);
+  values.PROPOSAL_TIMING = contractProposalTiming_({ templateKey: templateKey, photoBooth: photoBooth }, values);
+  values.PROPOSAL_RETAINER_DUE = proposalRetainerDue;
+  values.PROPOSAL_BALANCE_DUE = balanceDuePhrase;
+  var proposalServices = contractProposalServices_({ templateKey: templateKey, packageId: pkgId, photoBooth: photoBooth, isWedding: isWedding }, input, values);
+
   // Never let a "$", "{" or "}" slip into a value (templates already print "$").
   for (var vk in values) {
     if (values[vk]) values[vk] = String(values[vk]).replace(/[$\{\}]/g, '').trim();
@@ -4560,6 +4726,7 @@ function contractValues_(input, options) {
     clients: clients,
     // Weddings: both clients are listed and ONE client signature (either client may sign).
     weddingCouple: isWedding,
+    proposalServices: proposalServices,
     values: values
   };
 }
@@ -4818,6 +4985,7 @@ function generateContractDraft_(input) {
     if (v === '' || v == null) continue;
     filled[token] = contractReplaceTokenSafe_(body, token, String(v));
   }
+  var proposalServicesFilled = contractFillProposalServices_(body, plan.proposalServices || []);
   doc.saveAndClose();
 
   var stillToFill = contractScanLeftovers_(doc);
