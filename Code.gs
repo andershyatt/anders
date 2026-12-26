@@ -4339,7 +4339,15 @@ function contractIso_(value) {
 
 function contractDaysInMonth_(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
 
-// Adds months, clamping the day (May 31 - 1 month -> Apr 30).
+// True for a real calendar day in YYYY-MM-DD form.
+function contractValidIso_(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  var p = iso.split('-');
+  var y = Number(p[0]), m = Number(p[1]), d = Number(p[2]);
+  return m >= 1 && m <= 12 && d >= 1 && d <= contractDaysInMonth_(y, m);
+}
+
+// Adds months, clamping the day (May 31 - 1 month -> Apr 30; Mar 31 -> Feb 28/29).
 function contractAddMonths_(iso, months) {
   var p = iso.split('-');
   var y = Number(p[0]), m = Number(p[1]) - 1 + months, d = Number(p[2]);
@@ -4347,6 +4355,23 @@ function contractAddMonths_(iso, months) {
   m = ((m % 12) + 12) % 12;
   d = Math.min(d, contractDaysInMonth_(y, m + 1));
   return y + '-' + contractPad2_(m + 1) + '-' + contractPad2_(d);
+}
+
+// Adds calendar days in UTC so the result stays on YYYY-MM-DD.
+function contractAddDays_(iso, days) {
+  var p = iso.split('-');
+  var dt = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + days));
+  return dt.getUTCFullYear() + '-' + contractPad2_(dt.getUTCMonth() + 1) + '-' + contractPad2_(dt.getUTCDate());
+}
+
+// Default final balance due: weddings (and unspecified type) -> 1 month prior;
+// parties, corporate events, and other non-wedding types -> 14 days prior.
+// Returns '' when the event date is missing or not a real calendar day.
+function contractDefaultBalanceDue_(eventIso, eventType) {
+  if (!contractValidIso_(eventIso)) return '';
+  var type = contractText_(eventType) || 'Wedding';
+  if (/^wedding/i.test(type)) return contractAddMonths_(eventIso, -1);
+  return contractAddDays_(eventIso, -14);
 }
 
 // "2027-06-12" -> "June 12, 2027". Other text (e.g. "Upon signing") passes through.
@@ -4516,12 +4541,12 @@ function contractValues_(input, options) {
   var balance = contractNum_(input.balanceAmount);
   if (balance === null && total !== null && retainer !== null) balance = total - retainer;
 
-  // Final balance due: weddings booked 3+ months out -> one month before the event.
-  // Non-weddings and weddings booked within 3 months -> ask Anders (left amber).
+  // Final balance due: an explicit input wins. Otherwise weddings (and an
+  // unspecified event type, which defaults to Wedding) are due one month before
+  // the event; parties, corporate events, and other non-wedding types are due
+  // 14 days before. Missing or unparseable event dates leave the placeholder.
   var balanceDue = contractText_(input.finalBalanceDueDate);
-  if (!balanceDue && eventIso && isWedding && bookedIso <= contractAddMonths_(eventIso, -3)) {
-    balanceDue = contractAddMonths_(eventIso, -1);
-  }
+  if (!balanceDue) balanceDue = contractDefaultBalanceDue_(eventIso, eventType);
 
   var setup = contractNum_(input.setupMinutes);
   var strike = contractNum_(input.strikeMinutes);
