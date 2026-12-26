@@ -14,7 +14,7 @@
   body { margin: 0; background: #f8f7f4; color: #1a1a1a; font-family: "Open Sans", Arial, sans-serif; }
   .hero { position: relative; height: 340px; background: #3b3226 url("hero.jpg") center 35% / cover no-repeat; }
   main { max-width: 960px; margin: 0 auto; padding: 22px 20px 60px; text-align: center; }
-  h1 { font-family: "Josefin Sans", "Avenir Next", sans-serif; font-weight: 340; text-transform: uppercase; font-size: clamp(30px, 6vw, 62px); margin: 10px 0 18px; letter-spacing: 0; }
+  h1 { font-family: "Josefin Sans", "Avenir Next", sans-serif; font-weight: 340; text-transform: uppercase; font-size: clamp(30px, 6vw, 62px); margin: 10px 0 28px; letter-spacing: 0; }
   .intro { font-size: 1.2em; line-height: 1.55; margin: 0 auto 20px; max-width: 720px; }
   .card { background: #fff; max-width: 720px; margin: 0 auto; padding: 36px 56px 40px; text-align: left; font-family: Roboto, Arial, sans-serif; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
   @media (max-width: 640px) { .card { padding: 24px 20px 28px; } .hero { height: 220px; } }
@@ -75,7 +75,6 @@
 <div class="hero" role="img" aria-label="Anders Hyatt playing acoustic guitar"></div>
 <main>
   <h1>Ready to start planning?</h1>
-  <p class="intro">Share a few details below and we’ll be in touch.</p>
 
   <form class="card" id="inquiry" novalidate>
     <div class="field" data-name="event_type">
@@ -149,8 +148,9 @@
     </div>
 
     <div class="field" data-name="guest_count">
-      <label class="lbl" for="guest_count">What is your estimated guest count?</label>
-      <input id="guest_count" name="guest_count" type="text" inputmode="numeric" />
+      <label class="lbl" for="guest_count">What is your estimated guest count? <span class="req">*</span></label>
+      <input id="guest_count" name="guest_count" type="text" inputmode="numeric" required />
+      <div class="error">Please enter your estimated guest count.</div>
     </div>
 
     <div class="field" data-name="event_details">
@@ -159,15 +159,16 @@
     </div>
 
     <div class="field checks" data-name="services">
-      <span class="lbl">What services are you interested in? (check all that apply)</span>
+      <span class="lbl">What services are you interested in? (check all that apply) <span class="req">*</span></span>
       <label><input type="checkbox" name="services" value="Live music" /> Live music</label>
       <label><input type="checkbox" name="services" value="DJ services" /> DJ services</label>
       <label><input type="checkbox" name="services" value="Photo Booth" /> Photo Booth</label>
+      <div class="error">Please choose at least one service.</div>
     </div>
 
     <div class="field" data-name="heard_about">
-      <label class="lbl" for="heard_about">How did you hear about Anders Hyatt Music?</label>
-      <select id="heard_about" name="heard_about">
+      <label class="lbl" for="heard_about">How did you hear about Anders Hyatt Music? <span class="req">*</span></label>
+      <select id="heard_about" name="heard_about" required>
       <option value="">Select an option</option>
         <option>Internet research</option>
         <option>Terrain</option>
@@ -188,6 +189,7 @@
         <option>Friend or family</option>
         <option>Other</option>
       </select>
+      <div class="error">Please choose how you heard about Anders Hyatt Music.</div>
     </div>
 
     <div class="hp" aria-hidden="true"><label>Leave this empty <input id="website" type="text" name="website" tabindex="-1" autocomplete="off" /></label></div>
@@ -229,7 +231,15 @@
   var addressReq = document.getElementById('address-req');
   var pickedVenueName = '';
 
-  function val(name) { var el = document.getElementById(name); return el ? String(el.value || '').trim() : ''; }
+  function val(name) {
+    if (name === 'services') return form.querySelector('input[name=services]:checked') ? 'yes' : '';
+    var el = document.getElementById(name);
+    if (!el) el = form.querySelector('[name="' + name + '"]:not([type=checkbox]):not([type=radio])');
+    if (!el) return '';
+    if (el.tagName === 'SELECT' || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return String(el.value || '').trim();
+    var nested = el.querySelector('select, input:not([type=checkbox]):not([type=radio]), textarea');
+    return nested ? String(nested.value || '').trim() : '';
+  }
   function type() { return val('event_type'); }
   function isWedding() { return type() === 'Wedding'; }
   function isSingle() { return type() === 'Party' || type() === 'Corporate Event'; }
@@ -249,6 +259,7 @@
     var names = isWedding() ? ['partner1_full_name', 'partner2_full_name'] : ['full_name'];
     var fields = ['event_type'].concat(names, ['email', 'event_date', 'event_location']);
     if (isPrivateResidence()) fields.push('venue_address');
+    fields.push('guest_count', 'services', 'heard_about');
     return fields;
   }
   function emailOk(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
@@ -505,7 +516,8 @@
 
   function fillLeadSources(options) {
     if (!options || !options.length) return;
-    var sel = document.getElementById('heard_about');
+    var sel = document.getElementById('heard_about') || form.querySelector('[name="heard_about"]');
+    if (!sel || sel.tagName !== 'SELECT') return;
     var current = sel.value;
     sel.innerHTML = '';
     var first = document.createElement('option'); first.value = ''; first.textContent = 'Select an option'; sel.appendChild(first);
