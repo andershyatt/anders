@@ -4014,13 +4014,15 @@ function runBrochureSelectionWork_(body) {
   // ---------- 1b) Gmail reply draft for the couple (never blocks the emails) ----------
   try {
     var gmailSubject = brochureSelectionDraftSubject_(eventDate);
-    var gmailBody = brochureSelectionDraftBody_(body, name, packageName, contractUrl, {
+    var gmailFormat = {
       yes: yes_,
       hoursLabel: hoursLabel_,
       withPrice: withPrice_,
       money: money_
-    });
-    var gmailDraft = createBrochureSelectionReplyDraft_(email, gmailSubject, gmailBody);
+    };
+    var gmailBody = brochureSelectionDraftBody_(body, name, packageName, contractUrl, gmailFormat);
+    var gmailHtml = brochureSelectionDraftHtmlBody_(body, name, packageName, contractUrl, gmailFormat);
+    var gmailDraft = createBrochureSelectionReplyDraft_(email, gmailSubject, gmailBody, gmailHtml);
     lines = lines.concat(brochureGmailDraftEmailLines_(gmailDraft));
   } catch (gmailErr) {
     try { Logger.log('brochureSelection_: Gmail draft failed: ' + (gmailErr && gmailErr.message ? gmailErr.message : gmailErr)); } catch (ignoreGmail) {}
@@ -4098,18 +4100,47 @@ function brochureSelectionDraftSubject_(eventDate) {
   return date ? 'Your contract for ' + date : 'Your Anders Hyatt Music contract';
 }
 
-function brochureDraftGreeting_(body, coupleNames) {
+var BROCHURE_CONSULTATION_CALL_URL = 'https://calendar.app.google/BjbJd19PsrgPRLuj7';
+var BROCHURE_CONSULTATION_CALL_LINE = 'If you\'d like to chat through any details\u2014either before or after booking\u2014you can schedule a consultation call here: ' + BROCHURE_CONSULTATION_CALL_URL;
+
+function brochureDraftNames_(body, coupleNames) {
   var names = String(coupleNames || '').trim();
   if (!names && body) {
     var partner1 = String(body.clientFullName || body.partner1FullName || '').trim();
     var partner2 = String(body.client2FullName || body.partner2FullName || body.partnerFullName || '').trim();
     names = partner1 && partner2 ? partner1 + ' & ' + partner2 : (partner1 || partner2);
   }
-  var firsts = coupleFirstNames_(names);
+  return names;
+}
+
+function brochureDraftGreeting_(body, coupleNames) {
+  var firsts = coupleFirstNames_(brochureDraftNames_(body, coupleNames));
   return firsts ? 'Hi ' + firsts + ',' : 'Hi there,';
 }
 
-function brochureSelectionDraftBody_(body, coupleNames, packageName, contractUrl, format) {
+function brochureDraftEventTypeLabel_(body) {
+  body = body || {};
+  var raw = String(body.eventType || body.gigType || '').trim();
+  if (!raw && body.token) {
+    try {
+      var couple = findCouple_(String(body.token).trim());
+      if (couple) raw = String((couple.basics && couple.basics.eventType) || couple.gigType || '').trim();
+    } catch (err) {}
+  }
+  var gig = gigTypeOf_(raw);
+  if (gig === 'Party') return 'Party';
+  if (gig === 'Corporate') return 'Corporate Event';
+  return 'Wedding';
+}
+
+function brochureDraftContractTitle_(body, coupleNames) {
+  var firsts = coupleFirstNames_(brochureDraftNames_(body, coupleNames));
+  var eventType = brochureDraftEventTypeLabel_(body);
+  if (!firsts) return 'Your ' + eventType + ' Contract';
+  return firsts + '\'s ' + eventType + ' Contract';
+}
+
+function brochureSelectionDraftLines_(body, coupleNames, packageName, contractUrl, format) {
   body = body || {};
   format = format || {};
   var yes = format.yes || function (value) { return value === true || value === 'true'; };
@@ -4137,9 +4168,26 @@ function brochureSelectionDraftBody_(body, coupleNames, packageName, contractUrl
   lines.push('');
   lines.push('Once it\'s signed and the retainer is in, your date is officially locked in. If anything needs adjusting, just let me know.');
   lines.push('');
+  lines.push(BROCHURE_CONSULTATION_CALL_LINE);
+  lines.push('');
   lines.push('Best,');
   lines.push('Anders');
-  return lines.join('\n');
+  return lines;
+}
+
+function brochureSelectionDraftBody_(body, coupleNames, packageName, contractUrl, format) {
+  return brochureSelectionDraftLines_(body, coupleNames, packageName, contractUrl, format).join('\n');
+}
+
+function brochureSelectionDraftHtmlBody_(body, coupleNames, packageName, contractUrl, format) {
+  var url = String(contractUrl || '').trim();
+  var title = brochureDraftContractTitle_(body, coupleNames);
+  var consultHtml = 'If you\'d like to chat through any details\u2014either before or after booking\u2014you can <a href="' + BROCHURE_CONSULTATION_CALL_URL + '">schedule a consultation call here</a>.';
+  return brochureSelectionDraftLines_(body, coupleNames, packageName, contractUrl, format).map(function (line) {
+    if (url && line === url) return '<a href="' + digestEscape_(url) + '">' + digestEscape_(title) + '</a>';
+    if (line === BROCHURE_CONSULTATION_CALL_LINE) return consultHtml;
+    return digestEscape_(line);
+  }).join('<br>');
 }
 
 function brochureGmailDraftEmailLines_(draft) {
@@ -4204,7 +4252,7 @@ function gmailDraftOpenUrl_(draft) {
  * Uses the existing conversation when one is found; otherwise starts a new draft.
  * If Anders sent the last message, reply-all keeps the couple on the draft.
  */
-function createBrochureSelectionReplyDraft_(email, subject, draftBody) {
+function createBrochureSelectionReplyDraft_(email, subject, draftBody, htmlBody) {
   try {
     var thread = null;
     try { thread = findCoupleGmailThread_(email); }
@@ -4213,14 +4261,15 @@ function createBrochureSelectionReplyDraft_(email, subject, draftBody) {
     }
     var draft;
     var threaded = false;
+    var options = htmlBody ? { htmlBody: htmlBody } : null;
     if (thread) {
       var last = lastNonDraftGmailMessage_(thread);
       var emails = [String(email || '').trim().toLowerCase()];
-      if (last && messageFromCouple_(last, emails)) draft = thread.createDraftReply(draftBody);
-      else draft = thread.createDraftReplyAll(draftBody);
+      if (last && messageFromCouple_(last, emails)) draft = options ? thread.createDraftReply(draftBody, options) : thread.createDraftReply(draftBody);
+      else draft = options ? thread.createDraftReplyAll(draftBody, options) : thread.createDraftReplyAll(draftBody);
       threaded = true;
     } else {
-      draft = GmailApp.createDraft(email, subject, draftBody);
+      draft = options ? GmailApp.createDraft(email, subject, draftBody, options) : GmailApp.createDraft(email, subject, draftBody);
     }
     return {
       created: true,
