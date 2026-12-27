@@ -9,6 +9,8 @@ import {
   paymentAfterCheckout,
   paymentStatusLabel,
   paymentUnderwayCopy,
+  plannerBasicsStatus,
+  plannerBasicsStatusTone,
   payCheckoutOptions,
   payPageDue,
   paymentsComplete,
@@ -83,6 +85,15 @@ test('ACH underway hides the pay button until the transfer settles or fails', ()
   assert.equal(paymentStatusLabel(false, true), 'Underway')
   assert.equal(paymentStatusLabel(true, false), 'Yes')
   assert.match(paymentUnderwayCopy('retainer'), /no need to pay again/)
+  assert.equal(
+    plannerBasicsStatus('Not booked', { retainerPaid: false, retainerPending: true }),
+    'Booked (pending processing)',
+  )
+  assert.equal(plannerBasicsStatusTone('Booked (pending processing)'), 'booked')
+  assert.equal(plannerBasicsStatus('Not booked', { retainerPaid: false, retainerPending: false }), 'Not booked')
+  assert.equal(plannerBasicsStatusTone('Not booked'), 'pending')
+  assert.equal(plannerBasicsStatus('Booked', { retainerPaid: true, retainerPending: false }), 'Booked')
+  assert.equal(plannerBasicsStatus('Completed', { retainerPaid: false, retainerPending: true }), 'Completed')
   assert.equal(paymentAfterCheckout({
     total: '3200',
     retainer: '1000',

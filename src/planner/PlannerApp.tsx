@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { confirmStripeCheckout, isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerContract, type PlannerLoadSuccess, type PlannerPayment } from './api'
 import { contractIsSigned, contractStatusCopy } from './contract'
-import { checkoutDue, paymentStatusLabel, paymentSuccessCopy, paymentUnderwayCopy } from './checkout'
+import { checkoutDue, paymentStatusLabel, paymentSuccessCopy, paymentUnderwayCopy, plannerBasicsStatus, plannerBasicsStatusTone } from './checkout'
 import { plannerPaymentWithSync, rememberCheckoutPayment, rememberConfirmedPayment } from './paymentSync'
 import { payPageHref } from './config'
 import { cachedPhotoIsCurrent, deleteCachedPhoto, photoKeyFromSource, readCachedPhoto, writeCachedPhoto } from '../photoCache'
@@ -347,6 +347,7 @@ function BasicsCard({
   showTeam?: boolean
   adminEditing?: boolean
 }) {
+  const facingStatus = plannerBasicsStatus(status, payment)
   const rows = [
     { label: nameLabel, value: basics.names },
     { label: 'Event type', value: basics.eventType },
@@ -358,7 +359,7 @@ function BasicsCard({
     { label: 'Guest count', value: basics.guestCount },
     { label: 'Services booked', value: servicesBooked(services) },
     { label: 'Your team', value: showTeam ? basics.booked : '' },
-    { label: 'Status', value: status, tone: status === 'Booked' ? 'booked' : status === 'Not booked' ? 'pending' : status === 'Completed' ? 'done' : '' },
+    { label: 'Status', value: facingStatus, tone: plannerBasicsStatusTone(facingStatus) },
     {
       label: 'Lockout',
       value: lockDays <= 0

@@ -87,6 +87,25 @@ export function paymentUnderwayCopy(kind: CheckoutKind | string): string {
   return `${what} bank transfer underway — no need to pay again`
 }
 
+/** Couple-facing Basics status. ACH retainer underway counts as booked while it settles. */
+export function plannerBasicsStatus(
+  bookingStatus: string,
+  payment?: { retainerPaid?: boolean; retainerPending?: boolean } | null,
+): string {
+  if (bookingStatus === 'Booked' || bookingStatus === 'Completed') return bookingStatus
+  if (paymentIsPending(payment?.retainerPaid, payment?.retainerPending)) {
+    return 'Booked (pending processing)'
+  }
+  return bookingStatus
+}
+
+export function plannerBasicsStatusTone(status: string): string {
+  if (status === 'Booked' || status === 'Booked (pending processing)') return 'booked'
+  if (status === 'Not booked') return 'pending'
+  if (status === 'Completed') return 'done'
+  return ''
+}
+
 export function checkoutDue(options: {
   signed: boolean
   retainer: string
