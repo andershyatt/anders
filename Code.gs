@@ -6296,10 +6296,134 @@ function retainerReceivedDraftBodies_(names, token) {
   return { text: text, html: html, subject: 'Your date is locked in' };
 }
 
+function coupleReplyCc_(toField, ccField, coupleEmail) {
+  var skip = {};
+  skip[String(NOTIFY_EMAIL || '').trim().toLowerCase()] = true;
+  skip[String(coupleEmail || '').trim().toLowerCase()] = true;
+  var kept = [];
+  String(toField || '').concat(',', String(ccField || '')).split(/[,;]+/).forEach(function (part) {
+    var text = String(part || '').trim();
+    if (!text) return;
+    var angle = /<([^>]+)>/.exec(text);
+    var address = String(angle ? angle[1] : text).trim().toLowerCase();
+    if (!address || skip[address] || recipientsHaveEmail_(text, NOTIFY_EMAIL) || recipientsHaveEmail_(text, coupleEmail)) return;
+    skip[address] = true;
+    kept.push(text);
+  });
+  return kept.join(', ');
+}
+
+function coupleThreadHasCoupleSender_(thread, email) {
+  var emails = [String(email || '').trim().toLowerCase()].filter(Boolean);
+  if (!emails.length || !thread) return false;
+  var messages = [];
+  try { messages = thread.getMessages() || []; } catch (err) { return false; }
+  for (var i = 0; i < messages.length; i++) {
+    try { if (messages[i].isDraft && messages[i].isDraft()) continue; } catch (draftErr) {}
+    if (messageFromCouple_(messages[i], emails)) return true;
+  }
+  return false;
+}
+
+function coupleThreadHasBrochure_(thread) {
+  if (!thread) return false;
+  var messages = [];
+  try { messages = thread.getMessages() || []; } catch (err) { return false; }
+  for (var i = 0; i < messages.length; i++) {
+    try { if (messages[i].isDraft && messages[i].isDraft()) continue; } catch (draftErr) {}
+    if (messageHasBrochureLink_(messages[i])) return true;
+  }
+  return false;
+}
+
+/**
+ * Prefer the couple's inquiry/brochure conversation over a newer internal or
+ * confirmation thread that only happens to include their address.
+ */
+function findCoupleConversationThread_(email) {
+  var want = String(email || '').trim().replace(/"/g, '');
+  if (!want) return null;
+  var threads = GmailApp.search('(to:"' + want + '" OR from:"' + want + '") newer_than:90d', 0, 20);
+  var conversation = null;
+  var fallback = null;
+  for (var i = 0; i < threads.length; i++) {
+    var thread = threads[i];
+    if (!brochureThreadInvolvesCouple_(thread, want)) continue;
+    if (coupleThreadHasCoupleSender_(thread, want) || coupleThreadHasBrochure_(thread)) {
+      if (!conversation) conversation = thread;
+    } else if (!fallback) {
+      fallback = thread;
+    }
+  }
+  return conversation || fallback;
+}
+
+function addressCoupleDraft_(draft, email, fallbackSubject, draftBody, htmlBody) {
+  if (!draft) return draft;
+  var recipient = String(email || '').trim();
+  if (!recipient) return draft;
+  try {
+    var message = draft.getMessage();
+    var subject = fallbackSubject;
+    var toField = '';
+    var ccField = '';
+    try { subject = String(message.getSubject() || fallbackSubject || ''); } catch (subErr) {}
+    try { toField = message.getTo(); } catch (toErr) {}
+    try { ccField = message.getCc(); } catch (ccErr) {}
+    var options = { cc: coupleReplyCc_(toField, ccField, recipient) };
+    if (htmlBody) options.htmlBody = htmlBody;
+    var updated = draft.update(recipient, subject || fallbackSubject, draftBody, options);
+    return updated || draft;
+  } catch (err) {
+    Logger.log('draftCoupleReply_: could not set To recipient: ' + (err && err.message ? err.message : err));
+    return draft;
+  }
+}
+
+/**
+ * Creates a Gmail draft reply for post-signing and post-booking mail. Never sends.
+ * Always addresses To: the couple, threads onto their inquiry/brochure conversation
+ * when one exists, and keeps Anders off Cc.
+ */
+function createCoupleConversationReplyDraft_(email, subject, draftBody, htmlBody) {
+  try {
+    var thread = null;
+    try { thread = findCoupleConversationThread_(email); }
+    catch (searchErr) {
+      Logger.log('draftCoupleReply_: Gmail thread search failed: ' + (searchErr && searchErr.message ? searchErr.message : searchErr));
+    }
+    var draft;
+    var threaded = false;
+    var options = htmlBody ? { htmlBody: htmlBody } : null;
+    if (thread) {
+      var last = lastNonDraftGmailMessage_(thread);
+      var emails = [String(email || '').trim().toLowerCase()];
+      if (last && messageFromCouple_(last, emails)) draft = options ? thread.createDraftReply(draftBody, options) : thread.createDraftReply(draftBody);
+      else draft = options ? thread.createDraftReplyAll(draftBody, options) : thread.createDraftReplyAll(draftBody);
+      threaded = true;
+      draft = addressCoupleDraft_(draft, email, subject, draftBody, htmlBody);
+    } else {
+      draft = options ? GmailApp.createDraft(email, subject, draftBody, options) : GmailApp.createDraft(email, subject, draftBody);
+    }
+    return {
+      created: true,
+      threaded: threaded,
+      url: gmailDraftOpenUrl_(draft)
+    };
+  } catch (err) {
+    Logger.log('draftCoupleReply_: Gmail draft failed: ' + (err && err.message ? err.message : err));
+    return {
+      created: false,
+      threaded: false,
+      url: inquiryComposeUrl_(email, subject, draftBody)
+    };
+  }
+}
+
 function draftCoupleReply_(email, bodies) {
   var want = String(email || '').trim();
   if (!want) return { created: false };
-  return createBrochureSelectionReplyDraft_(want, bodies.subject, bodies.text, bodies.html);
+  return createCoupleConversationReplyDraft_(want, bodies.subject, bodies.text, bodies.html);
 }
 
 function firstCoupleEmail_(fields) {
@@ -6475,7 +6599,7 @@ function stripeCheckout_(body) {
 
   var fields = {
     mode: 'payment',
-    'payment_method_types[0]': method === 'ach' ? 'us_bank_account' : 'card',
+    'allowed_payment_method_types[0]': method === 'ach' ? 'us_bank_account' : 'card',
     'line_items[0][price_data][currency]': 'usd',
     'line_items[0][price_data][unit_amount]': String(cents),
     'line_items[0][price_data][product_data][name]': stripeProductName_(kind, record.names, method),
