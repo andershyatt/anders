@@ -5934,25 +5934,98 @@ function messageFromCouple_(msg, emails) {
   return false;
 }
 
-/** True when plain text or HTML contains the brochure URL, ignoring case. */
-function textHasBrochureLink_(text) {
+/** Decode HTML entities and URL-encoding so brochure URLs can be scanned in email bodies. */
+function brochureLinkSearchText_(text) {
+  var raw = String(text || '');
+  if (!raw) return '';
+  raw = raw
+    .replace(/&amp;/gi, '&')
+    .replace(/&#0*38;/g, '&')
+    .replace(/&#x0*26;/gi, '&');
+  var lower = raw.toLowerCase();
+  try {
+    var decoded = decodeURIComponent(lower.replace(/\+/g, '%20'));
+    if (decoded.indexOf(BROCHURE_URL_NEEDLE) !== -1) return decoded;
+  } catch (err) {}
+  return lower;
+}
+
+/** Query value for `c` on a brochure URL occurrence, or null when `c=` is absent. */
+function brochureOccurrenceCoupleToken_(occurrence) {
+  var text = String(occurrence || '');
+  var q = text.indexOf('?');
+  if (q === -1) return null;
+  var query = text.slice(q + 1);
+  var hash = query.indexOf('#');
+  if (hash !== -1) query = query.slice(0, hash);
+  var parts = query.split('&');
+  for (var i = 0; i < parts.length; i++) {
+    var part = String(parts[i] || '');
+    var eq = part.indexOf('=');
+    var key = String(eq === -1 ? part : part.slice(0, eq)).trim().toLowerCase();
+    if (key !== 'c') continue;
+    var value = eq === -1 ? '' : part.slice(eq + 1);
+    try { value = decodeURIComponent(String(value).replace(/\+/g, '%20')); } catch (decodeErr) {}
+    return String(value || '').replace(/[),.;:!?\]]+$/g, '').trim();
+  }
+  return null;
+}
+
+/** Every brochure URL occurrence in already-normalized email text. */
+function brochureUrlOccurrences_(text) {
+  var haystack = String(text || '');
+  var found = [];
+  var from = 0;
+  while (from < haystack.length) {
+    var idx = haystack.indexOf(BROCHURE_URL_NEEDLE, from);
+    if (idx === -1) break;
+    var end = idx + BROCHURE_URL_NEEDLE.length;
+    while (end < haystack.length) {
+      var ch = haystack.charAt(end);
+      if (ch === ' ' || ch === '\n' || ch === '\r' || ch === '\t' || ch === '"' || ch === "'" || ch === '<' || ch === '>') break;
+      end++;
+    }
+    found.push(haystack.slice(idx, end));
+    from = idx + BROCHURE_URL_NEEDLE.length;
+  }
+  return found;
+}
+
+/**
+ * True when plain text or HTML contains the brochure URL, ignoring case.
+ * When `token` is set, a `?c=` value for a different couple is ignored.
+ * Bare brochure URLs with no `c=` still match. An omitted or empty token keeps the original any-link check.
+ */
+function textHasBrochureLink_(text, token) {
   var raw = String(text || '').toLowerCase();
   if (!raw) return false;
-  if (raw.indexOf(BROCHURE_URL_NEEDLE) !== -1) return true;
-  try {
-    return decodeURIComponent(raw.replace(/\+/g, '%20')).indexOf(BROCHURE_URL_NEEDLE) !== -1;
-  } catch (err) {
-    return false;
+  var want = String(token || '').trim().toLowerCase();
+  if (!want) {
+    if (raw.indexOf(BROCHURE_URL_NEEDLE) !== -1) return true;
+    try {
+      return decodeURIComponent(raw.replace(/\+/g, '%20')).indexOf(BROCHURE_URL_NEEDLE) !== -1;
+    } catch (err) {
+      return false;
+    }
   }
+  var haystack = brochureLinkSearchText_(text);
+  if (haystack.indexOf(BROCHURE_URL_NEEDLE) === -1) return false;
+  var occurrences = brochureUrlOccurrences_(haystack);
+  for (var i = 0; i < occurrences.length; i++) {
+    var found = brochureOccurrenceCoupleToken_(occurrences[i]);
+    if (found == null || found === '') return true;
+    if (found.toLowerCase() === want) return true;
+  }
+  return false;
 }
 
 /** True when a sent message's plain or HTML body contains the brochure URL. */
-function messageHasBrochureLink_(msg) {
+function messageHasBrochureLink_(msg, token) {
   var plain = '';
   var html = '';
   try { plain = msg.getPlainBody(); } catch (plainErr) {}
   try { html = msg.getBody(); } catch (htmlErr) {}
-  return textHasBrochureLink_(plain) || textHasBrochureLink_(html);
+  return textHasBrochureLink_(plain, token) || textHasBrochureLink_(html, token);
 }
 
 /**
@@ -5960,9 +6033,10 @@ function messageHasBrochureLink_(msg) {
  * replied: a non-draft message to the couple on or after replyStageDate.
  * brochure: a non-draft message to the couple whose body contains the brochure URL.
  * brochureStageDate, when set, ignores brochure mail sent before that day.
+ * token, when set, ignores brochure URLs whose `c=` value belongs to a different couple.
  * Self-notifications to NOTIFY_EMAIL are ignored because To/Cc must include the couple.
  */
-function inquirySentMailFlags_(emails, replyStageDate, brochureStageDate) {
+function inquirySentMailFlags_(emails, replyStageDate, brochureStageDate, token) {
   var flags = { replied: false, brochure: false };
   if (!emails || !emails.length) return flags;
   var seenThreads = {};
@@ -5981,7 +6055,7 @@ function inquirySentMailFlags_(emails, replyStageDate, brochureStageDate) {
         if (!messageToCouple_(msg, emails)) continue;
         var sent = Utilities.formatDate(msg.getDate(), sheetTz_(), 'yyyy-MM-dd');
         if (replyStageDate && sent >= replyStageDate) flags.replied = true;
-        if ((!brochureStageDate || sent >= brochureStageDate) && messageHasBrochureLink_(msg)) flags.brochure = true;
+        if ((!brochureStageDate || sent >= brochureStageDate) && messageHasBrochureLink_(msg, token)) flags.brochure = true;
         if (flags.replied && flags.brochure) return flags;
       }
     }
@@ -6059,7 +6133,7 @@ function syncRepliedInquiries() {
     checked++;
     try {
       var inquiryDate = stage === 'Inquiry' ? inquiryStageDate_('', couple.stageDate) : '';
-      var flags = inquirySentMailFlags_(emails, inquiryDate, inquiryDate);
+      var flags = inquirySentMailFlags_(emails, inquiryDate, inquiryDate, couple.token);
       var next = '';
       if (flags.brochure) next = 'Brochure sent';
       else if (stage === 'Inquiry' && flags.replied) next = 'Follow up';
