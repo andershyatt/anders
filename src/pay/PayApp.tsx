@@ -234,7 +234,7 @@ export default function PayApp() {
             {showAchReturnPanel && paymentReturn && (
               <div className="pay-confirmed">
                 <h2>Paid / Confirmed</h2>
-                <p>Your bank transfer is underway. You do not need to pay again.</p>
+                <p>Your bank transfer is underway.</p>
               </div>
             )}
 

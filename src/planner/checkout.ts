@@ -55,7 +55,7 @@ export function payPageUnderwayCopy(kind: string): { title: string; detail: stri
   const what = kind === 'balance' ? 'balance' : 'retainer'
   return {
     title: 'Paid / Confirmed',
-    detail: `Your ${what} bank transfer is underway. You do not need to pay again.`,
+    detail: `Your ${what} bank transfer is underway.`,
   }
 }
 
@@ -84,7 +84,7 @@ export function paymentStatusLabel(paid: boolean | undefined, pending: boolean |
 
 export function paymentUnderwayCopy(kind: CheckoutKind | string): string {
   const what = kind === 'balance' ? 'Balance' : 'Retainer'
-  return `${what} bank transfer underway — no need to pay again`
+  return `${what} bank transfer underway`
 }
 
 /** Couple-facing Basics status. ACH retainer underway counts as booked while it settles. */

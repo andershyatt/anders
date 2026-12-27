@@ -84,7 +84,8 @@ test('ACH underway hides the pay button until the transfer settles or fails', ()
   )
   assert.equal(paymentStatusLabel(false, true), 'Underway')
   assert.equal(paymentStatusLabel(true, false), 'Yes')
-  assert.match(paymentUnderwayCopy('retainer'), /no need to pay again/)
+  assert.equal(paymentUnderwayCopy('retainer'), 'Retainer bank transfer underway')
+  assert.equal(paymentUnderwayCopy('balance'), 'Balance bank transfer underway')
   assert.equal(
     plannerBasicsStatus('Not booked', { retainerPaid: false, retainerPending: true }),
     'Booked (pending processing)',
