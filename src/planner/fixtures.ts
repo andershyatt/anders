@@ -1,6 +1,7 @@
 import type { PlannerLoadSuccess } from './api'
 import type { GigType } from './gigType'
 import { defaultLockDays } from './gigType'
+import type { PlannerContract } from './contract'
 
 export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): PlannerLoadSuccess {
   const gigType: GigType = kind === 'party' ? 'Party' : kind === 'corporate' ? 'Corporate' : 'Wedding'
@@ -66,6 +67,11 @@ export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): Planner
       retainerPaid: true,
       balancePaid: false,
     },
+    contract: wedding
+      ? { status: 'signed', signed: true, link: 'https://example.com/contracts/avery-jordan' }
+      : kind === 'corporate'
+        ? { status: 'ready', signed: false, link: 'https://example.com/contracts/northwind' }
+        : { status: 'pending', signed: false, link: '' },
   }
   if (typeof window !== 'undefined') {
     const demo = new URLSearchParams(window.location.search).get('learnDemo')
@@ -83,6 +89,11 @@ export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): Planner
       const iso = `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, '0')}-${String(soon.getDate()).padStart(2, '0')}`
       data.couple.date = iso
       data.basics.date = iso
+    }
+    if (new URLSearchParams(window.location.search).get('due') === 'retainer' && data.payment) {
+      data.payment.retainerPaid = false
+      data.bookingStatus = 'Not booked'
+      data.contract = { status: 'signed', signed: true, link: data.contract?.link || 'https://example.com/contracts/avery-jordan' } satisfies PlannerContract
     }
   }
   return data

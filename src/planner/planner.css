@@ -688,6 +688,117 @@
   line-height: 1.45;
 }
 
+.planner-contract {
+  margin: 0.85rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid #e4dfd2;
+}
+
+.planner-contract h3,
+.planner-pay h3 {
+  margin: 0 0 0.35rem;
+  color: var(--color-navy);
+  font-size: 1rem;
+}
+
+.planner-contract p {
+  margin: 0.25rem 0 0;
+}
+
+.planner-pay {
+  margin: 0.85rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid #e4dfd2;
+}
+
+.planner-pay__buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+.planner-pay__ach,
+.planner-pay__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-height: 3.4rem;
+  padding: 0.7rem 0.75rem;
+  border-radius: 0.35rem;
+  font-family: var(--font-nav);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  cursor: pointer;
+}
+
+.planner-pay__ach {
+  border: 1px solid #4e5d2a;
+  background: #4e5d2a;
+  color: #fffdf8;
+}
+
+.planner-pay__ach:hover:not(:disabled) {
+  background: #607234;
+  border-color: #607234;
+}
+
+.planner-pay__card {
+  border: 1px solid #4e5d2a;
+  background: #fffdf8;
+  color: #4e5d2a;
+}
+
+.planner-pay__save {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  opacity: 0.9;
+}
+
+.planner-pay__ach:disabled,
+.planner-pay__card:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.planner-pay__error {
+  margin: 0.55rem 0 0;
+  color: #8a3b12;
+  font-size: 13px;
+}
+
+.planner-pay-banner {
+  position: relative;
+  z-index: 2;
+  margin: 0 0 1rem;
+  padding: 0.8rem 0.95rem;
+  background: #eef3e4;
+  border: 1px solid #607234;
+  color: #243746;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.planner-pay-banner + .planner-hero-wrap .planner-hero,
+.planner-pay-banner + .planner-hero-wrap .planner-hero.is-request {
+  margin-top: 0;
+}
+
+.planner-pay__ach,
+.planner-pay__card {
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .planner-pay__buttons {
+    grid-template-columns: 1fr;
+  }
+}
+
 .planner-welcome-info {
   margin: 0 0 1rem;
   background: var(--color-white);
@@ -1086,6 +1197,11 @@
     margin-top: -2.25rem;
     aspect-ratio: 16 / 9;
     border-radius: 12px;
+  }
+
+  .planner-pay-banner + .planner-hero-wrap .planner-hero,
+  .planner-pay-banner + .planner-hero-wrap .planner-hero.is-request {
+    margin-top: 0;
   }
 }
 
@@ -2969,6 +3085,27 @@ html[data-theme='dark'] .planner-folded {
 
 html[data-theme='dark'] .planner-basics__row {
   border-bottom-color: #4a433c;
+}
+
+html[data-theme='dark'] .planner-contract,
+html[data-theme='dark'] .planner-pay {
+  border-top-color: #4a433c;
+}
+
+html[data-theme='dark'] .planner-contract h3,
+html[data-theme='dark'] .planner-pay h3,
+html[data-theme='dark'] .planner-pay-banner {
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-pay__card {
+  background: #2a2521;
+  color: #d5e0b8;
+}
+
+html[data-theme='dark'] .planner-pay-banner {
+  background: #2f3a24;
+  border-color: #607234;
 }
 
 html[data-theme='dark'] .planner-booth-form legend,
