@@ -3,7 +3,7 @@ import { normalizePlannerTime } from './format'
 import { ALL_SERVICES, type BookedServices, type PlannerBasics } from './fields'
 import { gigTypeOf, resolvedLockDays, type GigType } from './gigType'
 import { parsePlannerContract, type PlannerContract } from './contract'
-import type { CheckoutKind, CheckoutMethod } from './checkout'
+import type { CheckoutKind, CheckoutMethod, CheckoutReturn } from './checkout'
 
 export type { PlannerContract }
 
@@ -467,9 +467,17 @@ export async function startStripeCheckout(
   token: string,
   kind: CheckoutKind,
   method: CheckoutMethod,
+  returnTo: CheckoutReturn = 'planner',
 ): Promise<{ ok: true; url: string; sessionId: string } | PlannerFailure> {
   try {
-    const response = await fetchScript({ action: 'stripeCheckout', token, c: token, kind, method })
+    const response = await fetchScript({
+      action: 'stripeCheckout',
+      token,
+      c: token,
+      kind,
+      method,
+      return: returnTo,
+    })
     const record = asRecord(await readJson(response))
     if (!record || typeof record.ok !== 'boolean') return { ok: false, error: 'server_error' }
     if (!record.ok) {

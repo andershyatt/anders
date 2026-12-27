@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { payPageEventDate, resolvePayPageState } from './payState.ts'
+import { formatCoupleDate } from '../planner/format.ts'
+
+const unpaidRetainer = {
+  total: '3200',
+  retainer: '1000',
+  balance: '2200',
+  retainerPaid: false,
+  balancePaid: false,
+}
+
+test('payment page collects the retainer until it is paid', () => {
+  const state = resolvePayPageState({ signed: true, payment: unpaidRetainer })
+  assert.equal(state.mode, 'due')
+  assert.deepEqual(state.due, { kind: 'retainer', amount: 1000 })
+})
+
+test('payment page collects the balance after the retainer is paid', () => {
+  const state = resolvePayPageState({
+    signed: true,
+    payment: { ...unpaidRetainer, retainerPaid: true },
+  })
+  assert.equal(state.mode, 'due')
+  assert.deepEqual(state.due, { kind: 'balance', amount: 2200 })
+})
+
+test('payment page shows paid in full only when nothing remains due', () => {
+  const state = resolvePayPageState({
+    signed: true,
+    payment: { ...unpaidRetainer, retainerPaid: true, balancePaid: true },
+  })
+  assert.equal(state.mode, 'paid')
+  assert.equal(state.paidInFull, true)
+  assert.equal(state.due, null)
+})
+
+test('unsigned couples wait to pay the retainer', () => {
+  const state = resolvePayPageState({ signed: false, payment: unpaidRetainer })
+  assert.equal(state.mode, 'unsigned')
+})
+
+test('payment page formats the event date the same way the planner does', () => {
+  assert.equal(payPageEventDate('2027-05-15'), formatCoupleDate('2027-05-15'))
+  assert.equal(payPageEventDate('2027-05-15'), 'Saturday, May 15th, 2027')
+  assert.equal(payPageEventDate('  2027-05-15  '), 'Saturday, May 15th, 2027')
+})
+
+test('payment page omits a missing event date', () => {
+  assert.equal(payPageEventDate(''), '')
+  assert.equal(payPageEventDate('   '), '')
+  assert.equal(payPageEventDate(null), '')
+  assert.equal(payPageEventDate(undefined), '')
+})

@@ -6093,6 +6093,14 @@ function couplePlannerLink_(token) {
   return COUPLE_PLANNER_ORIGIN + '?c=' + encodeURIComponent(String(token || '').trim());
 }
 
+function couplePayLink_(token) {
+  return 'https://andershyattmusic.com/pay/?c=' + encodeURIComponent(String(token || '').trim());
+}
+
+function stripeCheckoutReturnBase_(token, surface) {
+  return String(surface || '').trim() === 'pay' ? couplePayLink_(token) : couplePlannerLink_(token);
+}
+
 function htmlEscape_(text) {
   return String(text == null ? '' : text)
     .replace(/&/g, '&amp;')
@@ -6293,15 +6301,13 @@ function saveSignedContractPdf_(couple, blob, parsed) {
 
 function signedContractDraftBodies_(names, token) {
   var greeting = brochureDraftGreeting_(null, names);
-  var link = couplePlannerLink_(token);
+  var link = couplePayLink_(token);
+  var textLine = 'Thank you for signing the contract. To finalize the booking, make the first payment by clicking here (' + link + ') \u2014 you can pay by bank transfer (ACH) to save 1%, or by card or Apple Pay.';
+  var htmlLine = 'Thank you for signing the contract. To finalize the booking, make the first payment by <a href="' + htmlEscape_(link) + '">clicking here</a> \u2014 you can pay by bank transfer (ACH) to save 1%, or by card or Apple Pay.';
   var text = [
     greeting,
     '',
-    'Thank you for signing the contract. Your planner is ready whenever you are:',
-    '',
-    link,
-    '',
-    'You can submit the retainer there. Pay by bank transfer (ACH) to save 1%, or pay by card right from the planner.',
+    textLine,
     '',
     'Best,',
     'Anders'
@@ -6309,11 +6315,7 @@ function signedContractDraftBodies_(names, token) {
   var html = [
     htmlEscape_(greeting),
     '',
-    'Thank you for signing the contract. Your planner is ready whenever you are:',
-    '',
-    '<a href="' + htmlEscape_(link) + '">' + htmlEscape_(link) + '</a>',
-    '',
-    'You can submit the retainer there. Pay by bank transfer (ACH) to save 1%, or pay by card right from the planner.',
+    htmlLine,
     '',
     'Best,',
     'Anders'
@@ -6701,6 +6703,7 @@ function stripeCheckout_(body) {
   var token = String((body && (body.token || body.c)) || '').trim();
   var kind = String((body && body.kind) || '').trim();
   var method = String((body && body.method) || '').trim();
+  var returnTo = String((body && (body.return || body.returnTo)) || '').trim();
   if (!token) return { ok: false, error: 'invalid_token' };
   if (kind !== 'retainer' && kind !== 'balance') return { ok: false, error: 'invalid_kind' };
   if (method !== 'ach' && method !== 'card') return { ok: false, error: 'invalid_method' };
@@ -6729,8 +6732,8 @@ function stripeCheckout_(body) {
     'metadata[kind]': kind,
     'metadata[method]': method,
     'metadata[base_amount]': String(amount),
-    success_url: couplePlannerLink_(token) + '&payment=success&kind=' + encodeURIComponent(kind) + '&method=' + encodeURIComponent(method),
-    cancel_url: couplePlannerLink_(token) + '&payment=cancelled'
+    success_url: stripeCheckoutReturnBase_(token, returnTo) + '&payment=success&kind=' + encodeURIComponent(kind) + '&method=' + encodeURIComponent(method),
+    cancel_url: stripeCheckoutReturnBase_(token, returnTo) + '&payment=cancelled'
   };
   if (method === 'ach') {
     fields['payment_method_options[us_bank_account][financial_connections][permissions][0]'] = 'payment_method';

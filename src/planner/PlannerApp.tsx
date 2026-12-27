@@ -1,15 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
-import { isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, startStripeCheckout, uploadFloorPlan, uploadTimelinePdf, type PlannerContract, type PlannerLoadSuccess, type PlannerPayment } from './api'
+import { isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerContract, type PlannerLoadSuccess, type PlannerPayment } from './api'
 import { contractIsSigned, contractStatusCopy } from './contract'
-import {
-  achSavingsDollars,
-  checkoutDollars,
-  checkoutDue,
-  formatCheckoutMoney,
-  paymentSuccessCopy,
-  type CheckoutKind,
-  type CheckoutMethod,
-} from './checkout'
+import { checkoutDue, paymentSuccessCopy } from './checkout'
+import { payPageHref } from './config'
 import { cachedPhotoIsCurrent, deleteCachedPhoto, photoKeyFromSource, readCachedPhoto, writeCachedPhoto } from '../photoCache'
 import { plannerHasLocalEdits, preservePlannerEdits } from './preserveEdits'
 import ParentDanceList from './ParentDanceList'
@@ -353,8 +346,6 @@ function BasicsCard({
   showTeam?: boolean
   adminEditing?: boolean
 }) {
-  const [checkoutBusy, setCheckoutBusy] = useState<CheckoutMethod | null>(null)
-  const [checkoutError, setCheckoutError] = useState('')
   const rows = [
     { label: nameLabel, value: basics.names },
     { label: 'Event type', value: basics.eventType },
@@ -402,25 +393,14 @@ function BasicsCard({
     balancePaid: payment?.balancePaid === true,
   })
 
-  async function openCheckout(kind: CheckoutKind, method: CheckoutMethod) {
-    setCheckoutError('')
-    if (fixture || !token) {
-      setCheckoutError('Open your personal planner link to pay the retainer or remaining balance.')
-      return
-    }
-    setCheckoutBusy(method)
-    const result = await startStripeCheckout(token, kind, method)
-    if (!result.ok) {
-      setCheckoutBusy(null)
-      setCheckoutError(
-        result.error === 'Stripe is not configured yet.'
-          ? 'Online payment is not available yet. Please contact Anders.'
-          : "We couldn't open checkout. Please try again, or contact Anders.",
-      )
-      return
-    }
-    window.location.assign(result.url)
-  }
+  const payHref = dueCheckout
+    ? payPageHref({
+        token,
+        fixture: fixture ? new URLSearchParams(window.location.search).get('fixture') || 'wedding' : '',
+        due: fixture && dueCheckout.kind === 'retainer' ? 'retainer' : undefined,
+        kind: dueCheckout.kind,
+      })
+    : ''
 
   return (
     <div className="planner-basics">
@@ -461,32 +441,14 @@ function BasicsCard({
       {dueCheckout && (
         <div className="planner-pay">
           <h3>{dueCheckout.kind === 'balance' ? 'Remaining balance' : 'Retainer'}</h3>
-          <div className="planner-pay__buttons">
-            <button
-              type="button"
-              className="planner-pay__ach"
-              disabled={checkoutBusy !== null}
-              onClick={() => void openCheckout(dueCheckout.kind, 'ach')}
-            >
-              {checkoutBusy === 'ach'
-                ? 'Opening secure checkout...'
-                : `Pay by Bank Transfer (ACH, 1% off) — ${formatCheckoutMoney(checkoutDollars(dueCheckout.amount, 'ach'))}`}
-              {checkoutBusy !== 'ach' && (
-                <span className="planner-pay__save">Save {formatCheckoutMoney(achSavingsDollars(dueCheckout.amount))}</span>
-              )}
-            </button>
-            <button
-              type="button"
-              className="planner-pay__card"
-              disabled={checkoutBusy !== null}
-              onClick={() => void openCheckout(dueCheckout.kind, 'card')}
-            >
-              {checkoutBusy === 'card'
-                ? 'Opening secure checkout...'
-                : `Pay by Card — ${formatCheckoutMoney(checkoutDollars(dueCheckout.amount, 'card'))}`}
-            </button>
-          </div>
-          {checkoutError ? <p className="planner-pay__error">{checkoutError}</p> : null}
+          <p className="planner-pay__lead">
+            {dueCheckout.kind === 'balance'
+              ? 'Pay the remaining balance on the payment page. ACH is 1% off, or pay by card or Apple Pay.'
+              : 'Pay the retainer on the payment page. ACH is 1% off, or pay by card or Apple Pay.'}
+          </p>
+          <a className="planner-pay__link" href={payHref}>
+            {dueCheckout.kind === 'balance' ? 'Pay remaining balance' : 'Pay retainer'}
+          </a>
         </div>
       )}
       <p className="planner-basics__note">Need to change something here? Just let Anders know.</p>

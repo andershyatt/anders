@@ -23,6 +23,30 @@ export function plannerLink(token: string, fromPipeline = false): string {
   return url.toString()
 }
 
+/** Couple payment URL: https://andershyattmusic.com/pay/?c=TOKEN */
+export function payLink(token: string, kind?: 'retainer' | 'balance'): string {
+  const url = new URL('/pay/', SITE_ORIGIN)
+  url.searchParams.set('c', token)
+  if (kind) url.searchParams.set('kind', kind)
+  return url.toString()
+}
+
+/** Same-origin payment path for planner buttons and local preview. */
+export function payPageHref(options: {
+  token?: string
+  fixture?: string
+  due?: 'retainer' | 'balance'
+  kind?: 'retainer' | 'balance'
+}): string {
+  const params = new URLSearchParams()
+  if (options.fixture) params.set('fixture', options.fixture)
+  else if (options.token) params.set('c', options.token)
+  if (options.due) params.set('due', options.due)
+  if (options.kind) params.set('kind', options.kind)
+  const query = params.toString()
+  return query ? `/pay/?${query}` : '/pay/'
+}
+
 /** Personal brochure URL: https://andershyattmusic.com/brochure/?c=TOKEN */
 export function brochureLink(token: string): string {
   const url = new URL('/brochure/', SITE_ORIGIN)

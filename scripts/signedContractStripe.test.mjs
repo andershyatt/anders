@@ -231,6 +231,81 @@ test('Checkout Sessions send allowed_payment_method_types instead of payment_met
   const card = checkoutApi.stripeCheckout_({ token: 'couple-token', kind: 'retainer', method: 'card' })
   assert.equal(card.ok, true)
   assert.match(fetches[1].options.payload, /(?:^|&)allowed_payment_method_types%5B0%5D=card(?:&|$)/)
+  assert.match(fetches[0].options.payload, /unit_amount%5D=99000/)
+  assert.match(fetches[1].options.payload, /unit_amount%5D=100000/)
+  assert.match(decodeURIComponent(fetches[0].options.payload), /success_url=https:\/\/andershyattmusic.com\/planner\/\?c=couple-token&payment=success/)
+
+  const payAch = checkoutApi.stripeCheckout_({
+    token: 'couple-token',
+    kind: 'balance',
+    method: 'ach',
+    return: 'pay',
+  })
+  assert.equal(payAch.ok, false)
+  assert.equal(payAch.error, 'The retainer needs to be paid first.')
+
+  checkoutApi.coupleCheckoutRecord_ = () => ({
+    couple: {},
+    fields: {},
+    token: 'couple-token',
+    names: 'Al Green & Kat Preen',
+    email: 'al@example.com',
+    retainer: 1000,
+    balance: 2200,
+    retainerPaid: true,
+    balancePaid: false,
+  })
+  const balanceAch = checkoutApi.stripeCheckout_({
+    token: 'couple-token',
+    kind: 'balance',
+    method: 'ach',
+    return: 'pay',
+  })
+  assert.equal(balanceAch.ok, true)
+  assert.match(fetches[2].options.payload, /(?:^|&)allowed_payment_method_types%5B0%5D=us_bank_account(?:&|$)/)
+  assert.match(fetches[2].options.payload, /unit_amount%5D=217800/)
+  assert.match(
+    decodeURIComponent(fetches[2].options.payload),
+    /success_url=https:\/\/andershyattmusic.com\/pay\/\?c=couple-token&payment=success&kind=balance&method=ach/,
+  )
+  assert.match(
+    decodeURIComponent(fetches[2].options.payload),
+    /cancel_url=https:\/\/andershyattmusic.com\/pay\/\?c=couple-token&payment=cancelled/,
+  )
+
+  const balanceCard = checkoutApi.stripeCheckout_({
+    token: 'couple-token',
+    kind: 'balance',
+    method: 'card',
+    return: 'pay',
+  })
+  assert.equal(balanceCard.ok, true)
+  assert.match(fetches[3].options.payload, /(?:^|&)allowed_payment_method_types%5B0%5D=card(?:&|$)/)
+  assert.match(fetches[3].options.payload, /unit_amount%5D=220000/)
+})
+
+test('post-signing drafts link to the payment page instead of the planner', () => {
+  const bodies = api.signedContractDraftBodies_('Al Green & Kat Preen', 'couple-token')
+  const payUrl = 'https://andershyattmusic.com/pay/?c=couple-token'
+  assert.equal(bodies.text.includes('Hi Al & Kat,'), true)
+  assert.equal(
+    bodies.text.includes(
+      'Thank you for signing the contract. To finalize the booking, make the first payment by clicking here (' +
+        payUrl +
+        ') — you can pay by bank transfer (ACH) to save 1%, or by card or Apple Pay.',
+    ),
+    true,
+  )
+  assert.equal(bodies.text.includes('/planner/?c='), false)
+  assert.equal(bodies.html.includes('Hi Al &amp; Kat,'), true)
+  assert.equal(
+    bodies.html.includes(
+      'Thank you for signing the contract. To finalize the booking, make the first payment by <a href="' +
+        payUrl +
+        '">clicking here</a> — you can pay by bank transfer (ACH) to save 1%, or by card or Apple Pay.',
+    ),
+    true,
+  )
 })
 
 function gmailMessage({ from, to, cc = '', subject = 'Wedding inquiry', brochure = false, draft = false }) {
