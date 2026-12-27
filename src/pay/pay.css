@@ -65,6 +65,12 @@
   line-height: 1.2;
 }
 
+.pay-date {
+  margin: -0.45rem 0 0.95rem;
+  color: var(--color-muted);
+  font-size: 15px;
+}
+
 .pay-panel h2 {
   margin: 0 0 0.4rem;
   color: var(--color-navy);
@@ -226,6 +232,10 @@ html[data-theme='dark'] .pay-panel h2,
 html[data-theme='dark'] .pay-banner,
 html[data-theme='dark'] .pay-confirmed {
   color: #f4efe6;
+}
+
+html[data-theme='dark'] .pay-date {
+  color: #cfc6ba;
 }
 
 html[data-theme='dark'] .pay-banner,

@@ -6,6 +6,7 @@ import {
   type CheckoutKind,
 } from '../planner/checkout.ts'
 import type { PlannerPayment } from '../planner/api.ts'
+import { formatCoupleDate } from '../planner/format.ts'
 
 export type PayPageMode = 'due' | 'paid' | 'unsigned' | 'unavailable'
 
@@ -53,4 +54,11 @@ export function resolvePayPageState(options: {
 
 export function payPageSigned(contract: PlannerContract | null | undefined): boolean {
   return contractIsSigned(contract)
+}
+
+/** Planner-style event date for the payment page header. Blank dates stay hidden. */
+export function payPageEventDate(value: string | null | undefined): string {
+  const date = String(value ?? '').trim()
+  if (!date) return ''
+  return formatCoupleDate(date)
 }

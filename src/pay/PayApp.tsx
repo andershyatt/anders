@@ -13,7 +13,7 @@ import { plannerDisplayNames } from '../planner/coupleNames'
 import { resolveBasics } from '../planner/fields'
 import ThemeToggle from '../lib/ThemeToggle'
 import { payFixture } from './fixtures'
-import { payPageSigned, resolvePayPageState } from './payState'
+import { payPageEventDate, payPageSigned, resolvePayPageState } from './payState'
 import './pay.css'
 
 type Status = { kind: 'loading' } | { kind: 'invalid' } | { kind: 'unavailable' } | { kind: 'ready' }
@@ -80,6 +80,7 @@ export default function PayApp() {
   const names = data
     ? plannerDisplayNames(data.gigType, basics?.names || data.couple.names || '')
     : ''
+  const eventDate = payPageEventDate(basics?.date || data?.couple.date || '')
   const page = resolvePayPageState({
     signed: payPageSigned(data?.contract),
     payment: data?.payment ?? null,
@@ -145,6 +146,7 @@ export default function PayApp() {
           <section className="pay-panel">
             <p className="pay-kicker">Anders Hyatt Music</p>
             <h1>{names || 'Your payment'}</h1>
+            {eventDate ? <p className="pay-date">{eventDate}</p> : null}
 
             {paymentReturn?.cancelled && (
               <p className="pay-banner" role="status">
