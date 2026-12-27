@@ -6382,17 +6382,223 @@ function signedContractDraftBodies_(names, token) {
   return { text: text, html: html, subject: 'Thank you for signing' };
 }
 
-function retainerReceivedDraftBodies_(names, token) {
-  var greeting = brochureDraftGreeting_(null, names);
+var RETAINER_PLANNING_CALL_URL = 'https://calendar.app.google/eDaNw6DmHQ8dWAWdA';
+var RETAINER_TEAM_ROLE_WORDS = {
+  dj: true, emcee: true, mc: true, vocals: true, vocalist: true, guitar: true, guitarist: true,
+  band: true, live: true, acoustic: true, sax: true, saxophone: true, keys: true, piano: true,
+  bass: true, drums: true, drummer: true, violin: true, fiddle: true, singer: true, singing: true,
+  and: true, with: true, the: true, a: true, an: true, plus: true, or: true, '&': true,
+  attendant: true, booth: true, photo: true, photobooth: true
+};
+
+function retainerReceivedGreeting_(names) {
+  var firsts = coupleFirstNames_(names);
+  return firsts ? 'Hi ' + firsts + ',' : 'Hi,';
+}
+
+function retainerReceivedField_(booking, name) {
+  if (!booking || typeof booking !== 'object') return '';
+  var fields = booking.fields;
+  if (fields && typeof fields.txt === 'function') return fields.txt(name);
+  if (fields && typeof fields.get === 'function') {
+    var value = fields.get(name);
+    return value == null ? '' : String(value).trim();
+  }
+  return '';
+}
+
+function retainerReceivedContext_(booking) {
+  var ctx = {
+    wedding: true,
+    team: '',
+    attendantName: '',
+    live: true,
+    dj: false,
+    photobooth: false
+  };
+  if (!booking || typeof booking !== 'object') return ctx;
+
+  var eventRaw = String(booking.gigType || booking.eventType || retainerReceivedField_(booking, 'Gig type') || retainerReceivedField_(booking, 'Event Type') || '').trim();
+  ctx.wedding = !eventRaw || gigTypeOf_(eventRaw) === 'Wedding';
+
+  ctx.team = String(booking.team || '').trim();
+  if (!ctx.team) {
+    var teamGet = booking.fields && typeof booking.fields.get === 'function'
+      ? function (name) { return booking.fields.get(name); }
+      : function (name) { return retainerReceivedField_(booking, name); };
+    ctx.team = teamText_(teamGet);
+  }
+
+  if (booking.attendant && typeof booking.attendant === 'object') {
+    ctx.attendantName = String(booking.attendant.name || '').trim();
+  }
+  if (!ctx.attendantName) {
+    var attendant = jsonObject_(
+      (booking.fields && typeof booking.fields.get === 'function' ? booking.fields.get('Photo booth attendant') : '') ||
+      retainerReceivedField_(booking, 'Photo booth attendant')
+    );
+    ctx.attendantName = String(attendant.name || '').trim();
+  }
+
+  if (booking.services && typeof booking.services === 'object') {
+    ctx.live = booking.services.live !== false;
+    ctx.dj = booking.services.dj === true;
+    ctx.photobooth = booking.services.photobooth === true;
+  } else if (booking.fields && typeof booking.fields.get === 'function') {
+    ctx.live = booked_(booking.fields.get('Live music'));
+    ctx.dj = booked_(booking.fields.get('DJ'));
+    ctx.photobooth = yesFlag_(booking.fields.get('Photo booth'));
+  }
+  return ctx;
+}
+
+function retainerTeamRolePhrase_(value) {
+  var words = String(value || '').toLowerCase().replace(/[^a-z&]+/g, ' ').split(/\s+/).filter(Boolean);
+  if (!words.length) return false;
+  for (var i = 0; i < words.length; i++) {
+    if (!RETAINER_TEAM_ROLE_WORDS[words[i]]) return false;
+  }
+  return true;
+}
+
+function retainerTeamPersonName_(raw) {
+  var text = String(raw || '').trim();
+  if (!text) return '';
+  text = text.replace(/\s*\(([^)]*)\)/g, function (match, inner) {
+    return retainerTeamRolePhrase_(inner) ? '' : ' ';
+  });
+  text = text.replace(/\s+/g, ' ').trim();
+  var bare = text.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!bare || retainerTeamRolePhrase_(bare)) return '';
+  return text;
+}
+
+function retainerTeamSplitPeople_(line) {
+  var parts = [];
+  var current = '';
+  var depth = 0;
+  var text = String(line || '');
+  for (var i = 0; i < text.length; i++) {
+    var ch = text.charAt(i);
+    if (ch === '(') depth += 1;
+    else if (ch === ')' && depth > 0) depth -= 1;
+    if (ch === ',' && depth === 0) {
+      if (current.trim()) parts.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts;
+}
+
+function retainerIsBoothAttendant_(chunk, name, attendantName) {
+  var line = String(chunk || '').toLowerCase();
+  if (/photo\s*booth/.test(line) || /\battendant\b/.test(line)) return true;
+  var person = String(name || '').trim().toLowerCase();
+  var booth = String(attendantName || '').trim().toLowerCase();
+  if (!person || !booth) return false;
+  return person === booth || person.split(/\s+/)[0] === booth || person.split(/\s+/)[0] === booth.split(/\s+/)[0];
+}
+
+function retainerIsAndersName_(name) {
+  var text = String(name || '').trim().toLowerCase();
+  return text === 'anders' || text.indexOf('anders ') === 0;
+}
+
+function retainerPerformerFirstNames_(team, attendantName) {
+  var lines = String(team || '').split(/\r?\n/).map(function (line) { return line.trim(); }).filter(Boolean);
+  var chunks = lines.length === 1 ? retainerTeamSplitPeople_(lines[0]) : lines;
+  var names = [];
+  var seen = {};
+  for (var i = 0; i < chunks.length; i++) {
+    var chunk = chunks[i];
+    var name = retainerTeamPersonName_(chunk);
+    if (!name || retainerIsBoothAttendant_(chunk, name, attendantName)) continue;
+    var first = firstNameOf_(name);
+    var key = first.toLowerCase();
+    if (!first || seen[key]) continue;
+    seen[key] = true;
+    names.push(first);
+  }
+  return names;
+}
+
+function retainerJoinNames_(names) {
+  if (!names.length) return '';
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return names[0] + ' and ' + names[1];
+  return names.slice(0, -1).join(', ') + ', and ' + names[names.length - 1];
+}
+
+function retainerBoothOnly_(ctx) {
+  return ctx.photobooth === true && ctx.live === false && ctx.dj === false;
+}
+
+function retainerPerformerClosing_(ctx) {
+  var day = ctx.wedding ? 'the big day' : 'the event';
+  if (retainerBoothOnly_(ctx)) return 'We\u2019re looking forward to ' + day + '!';
+
+  var performers = retainerPerformerFirstNames_(ctx.team, ctx.attendantName);
+  var others = [];
+  var hasAnders = false;
+  for (var i = 0; i < performers.length; i++) {
+    if (retainerIsAndersName_(performers[i])) hasAnders = true;
+    else others.push(performers[i]);
+  }
+  if (!performers.length) hasAnders = true;
+
+  if (hasAnders && !others.length) return 'I\u2019m looking forward to ' + day + '!';
+  if (hasAnders && others.length === 1) return others[0] + ' and I are looking forward to ' + day + '!';
+  if (hasAnders) return others.join(', ') + ', and I are looking forward to ' + day + '!';
+  if (others.length === 1) return others[0] + ' is looking forward to ' + day + '!';
+  return retainerJoinNames_(others) + ' are looking forward to ' + day + '!';
+}
+
+function retainerThankYouLine_(ctx) {
+  var occasion = ctx.wedding ? 'wedding' : 'event';
+  var closing = retainerPerformerClosing_(ctx);
+  if (retainerBoothOnly_(ctx)) {
+    return 'Thank you so much for booking our photo booth for your ' + occasion + '. ' + closing;
+  }
+  return 'Thank you so much for the opportunity to perform at your ' + occasion + '. ' + closing;
+}
+
+function retainerPlannerParagraph_(link, wedding, html) {
+  var page = wedding ? 'wedding music planning page' : 'event music planning page';
+  var flow = wedding ? 'wedding' : 'event';
+  var rest = ' This is where you can add all the details I\u2019ll need for the day, and it\u2019s also a helpful way to visualize the flow of your ' + flow + '. You can open it on a mobile device or your computer.';
+  if (html) {
+    return '<a href="' + htmlEscape_(link) + '">HERE</a> is the link to your ' + page + '.' + rest;
+  }
+  return 'Here is the link to your ' + page + ': ' + link + '.' + rest;
+}
+
+function retainerCallParagraph_(html) {
+  var rest = ' to go over ideas or answer any questions. If I don\u2019t hear from you first, I\u2019ll check in around the three-month mark and then periodically after that until everything is finalized.';
+  if (html) {
+    return 'I\u2019m always happy to <a href="' + RETAINER_PLANNING_CALL_URL + '">schedule a call</a>' + rest;
+  }
+  return 'I\u2019m always happy to schedule a call (' + RETAINER_PLANNING_CALL_URL + ')' + rest;
+}
+
+function retainerReceivedDraftBodies_(names, token, booking) {
+  var greeting = retainerReceivedGreeting_(names);
   var link = couplePlannerLink_(token);
+  var ctx = retainerReceivedContext_(booking);
+  var intro = 'Just wanted to let you know I received the first payment, and now that the contract is signed, we\u2019re officially booked! Your date is now reserved on my calendar.';
+  var thanks = retainerThankYouLine_(ctx);
   var text = [
     greeting,
     '',
-    'Thank you \u2014 your retainer is received, and your date is officially locked in.',
+    intro,
     '',
-    'You can use your planner for the timeline and song requests:',
+    retainerPlannerParagraph_(link, ctx.wedding, false),
     '',
-    link,
+    retainerCallParagraph_(false),
+    '',
+    thanks,
     '',
     'Best,',
     'Anders'
@@ -6400,11 +6606,13 @@ function retainerReceivedDraftBodies_(names, token) {
   var html = [
     htmlEscape_(greeting),
     '',
-    'Thank you \u2014 your retainer is received, and your date is officially locked in.',
+    intro,
     '',
-    'You can use your planner for the timeline and song requests:',
+    retainerPlannerParagraph_(link, ctx.wedding, true),
     '',
-    '<a href="' + htmlEscape_(link) + '">' + htmlEscape_(link) + '</a>',
+    retainerCallParagraph_(true),
+    '',
+    thanks,
     '',
     'Best,',
     'Anders'
@@ -6726,7 +6934,19 @@ function coupleCheckoutRecord_(token) {
     retainerPaid: yesFlag_(fields.get('Retainer paid')),
     balancePaid: yesFlag_(fields.get('Balance paid')),
     retainerPending: !yesFlag_(fields.get('Retainer paid')) && couplePaymentPending_(couple, 'retainer', fields.headers, function (name) { return fields.get(name); }),
-    balancePending: !yesFlag_(fields.get('Balance paid')) && couplePaymentPending_(couple, 'balance', fields.headers, function (name) { return fields.get(name); })
+    balancePending: !yesFlag_(fields.get('Balance paid')) && couplePaymentPending_(couple, 'balance', fields.headers, function (name) { return fields.get(name); }),
+    team: teamText_(function (name) { return fields.get(name); }),
+    eventType: fields.txt('Event Type'),
+    gigType: gigTypeOf_(fields.get('Gig type') || fields.txt('Event Type')),
+    services: {
+      live: booked_(fields.get('Live music')),
+      dj: booked_(fields.get('DJ')),
+      photobooth: yesFlag_(fields.get('Photo booth'))
+    },
+    attendant: (function () {
+      var attendant = jsonObject_(fields.get('Photo booth attendant'));
+      return { name: String(attendant.name || ''), pay: String(attendant.pay || ''), paid: yesFlag_(attendant.paid) };
+    })()
   };
 }
 
@@ -6828,7 +7048,7 @@ function applyPaidRetainer_(record) {
       Logger.log('syncStripePayments_: lead sync failed: ' + (err && err.message ? err.message : err));
     }
   }
-  if (record.email) draftCoupleReply_(record.email, retainerReceivedDraftBodies_(record.names, record.token));
+  if (record.email) draftCoupleReply_(record.email, retainerReceivedDraftBodies_(record.names, record.token, record));
 }
 
 function applyPaidBalance_(record) {
