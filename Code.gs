@@ -4867,8 +4867,10 @@ function contractRemovePhotoBoothSection_(body) {
   return true;
 }
 
-// Single signer: drop the Client 2 column of the signature table, and drop the
-// {{CLIENT_2_FULL_NAME}} line from the client info block.
+// Single signer: drop the Client 2 column of a legacy 3-column signature table
+// when it is still present, and drop the {{CLIENT_2_FULL_NAME}} line from the
+// client info block. A master template that already has only ARTIST SIGNATURE |
+// CLIENT SIGNATURE keeps both columns; the Client 2 name line is still removed.
 function contractRemoveClient2_(body) {
   var removedColumns = 0;
   for (var i = 0; i < body.getNumChildren(); i++) {
@@ -4901,9 +4903,11 @@ function contractRemoveClient2_(body) {
   return removedColumns;
 }
 
-// Wedding: one client signature for the couple. Removes the Client 2 signature
-// column, relabels the remaining client column so either client can sign, and
-// lists both client names as the printed name.
+// Wedding: one client signature for the couple. Works with master templates that
+// already have a single CLIENT SIGNATURE column, and with legacy 3-column tables
+// (CLIENT 1 SIGNATURE | CLIENT 2 SIGNATURE). Removes a leftover Client 2 column,
+// relabels the remaining client column so either client can sign, and lists both
+// client names as the printed name.
 function contractWeddingSignature_(body, printedNames) {
   var changed = 0;
   for (var i = 0; i < body.getNumChildren(); i++) {
@@ -4914,29 +4918,45 @@ function contractWeddingSignature_(body, printedNames) {
     var headerRow = table.getRow(0);
     var cols = headerRow.getNumCells();
     if (cols < 2) continue;
-    if (headerRow.getCell(1).getText().trim() !== 'CLIENT 1 SIGNATURE') continue;
+    var clientHeader = headerRow.getCell(1).getText().trim();
+    if (clientHeader !== 'CLIENT SIGNATURE' && clientHeader !== 'CLIENT 1 SIGNATURE') continue;
     if (cols >= 3 && headerRow.getCell(cols - 1).getText().trim() === 'CLIENT 2 SIGNATURE') {
       for (var r = 0; r < table.getNumRows(); r++) {
         var row = table.getRow(r);
         if (row.getNumCells() === cols) row.removeCell(cols - 1);
       }
     }
-    contractReplaceInCell_(headerRow.getCell(1), 'CLIENT 1 SIGNATURE', 'CLIENT SIGNATURE');
-    contractReplaceInCell_(table.getRow(1).getCell(1), 'Client 1', 'Either client may sign');
-    if (printedNames) contractReplaceInCell_(table.getRow(1).getCell(1), '{{CLIENT_FULL_NAME}}', printedNames);
+    if (clientHeader === 'CLIENT 1 SIGNATURE') {
+      contractReplaceInCell_(headerRow.getCell(1), 'CLIENT 1 SIGNATURE', 'CLIENT SIGNATURE');
+    }
+    var clientCell = table.getRow(1).getCell(1);
+    if (!contractReplaceInCell_(clientCell, 'Client 1', 'Either client may sign', true)) {
+      contractReplaceInCell_(clientCell, 'Client', 'Either client may sign', true);
+    }
+    if (printedNames) contractReplaceInCell_(clientCell, '{{CLIENT_FULL_NAME}}', printedNames);
     changed++;
   }
   return changed;
 }
 
 // Replaces the first occurrence of literal text inside a table cell.
-function contractReplaceInCell_(cell, find, replacement) {
+// exactParagraph: only replace when a paragraph's trimmed text equals find, so a
+// short label such as "Client" cannot rewrite "Client 1" or "Either client may sign".
+function contractReplaceInCell_(cell, find, replacement, exactParagraph) {
   for (var i = 0; i < cell.getNumChildren(); i++) {
     var c = cell.getChild(i);
     if (c.getType() !== DocumentApp.ElementType.PARAGRAPH) continue;
     var t = c.asParagraph().editAsText();
-    var idx = t.getText().indexOf(find);
-    if (idx === -1) continue;
+    var raw = t.getText();
+    var idx;
+    if (exactParagraph) {
+      if (raw.trim() !== find) continue;
+      idx = raw.indexOf(find);
+      if (idx === -1) continue;
+    } else {
+      idx = raw.indexOf(find);
+      if (idx === -1) continue;
+    }
     var bold = t.isBold(idx);
     var color = contractNormColor_(t.getForegroundColor(idx));
     var amber = !!bold && color === '#9a5b13';
