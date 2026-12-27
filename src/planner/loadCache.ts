@@ -49,3 +49,51 @@ export function updatePlannerCacheFields(
 export function clearPlannerCache(token: string) {
   localStorage.removeItem(PREFIX + token)
 }
+
+const PAYMENT_SYNC_PREFIX = 'anders-planner-payment:'
+
+export function updatePlannerCachePayment(token: string, payment: PlannerLoadSuccess['payment']) {
+  if (!token || !payment) return
+  const current = readPlannerCache(token)
+  if (current) writePlannerCache(token, { ...current, payment })
+  try {
+    sessionStorage.setItem(PAYMENT_SYNC_PREFIX + token, JSON.stringify(payment))
+  } catch {
+    /* Private mode can refuse session storage. The next load still asks the server. */
+  }
+}
+
+export function readSyncedPlannerPayment(token: string): PlannerLoadSuccess['payment'] {
+  if (!token) return null
+  try {
+    const raw = sessionStorage.getItem(PAYMENT_SYNC_PREFIX + token)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as PlannerLoadSuccess['payment']
+    if (!parsed || typeof parsed !== 'object') return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+export function mergePlannerPayment(
+  loaded: PlannerLoadSuccess['payment'],
+  synced: PlannerLoadSuccess['payment'],
+): PlannerLoadSuccess['payment'] {
+  if (!loaded) return synced
+  if (!synced) return loaded
+  if (loaded.pendingKnown) {
+    return {
+      ...loaded,
+      retainerPending: loaded.retainerPaid ? false : loaded.retainerPending === true,
+      balancePending: loaded.balancePaid ? false : loaded.balancePending === true,
+    }
+  }
+  return {
+    ...loaded,
+    retainerPaid: loaded.retainerPaid || synced.retainerPaid,
+    balancePaid: loaded.balancePaid || synced.balancePaid,
+    retainerPending: loaded.retainerPaid ? false : loaded.retainerPending === true || synced.retainerPending === true,
+    balancePending: loaded.balancePaid ? false : loaded.balancePending === true || synced.balancePending === true,
+  }
+}

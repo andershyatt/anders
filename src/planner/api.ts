@@ -20,6 +20,11 @@ export interface PlannerPayment {
   balance: string
   retainerPaid: boolean
   balancePaid: boolean
+  /** ACH Checkout completed and the bank transfer is still settling. */
+  retainerPending?: boolean
+  balancePending?: boolean
+  /** True when the load payload included pending flags from the current backend. */
+  pendingKnown?: boolean
   /** Set only when the sheet already has a Balance due date column. */
   balanceDueDate?: string
 }
@@ -133,6 +138,9 @@ function parsePayment(value: unknown): PlannerPayment | null {
     balance: basicsText(record.balance),
     retainerPaid: record.retainerPaid === true,
     balancePaid: record.balancePaid === true,
+    retainerPending: record.retainerPending === true && record.retainerPaid !== true,
+    balancePending: record.balancePending === true && record.balancePaid !== true,
+    pendingKnown: 'retainerPending' in record || 'balancePending' in record,
   }
   if (typeof record.balanceDueDate === 'string') payment.balanceDueDate = record.balanceDueDate.trim()
   return payment
@@ -491,6 +499,33 @@ export async function startStripeCheckout(
       ok: true,
       url,
       sessionId: typeof record.sessionId === 'string' ? record.sessionId : '',
+    }
+  } catch {
+    return { ok: false, error: 'server_error' }
+  }
+}
+
+export async function confirmStripeCheckout(
+  token: string,
+  sessionId: string,
+): Promise<{ ok: true; state: string; payment: PlannerPayment | null } | PlannerFailure> {
+  try {
+    const response = await fetchScript({
+      action: 'stripeConfirm',
+      token,
+      c: token,
+      session_id: sessionId,
+      sessionId,
+    })
+    const record = asRecord(await readJson(response))
+    if (!record || typeof record.ok !== 'boolean') return { ok: false, error: 'server_error' }
+    if (!record.ok) {
+      return { ok: false, error: typeof record.error === 'string' ? record.error : 'server_error' }
+    }
+    return {
+      ok: true,
+      state: typeof record.state === 'string' ? record.state : '',
+      payment: parsePayment(record.payment),
     }
   } catch {
     return { ok: false, error: 'server_error' }

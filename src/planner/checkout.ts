@@ -51,6 +51,14 @@ export function payPageSuccessCopy(kind: string, method: string): string {
   return `Thank you. Your ${what} payment was received.`
 }
 
+export function payPageUnderwayCopy(kind: string): { title: string; detail: string } {
+  const what = kind === 'balance' ? 'balance' : 'retainer'
+  return {
+    title: 'Paid / Confirmed',
+    detail: `Your ${what} bank transfer is underway. You do not need to pay again.`,
+  }
+}
+
 /** Apple Pay is a card wallet, so it opens the same card Checkout Session. */
 export function checkoutMethodForButton(button: CheckoutButton): CheckoutMethod {
   return button === 'ach' ? 'ach' : 'card'
@@ -64,17 +72,43 @@ export function checkoutReturnOf(value: string | null | undefined): CheckoutRetu
   return value === 'pay' ? 'pay' : 'planner'
 }
 
+export function paymentIsPending(paid: boolean | undefined, pending: boolean | undefined): boolean {
+  return pending === true && paid !== true
+}
+
+export function paymentStatusLabel(paid: boolean | undefined, pending: boolean | undefined): string {
+  if (paid) return 'Yes'
+  if (paymentIsPending(paid, pending)) return 'Underway'
+  return 'No'
+}
+
+export function paymentUnderwayCopy(kind: CheckoutKind | string): string {
+  const what = kind === 'balance' ? 'Balance' : 'Retainer'
+  return `${what} bank transfer underway — no need to pay again`
+}
+
 export function checkoutDue(options: {
   signed: boolean
   retainer: string
   retainerPaid: boolean
+  retainerPending?: boolean
   balance: string
   balancePaid: boolean
+  balancePending?: boolean
 }): { kind: CheckoutKind; amount: number } | null {
   const retainer = paymentDollars(options.retainer)
   const balance = paymentDollars(options.balance)
-  if (options.signed && retainer > 0 && !options.retainerPaid) return { kind: 'retainer', amount: retainer }
-  if (options.retainerPaid && balance > 0 && !options.balancePaid) return { kind: 'balance', amount: balance }
+  if (options.signed && retainer > 0 && !options.retainerPaid && !paymentIsPending(options.retainerPaid, options.retainerPending)) {
+    return { kind: 'retainer', amount: retainer }
+  }
+  if (
+    options.retainerPaid &&
+    balance > 0 &&
+    !options.balancePaid &&
+    !paymentIsPending(options.balancePaid, options.balancePending)
+  ) {
+    return { kind: 'balance', amount: balance }
+  }
   return null
 }
 
@@ -87,8 +121,10 @@ export function payPageDue(
     signed: boolean
     retainer: string
     retainerPaid: boolean
+    retainerPending?: boolean
     balance: string
     balancePaid: boolean
+    balancePending?: boolean
   },
   requested?: string | null,
 ): { kind: CheckoutKind; amount: number } | null {
@@ -96,10 +132,22 @@ export function payPageDue(
   if (requested === 'retainer' || requested === 'balance') {
     const retainer = paymentDollars(options.retainer)
     const balance = paymentDollars(options.balance)
-    if (requested === 'retainer' && options.signed && retainer > 0 && !options.retainerPaid) {
+    if (
+      requested === 'retainer' &&
+      options.signed &&
+      retainer > 0 &&
+      !options.retainerPaid &&
+      !paymentIsPending(options.retainerPaid, options.retainerPending)
+    ) {
       return { kind: 'retainer', amount: retainer }
     }
-    if (requested === 'balance' && options.retainerPaid && balance > 0 && !options.balancePaid) {
+    if (
+      requested === 'balance' &&
+      options.retainerPaid &&
+      balance > 0 &&
+      !options.balancePaid &&
+      !paymentIsPending(options.balancePaid, options.balancePending)
+    ) {
       return { kind: 'balance', amount: balance }
     }
   }
@@ -117,6 +165,28 @@ export function paymentsComplete(options: {
   if (retainer > 0 && !options.retainerPaid) return false
   if (balance > 0 && !options.balancePaid) return false
   return options.retainerPaid || options.balancePaid || (retainer <= 0 && balance <= 0)
+}
+
+export function paymentAfterCheckout(
+  payment: {
+    total: string
+    retainer: string
+    balance: string
+    retainerPaid: boolean
+    balancePaid: boolean
+    retainerPending?: boolean
+    balancePending?: boolean
+    balanceDueDate?: string
+  },
+  kind: CheckoutKind,
+  method: CheckoutMethod | string,
+): typeof payment {
+  if (method === 'ach') {
+    if (kind === 'balance') return { ...payment, balancePending: true }
+    return { ...payment, retainerPending: true }
+  }
+  if (kind === 'balance') return { ...payment, balancePaid: true, balancePending: false }
+  return { ...payment, retainerPaid: true, retainerPending: false }
 }
 
 export function payPagePaidCopy(options: {

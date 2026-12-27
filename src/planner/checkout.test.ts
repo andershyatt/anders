@@ -6,6 +6,9 @@ import {
   checkoutCents,
   checkoutDue,
   checkoutMethodForButton,
+  paymentAfterCheckout,
+  paymentStatusLabel,
+  paymentUnderwayCopy,
   payCheckoutOptions,
   payPageDue,
   paymentsComplete,
@@ -52,6 +55,48 @@ test('retainer buttons wait for a signed contract, then balance buttons follow a
     checkoutDue({ signed: true, retainer: '1000', retainerPaid: true, balance: '2200', balancePaid: true }),
     null,
   )
+})
+
+test('ACH underway hides the pay button until the transfer settles or fails', () => {
+  assert.equal(
+    checkoutDue({
+      signed: true,
+      retainer: '1000',
+      retainerPaid: false,
+      retainerPending: true,
+      balance: '2200',
+      balancePaid: false,
+    }),
+    null,
+  )
+  assert.equal(
+    checkoutDue({
+      signed: true,
+      retainer: '1000',
+      retainerPaid: true,
+      balance: '2200',
+      balancePaid: false,
+      balancePending: true,
+    }),
+    null,
+  )
+  assert.equal(paymentStatusLabel(false, true), 'Underway')
+  assert.equal(paymentStatusLabel(true, false), 'Yes')
+  assert.match(paymentUnderwayCopy('retainer'), /no need to pay again/)
+  assert.equal(paymentAfterCheckout({
+    total: '3200',
+    retainer: '1000',
+    balance: '2200',
+    retainerPaid: false,
+    balancePaid: false,
+  }, 'retainer', 'ach').retainerPending, true)
+  assert.equal(paymentAfterCheckout({
+    total: '3200',
+    retainer: '1000',
+    balance: '2200',
+    retainerPaid: false,
+    balancePaid: false,
+  }, 'retainer', 'card').retainerPaid, true)
 })
 
 test('success banners distinguish ACH settlement from card receipt', () => {

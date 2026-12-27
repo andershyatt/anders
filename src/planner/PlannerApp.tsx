@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
-import { isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerContract, type PlannerLoadSuccess, type PlannerPayment } from './api'
+import { confirmStripeCheckout, isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerContract, type PlannerLoadSuccess, type PlannerPayment } from './api'
 import { contractIsSigned, contractStatusCopy } from './contract'
-import { checkoutDue, paymentSuccessCopy } from './checkout'
+import { checkoutDue, paymentStatusLabel, paymentSuccessCopy, paymentUnderwayCopy } from './checkout'
+import { plannerPaymentWithSync, rememberCheckoutPayment, rememberConfirmedPayment } from './paymentSync'
 import { payPageHref } from './config'
 import { cachedPhotoIsCurrent, deleteCachedPhoto, photoKeyFromSource, readCachedPhoto, writeCachedPhoto } from '../photoCache'
 import { plannerHasLocalEdits, preservePlannerEdits } from './preserveEdits'
@@ -380,18 +381,26 @@ function BasicsCard({
   const payments = [
     total ? { label: 'Total amount', value: total } : null,
     retainer ? { label: 'Retainer', value: retainer } : null,
-    retainer ? { label: 'Retainer paid', value: payment?.retainerPaid ? 'Yes' : 'No' } : null,
+    retainer ? { label: 'Retainer paid', value: paymentStatusLabel(payment?.retainerPaid, payment?.retainerPending) } : null,
     balance ? { label: 'Balance due', value: balance } : null,
-    balance ? { label: 'Balance paid', value: payment?.balancePaid ? 'Yes' : 'No' } : null,
+    balance ? { label: 'Balance paid', value: paymentStatusLabel(payment?.balancePaid, payment?.balancePending) } : null,
     due ? { label: 'Balance due date', value: due } : null,
   ].filter((row): row is { label: string; value: string } => row !== null)
   const dueCheckout = checkoutDue({
     signed: contractIsSigned(contract),
     retainer: payment?.retainer ?? '',
     retainerPaid: payment?.retainerPaid === true,
+    retainerPending: payment?.retainerPending === true,
     balance: payment?.balance ?? '',
     balancePaid: payment?.balancePaid === true,
+    balancePending: payment?.balancePending === true,
   })
+  const underwayKind =
+    payment?.retainerPending && !payment.retainerPaid
+      ? 'retainer'
+      : payment?.retainerPaid && payment.balancePending && !payment.balancePaid
+        ? 'balance'
+        : null
 
   const payHref = dueCheckout
     ? payPageHref({
@@ -438,6 +447,14 @@ function BasicsCard({
           ) : null}
         </p>
       </div>
+      {underwayKind && (
+        <div className="planner-pay">
+          <h3>{underwayKind === 'balance' ? 'Remaining balance' : 'Retainer'}</h3>
+          <p className="planner-pay__underway" role="status">
+            {paymentUnderwayCopy(underwayKind)}
+          </p>
+        </div>
+      )}
       {dueCheckout && (
         <div className="planner-pay">
           <h3>{dueCheckout.kind === 'balance' ? 'Remaining balance' : 'Retainer'}</h3>
@@ -928,7 +945,9 @@ export default function PlannerApp() {
   const [lockDays, setLockDays] = useState(cachedView?.lockDays ?? 7)
   const [songNotices, setSongNotices] = useState<Record<string, { kind: 'text'; text: string } | { kind: 'picker'; options: string[] }>>({})
   const [basics, setBasics] = useState<PlannerBasics>(cachedView?.basics ?? EMPTY_BASICS)
-  const [payment, setPayment] = useState<PlannerPayment | null>(cachedView?.payment ?? null)
+  const [payment, setPayment] = useState<PlannerPayment | null>(() =>
+    fixtureKind ? (cachedView?.payment ?? null) : plannerPaymentWithSync(token, cachedView?.payment ?? null),
+  )
   const [contract, setContract] = useState<PlannerContract | null>(cachedView?.contract ?? null)
   const paymentReturn = (() => {
     const params = new URLSearchParams(window.location.search)
@@ -987,7 +1006,30 @@ export default function PlannerApp() {
       setCouplePhotoUrl((current) => current || cached.dataUrl)
     })
 
-    loadPlanner(token).then((result) => {
+    void (async () => {
+      const params = new URLSearchParams(window.location.search)
+      const sessionId = params.get('session_id')?.trim() ?? ''
+      if (params.get('payment') === 'success') {
+        const cached = readPlannerCache(token)
+        if (cached?.payment) {
+          rememberCheckoutPayment(
+            token,
+            cached.payment,
+            params.get('kind') === 'balance' ? 'balance' : 'retainer',
+            params.get('method') === 'ach' ? 'ach' : 'card',
+          )
+          setPayment(plannerPaymentWithSync(token, cached.payment))
+        }
+      }
+      if (sessionId) {
+        const confirmed = await confirmStripeCheckout(token, sessionId)
+        if (cancelled) return
+        if (confirmed.ok && confirmed.payment) {
+          rememberConfirmedPayment(token, confirmed.payment)
+          setPayment(confirmed.payment)
+        }
+      }
+      const result = await loadPlanner(token)
       if (cancelled) return
       if (!result.ok) {
         if (isInvalidLink(result.error)) {
@@ -1001,9 +1043,12 @@ export default function PlannerApp() {
         }
         return
       }
-      writePlannerCache(token, result)
+      const syncedPayment = plannerPaymentWithSync(token, result.payment)
+      const loaded = syncedPayment ? { ...result, payment: syncedPayment } : result
+      writePlannerCache(token, loaded)
+      if (loaded.payment) rememberConfirmedPayment(token, loaded.payment)
       setCopy('live')
-      const view = plannerView(result, previewServices)
+      const view = plannerView(loaded, previewServices)
       timelineWasEmpty.current = view.timelineEmpty
       const coupleLocked = plannerLocked(view.basics.date, undefined, view.lockOverride, view.lockDays) && !adminEditing
       const restored = restorePlannerDraft(token, view.fields, String(view.lastUpdated ?? ''), coupleLocked)
@@ -1029,7 +1074,7 @@ export default function PlannerApp() {
           setCouplePhotoUrl(cached.dataUrl)
           if (cachedPhotoIsCurrent(cached, photoKey)) return
         }
-        const photo = result.photo ?? (await loadPlannerPhoto(token))
+        const photo = loaded.photo ?? (await loadPlannerPhoto(token))
         if (cancelled || !photo) return
         const stored = await writeCachedPhoto(token, photoKey, photo.dataUrl)
         if (!cancelled) setCouplePhotoUrl(stored?.dataUrl || photo.dataUrl)
@@ -1047,7 +1092,7 @@ export default function PlannerApp() {
       setLockDays(view.lockDays)
       setLastUpdated(view.lastUpdated)
       setStatus({ kind: 'ready' })
-    })
+    })()
 
     return () => {
       cancelled = true

@@ -127,8 +127,11 @@ function ensureHeaders_(sh, headers) {
 
 function couplesSheet_() {
   return ensureHeaders_(
-    ensureHeaders_(ensureHeaders_(sheet_(COUPLES_SHEET, COUPLES_HEADERS), COUPLES_HEADERS), GIG_HEADERS),
-    ['Partner name', 'Stage date', 'Archive reason', 'Client full name', 'Partner full name']
+    ensureHeaders_(
+      ensureHeaders_(ensureHeaders_(sheet_(COUPLES_SHEET, COUPLES_HEADERS), COUPLES_HEADERS), GIG_HEADERS),
+      ['Partner name', 'Stage date', 'Archive reason', 'Client full name', 'Partner full name']
+    ),
+    ['Retainer pending', 'Balance pending']
   );
 }
 
@@ -365,6 +368,10 @@ function doGet(e) {
       try { return json_(stripeCheckout_(p)); }
       catch (err) { return json_({ ok: false, error: 'checkout_failed', message: String(err && err.message ? err.message : err) }); }
     }
+    if (p.action === 'stripeConfirm') {
+      try { return json_(confirmStripeCheckout_(p)); }
+      catch (err) { return json_({ ok: false, error: 'confirm_failed', message: String(err && err.message ? err.message : err) }); }
+    }
     if (p.action !== 'load') return json_({ ok: false, error: 'unknown_action' });
     return loadResponse_(p.c || p.code);
   } catch (err) {
@@ -386,15 +393,25 @@ function paymentFor_(couple) {
     var i = headers.indexOf(name);
     return i === -1 ? '' : values[i];
   };
+  var retainerPaid = headers.indexOf('Retainer paid') !== -1 && yesFlag_(raw('Retainer paid'));
+  var balancePaid = headers.indexOf('Balance paid') !== -1 && yesFlag_(raw('Balance paid'));
   var payment = {
     total: txt('Total fee'),
     retainer: txt('Retainer'),
     balance: txt('Balance'),
-    retainerPaid: headers.indexOf('Retainer paid') !== -1 && yesFlag_(raw('Retainer paid')),
-    balancePaid: headers.indexOf('Balance paid') !== -1 && yesFlag_(raw('Balance paid'))
+    retainerPaid: retainerPaid,
+    balancePaid: balancePaid,
+    retainerPending: !retainerPaid && couplePaymentPending_(couple, 'retainer', headers, raw),
+    balancePending: !balancePaid && couplePaymentPending_(couple, 'balance', headers, raw)
   };
   if (headers.indexOf('Balance due date') !== -1) payment.balanceDueDate = dayOf_(raw('Balance due date'), txt('Balance due date'));
   return payment;
+}
+
+function couplePaymentPending_(couple, kind, headers, raw) {
+  var header = kind === 'balance' ? 'Balance pending' : 'Retainer pending';
+  if (headers && headers.indexOf(header) !== -1 && yesFlag_(raw(header))) return true;
+  return Boolean(pendingPaymentFor_(couple && couple.token, kind));
 }
 
 /**
@@ -434,6 +451,10 @@ function loadResponse_(token) {
   try {
     var couple = findCouple_(token);
     if (!couple) return json_({ ok: false, error: 'invalid_token' });
+    try { refreshCoupleStripePayments_(couple); } catch (refreshErr) {
+      Logger.log('loadResponse_ stripe refresh failed: ' + (refreshErr && refreshErr.message ? refreshErr.message : refreshErr));
+    }
+    couple = findCouple_(token) || couple;
 
     var psh = ensureHeaders_(sheet_(PLANNER_SHEET, PLANNER_HEADERS), PLANNER_HEADERS);
     var hit = findByToken_(psh, couple.token);
@@ -524,6 +545,10 @@ function doPost(e) {
     if (body.action === 'stripeCheckout') {
       try { return json_(stripeCheckout_(body)); }
       catch (err) { return json_({ ok: false, error: 'checkout_failed', message: String(err && err.message ? err.message : err) }); }
+    }
+    if (body.action === 'stripeConfirm') {
+      try { return json_(confirmStripeCheckout_(body)); }
+      catch (err) { return json_({ ok: false, error: 'confirm_failed', message: String(err && err.message ? err.message : err) }); }
     }
     if (body.action === 'loadPhoto') return loadPhoto_(body.c);
     if (body.action === 'importPlaylist') return importPlaylist_(body);
@@ -6087,6 +6112,7 @@ var COUPLE_PLANNER_ORIGIN = 'https://andershyattmusic.com/planner/';
 var PROCESSED_ESIGN_MSG_IDS = 'PROCESSED_ESIGN_MSG_IDS';
 var PROCESSED_ESIGN_SENT_MSG_IDS = 'PROCESSED_ESIGN_SENT_MSG_IDS';
 var PROCESSED_STRIPE_SESSION_IDS = 'PROCESSED_STRIPE_SESSION_IDS';
+var STRIPE_PENDING_PAYMENTS = 'STRIPE_PENDING_PAYMENTS';
 var PROCESSED_ID_CAP = 250;
 
 function couplePlannerLink_(token) {
@@ -6123,10 +6149,43 @@ function stripeCheckoutCents_(amountDollars, method) {
   return Math.round(amount * 100);
 }
 
+function stripeSessionToken_(session) {
+  if (!session || typeof session !== 'object') return '';
+  var meta = session.metadata && session.metadata.token ? String(session.metadata.token).trim() : '';
+  if (meta) return meta;
+  return String(session.client_reference_id || '').trim();
+}
+
+function stripePaymentIntentStatus_(session) {
+  var intent = session && session.payment_intent;
+  if (!intent || typeof intent === 'string') return '';
+  return String(intent.status || '').trim();
+}
+
+/**
+ * paid: card settled or ACH cleared.
+ * pending: Checkout completed, ACH still processing.
+ * failed: expired Checkout or a returned/failed bank debit.
+ * open: couple has not finished Checkout.
+ */
+function stripeSessionPaymentState_(session) {
+  if (!session || typeof session !== 'object') return '';
+  if (!stripeSessionToken_(session)) return '';
+  var paymentStatus = String(session.payment_status || '').trim();
+  var status = String(session.status || '').trim();
+  var intentStatus = stripePaymentIntentStatus_(session);
+  if (paymentStatus === 'paid' || intentStatus === 'succeeded') return 'paid';
+  if (status === 'expired' || intentStatus === 'canceled') return 'failed';
+  if (status === 'complete' && intentStatus === 'requires_payment_method') return 'failed';
+  if (status === 'complete' && (paymentStatus === 'unpaid' || intentStatus === 'processing' || intentStatus === 'requires_action')) {
+    return 'pending';
+  }
+  if (status === 'open') return 'open';
+  return '';
+}
+
 function stripeSessionShouldFulfill_(session) {
-  if (!session || typeof session !== 'object') return false;
-  var token = session.metadata && session.metadata.token ? String(session.metadata.token).trim() : '';
-  return Boolean(token) && session.payment_status === 'paid';
+  return stripeSessionPaymentState_(session) === 'paid';
 }
 
 function parseEsignedContractSubject_(subject) {
@@ -6665,7 +6724,9 @@ function coupleCheckoutRecord_(token) {
     retainer: paymentAmountDollars_(fields.txt('Retainer') || fields.get('Retainer')),
     balance: paymentAmountDollars_(fields.txt('Balance') || fields.get('Balance')),
     retainerPaid: yesFlag_(fields.get('Retainer paid')),
-    balancePaid: yesFlag_(fields.get('Balance paid'))
+    balancePaid: yesFlag_(fields.get('Balance paid')),
+    retainerPending: !yesFlag_(fields.get('Retainer paid')) && couplePaymentPending_(couple, 'retainer', fields.headers, function (name) { return fields.get(name); }),
+    balancePending: !yesFlag_(fields.get('Balance paid')) && couplePaymentPending_(couple, 'balance', fields.headers, function (name) { return fields.get(name); })
   };
 }
 
@@ -6713,8 +6774,10 @@ function stripeCheckout_(body) {
 
   var amount = kind === 'balance' ? record.balance : record.retainer;
   var alreadyPaid = kind === 'balance' ? record.balancePaid : record.retainerPaid;
+  var alreadyPending = kind === 'balance' ? record.balancePending : record.retainerPending;
   if (!(amount > 0)) return { ok: false, error: 'Payment amount is missing.' };
   if (alreadyPaid) return { ok: false, error: 'This payment is already marked paid.' };
+  if (alreadyPending) return { ok: false, error: 'This payment is already underway.' };
   if (kind === 'balance' && !record.retainerPaid) return { ok: false, error: 'The retainer needs to be paid first.' };
 
   var cents = stripeCheckoutCents_(amount, method);
@@ -6732,7 +6795,7 @@ function stripeCheckout_(body) {
     'metadata[kind]': kind,
     'metadata[method]': method,
     'metadata[base_amount]': String(amount),
-    success_url: stripeCheckoutReturnBase_(token, returnTo) + '&payment=success&kind=' + encodeURIComponent(kind) + '&method=' + encodeURIComponent(method),
+    success_url: stripeCheckoutReturnBase_(token, returnTo) + '&payment=success&kind=' + encodeURIComponent(kind) + '&method=' + encodeURIComponent(method) + '&session_id={CHECKOUT_SESSION_ID}',
     cancel_url: stripeCheckoutReturnBase_(token, returnTo) + '&payment=cancelled'
   };
   if (method === 'ach') {
@@ -6753,6 +6816,8 @@ function applyPaidRetainer_(record) {
   var sh = record.couple.sheet;
   var row = record.couple.row;
   putCoupleField_(sh, row, 'Retainer paid', 'Yes');
+  setCouplePendingFlag_(record, 'retainer', false);
+  clearPendingPayment_(record.token, 'retainer');
   var status = leadStage_(record.fields.get('Booking status'));
   if (status !== 'Booked' && status !== 'Completed') putCoupleField_(sh, row, 'Booking status', 'Booked');
   if (!record.fields.txt('Date booked')) putCoupleField_(sh, row, 'Date booked', todayIso_());
@@ -6770,20 +6835,176 @@ function applyPaidBalance_(record) {
   var sh = record.couple.sheet;
   var row = record.couple.row;
   putCoupleField_(sh, row, 'Balance paid', 'Yes');
+  setCouplePendingFlag_(record, 'balance', false);
+  clearPendingPayment_(record.token, 'balance');
   var retainerPaid = record.retainerPaid || yesFlag_(coupleRowFields_(sh, row).get('Retainer paid'));
   if (retainerPaid) putCoupleField_(sh, row, 'Total fee paid', 'Yes');
   SpreadsheetApp.flush();
 }
 
+function readPendingPayments_() {
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty(STRIPE_PENDING_PAYMENTS);
+    var parsed = JSON.parse(raw || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+function writePendingPayments_(map) {
+  PropertiesService.getScriptProperties().setProperty(STRIPE_PENDING_PAYMENTS, JSON.stringify(map || {}));
+}
+
+function pendingPaymentFor_(token, kind) {
+  var key = String(token || '').trim();
+  if (!key || (kind !== 'retainer' && kind !== 'balance')) return null;
+  var row = readPendingPayments_()[key];
+  if (!row || typeof row !== 'object') return null;
+  var item = row[kind];
+  return item && item.sessionId ? item : null;
+}
+
+function rememberPendingPayment_(token, kind, sessionId, method) {
+  var key = String(token || '').trim();
+  var id = String(sessionId || '').trim();
+  if (!key || !id || (kind !== 'retainer' && kind !== 'balance')) return;
+  var all = readPendingPayments_();
+  if (!all[key] || typeof all[key] !== 'object') all[key] = {};
+  all[key][kind] = { sessionId: id, method: method === 'card' ? 'card' : 'ach' };
+  writePendingPayments_(all);
+}
+
+function clearPendingPayment_(token, kind) {
+  var key = String(token || '').trim();
+  if (!key) return;
+  var all = readPendingPayments_();
+  if (!all[key] || typeof all[key] !== 'object') return;
+  if (kind === 'retainer' || kind === 'balance') delete all[key][kind];
+  else delete all[key];
+  if (all[key] && !all[key].retainer && !all[key].balance) delete all[key];
+  writePendingPayments_(all);
+}
+
+function setCouplePendingFlag_(record, kind, pending) {
+  if (!record || !record.couple || !record.couple.sheet) return false;
+  ensureHeaders_(record.couple.sheet, ['Retainer pending', 'Balance pending']);
+  var header = kind === 'balance' ? 'Balance pending' : 'Retainer pending';
+  return putCoupleField_(record.couple.sheet, record.couple.row, header, pending ? 'Yes' : 'No');
+}
+
+function retrieveStripeCheckoutSession_(sessionId, secret) {
+  var id = String(sessionId || '').trim();
+  if (!id || !secret) return null;
+  var result = stripeApi_('get', '/v1/checkout/sessions/' + encodeURIComponent(id) + '?expand[]=payment_intent', secret);
+  if (result.code < 200 || result.code >= 300 || !result.body) return null;
+  return result.body;
+}
+
 /**
- * Poll recent Checkout Sessions and mark a Couples payment paid only after
- * Stripe reports payment_status === 'paid'. ACH can stay unpaid while processing.
+ * Apply one Checkout Session to the Couples row.
+ * Card payments mark paid immediately. ACH stays pending until Stripe reports paid.
+ */
+function applyStripeCheckoutSession_(session) {
+  var state = stripeSessionPaymentState_(session);
+  var token = stripeSessionToken_(session);
+  var kind = String((session && session.metadata && session.metadata.kind) || '').trim();
+  var method = String((session && session.metadata && session.metadata.method) || '').trim();
+  var id = String((session && session.id) || '').trim();
+  if (!token || (kind !== 'retainer' && kind !== 'balance')) return state;
+  var record = coupleCheckoutRecord_(token);
+  if (!record) {
+    Logger.log('applyStripeCheckoutSession_: no couple for session ' + id);
+    return state;
+  }
+  if (state === 'paid') {
+    if (kind === 'retainer' && !record.retainerPaid) applyPaidRetainer_(record);
+    else if (kind === 'retainer') {
+      setCouplePendingFlag_(record, 'retainer', false);
+      clearPendingPayment_(token, 'retainer');
+    }
+    if (kind === 'balance' && !record.balancePaid) applyPaidBalance_(record);
+    else if (kind === 'balance') {
+      setCouplePendingFlag_(record, 'balance', false);
+      clearPendingPayment_(token, 'balance');
+    }
+    if (id) rememberProcessedId_(PROCESSED_STRIPE_SESSION_IDS, id);
+  } else if (state === 'pending') {
+    var alreadyPaid = kind === 'balance' ? record.balancePaid : record.retainerPaid;
+    if (!alreadyPaid) {
+      rememberPendingPayment_(token, kind, id, method);
+      setCouplePendingFlag_(record, kind, true);
+      SpreadsheetApp.flush();
+    }
+  } else if (state === 'failed') {
+    setCouplePendingFlag_(record, kind, false);
+    clearPendingPayment_(token, kind);
+    if (id) rememberProcessedId_(PROCESSED_STRIPE_SESSION_IDS, id);
+    SpreadsheetApp.flush();
+  }
+  return state;
+}
+
+function refreshCoupleStripePayments_(couple) {
+  var secret = stripeSecretKey_();
+  if (!secret || !couple || !couple.token) return;
+  var token = String(couple.token).trim();
+  var pending = readPendingPayments_()[token] || {};
+  var kinds = ['retainer', 'balance'];
+  for (var i = 0; i < kinds.length; i++) {
+    var item = pending[kinds[i]];
+    if (!item || !item.sessionId) continue;
+    var stored = retrieveStripeCheckoutSession_(item.sessionId, secret);
+    if (stored) applyStripeCheckoutSession_(stored);
+  }
+  var record = coupleCheckoutRecord_(token);
+  if (!record) return;
+  if (record.retainerPaid && (record.balancePaid || !(record.balance > 0))) return;
+  var list = stripeApi_('get', '/v1/checkout/sessions?limit=50&expand[]=data.payment_intent', secret);
+  if (list.code < 200 || list.code >= 300 || !list.body) return;
+  var sessions = Array.isArray(list.body.data) ? list.body.data : [];
+  for (var s = 0; s < sessions.length; s++) {
+    var session = sessions[s] || {};
+    if (stripeSessionToken_(session) !== token) continue;
+    var state = stripeSessionPaymentState_(session);
+    if (state === 'paid' || state === 'pending' || state === 'failed') applyStripeCheckoutSession_(session);
+  }
+}
+
+/**
+ * Confirm the Checkout Session Stripe returned to /pay/ or /planner/.
+ * Records ACH as underway and card as paid before the couple opens the planner.
+ */
+function confirmStripeCheckout_(body) {
+  var secret = stripeSecretKey_();
+  if (!secret) return { ok: false, error: 'Stripe is not configured yet.' };
+  var token = String((body && (body.token || body.c)) || '').trim();
+  var sessionId = String((body && (body.session_id || body.sessionId)) || '').trim();
+  if (!token) return { ok: false, error: 'invalid_token' };
+  if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return { ok: false, error: 'invalid_session' };
+  var session = retrieveStripeCheckoutSession_(sessionId, secret);
+  if (!session) return { ok: false, error: 'confirm_failed' };
+  if (stripeSessionToken_(session) !== token) return { ok: false, error: 'invalid_session' };
+  var state = applyStripeCheckoutSession_(session);
+  var couple = findCouple_(token);
+  return {
+    ok: true,
+    state: state,
+    kind: String((session.metadata && session.metadata.kind) || '').trim(),
+    method: String((session.metadata && session.metadata.method) || '').trim(),
+    payment: couple ? paymentFor_(couple) : null
+  };
+}
+
+/**
+ * Poll recent Checkout Sessions. Mark paid only after Stripe reports paid.
+ * Completed ACH stays pending so the couple is not asked to pay again.
  */
 function syncStripePayments_() {
   var secret = stripeSecretKey_();
   if (!secret) return { ok: true, skipped: true, checked: 0, paid: 0 };
   var processed = processedIdSet_(PROCESSED_STRIPE_SESSION_IDS);
-  var result = stripeApi_('get', '/v1/checkout/sessions?limit=50', secret);
+  var result = stripeApi_('get', '/v1/checkout/sessions?limit=50&expand[]=data.payment_intent', secret);
   if (result.code < 200 || result.code >= 300 || !result.body) {
     Logger.log('syncStripePayments_: Stripe list failed with ' + result.code);
     return { ok: false, checked: 0, paid: 0 };
@@ -6791,40 +7012,26 @@ function syncStripePayments_() {
   var sessions = Array.isArray(result.body.data) ? result.body.data : [];
   var checked = 0;
   var paid = 0;
+  var pending = 0;
   var errors = 0;
   for (var i = 0; i < sessions.length; i++) {
     var session = sessions[i] || {};
     var id = String(session.id || '').trim();
     if (!id || processed[id]) continue;
-    if (!stripeSessionShouldFulfill_(session)) continue;
+    var state = stripeSessionPaymentState_(session);
+    if (state !== 'paid' && state !== 'pending' && state !== 'failed') continue;
     checked++;
     try {
-      var token = String(session.metadata.token || '').trim();
-      var kind = String(session.metadata.kind || '').trim();
-      var record = coupleCheckoutRecord_(token);
-      if (!record) {
-        Logger.log('syncStripePayments_: no couple for session ' + id);
-        continue;
-      }
-      if (kind === 'retainer') {
-        if (!record.retainerPaid) applyPaidRetainer_(record);
-      } else if (kind === 'balance') {
-        if (!record.balancePaid) applyPaidBalance_(record);
-      } else {
-        rememberProcessedId_(PROCESSED_STRIPE_SESSION_IDS, id);
-        processed[id] = true;
-        continue;
-      }
-      rememberProcessedId_(PROCESSED_STRIPE_SESSION_IDS, id);
-      processed[id] = true;
-      paid++;
+      applyStripeCheckoutSession_(session);
+      if (state === 'paid') paid++;
+      if (state === 'pending') pending++;
     } catch (err) {
       errors++;
       Logger.log('syncStripePayments_: session ' + id + ' failed: ' + (err && err.message ? err.message : err));
     }
   }
-  Logger.log('syncStripePayments_: checked ' + checked + ', paid ' + paid + (errors ? ', errors ' + errors : ''));
-  return { ok: errors === 0, checked: checked, paid: paid, errors: errors };
+  Logger.log('syncStripePayments_: checked ' + checked + ', paid ' + paid + ', pending ' + pending + (errors ? ', errors ' + errors : ''));
+  return { ok: errors === 0, checked: checked, paid: paid, pending: pending, errors: errors };
 }
 
 /** On-demand helper for the Apps Script editor. Does not send email. */

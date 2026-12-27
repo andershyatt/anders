@@ -92,8 +92,26 @@ export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): Planner
     }
     if (new URLSearchParams(window.location.search).get('due') === 'retainer' && data.payment) {
       data.payment.retainerPaid = false
+      data.payment.retainerPending = false
       data.bookingStatus = 'Not booked'
       data.contract = { status: 'signed', signed: true, link: data.contract?.link || 'https://example.com/contracts/avery-jordan' } satisfies PlannerContract
+    }
+    if (new URLSearchParams(window.location.search).get('pending') === 'retainer' && data.payment) {
+      data.payment.retainerPaid = false
+      data.payment.retainerPending = true
+      data.bookingStatus = 'Not booked'
+      data.contract = { status: 'signed', signed: true, link: data.contract?.link || 'https://example.com/contracts/avery-jordan' } satisfies PlannerContract
+    }
+    if (new URLSearchParams(window.location.search).get('pending') === 'balance' && data.payment) {
+      data.payment.retainerPaid = true
+      data.payment.balancePaid = false
+      data.payment.balancePending = true
+      data.bookingStatus = 'Booked'
+    }
+    if (new URLSearchParams(window.location.search).get('paid') === 'retainer' && data.payment) {
+      data.payment.retainerPaid = true
+      data.payment.retainerPending = false
+      data.bookingStatus = 'Booked'
     }
   }
   return data
