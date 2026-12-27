@@ -16,7 +16,7 @@ function loadApi(overrides = {}) {
       },
     },
     Logger: { log() {} },
-    SpreadsheetApp: {},
+    SpreadsheetApp: overrides.SpreadsheetApp || { flush() {} },
     DriveApp: {},
     DocumentApp: {},
     MailApp: {},
@@ -57,6 +57,88 @@ test('parses couple names and ISO event date from eSigned Document Ready subject
 test('unparseable e-sign subjects return null', () => {
   assert.equal(api.parseEsignedContractSubject_('Thanks for signing'), null)
   assert.equal(api.parseEsignedContractSubject_('eSigned Document Ready: "Contract without a date"'), null)
+})
+
+test('parses couple names and ISO event date from eSignature request subjects', () => {
+  const parsed = api.parseEsignedContractSubject_(
+    'eSignature request for "DRAFT Contract – Al Green & Kat Preen (2027-03-03) - 12/26/26, 3:55 PM"',
+  )
+  assert.equal(parsed.names, 'Al Green & Kat Preen')
+  assert.equal(parsed.eventDate, '2027-03-03')
+
+  const hyphen = api.parseEsignedContractSubject_(
+    'eSignature request for "DRAFT Contract - Jordan Hale & Sam Ortiz (2027-06-12) - 1/2/27, 9:00 AM"',
+  )
+  assert.equal(hyphen.names, 'Jordan Hale & Sam Ortiz')
+  assert.equal(hyphen.eventDate, '2027-06-12')
+})
+
+test('pre-contract Pipeline stages advance to Contract sent and later stages stay put', () => {
+  for (const stage of ['', 'Inquiry', 'Follow up', 'Brochure sent', 'Brochure submitted']) {
+    assert.equal(api.canAdvanceToContractSent_(stage), true, stage || '(empty)')
+  }
+  for (const stage of ['Contract sent', 'Booked', 'Completed', 'Archive']) {
+    assert.equal(api.canAdvanceToContractSent_(stage), false, stage)
+  }
+})
+
+function mockCoupleSheet(status) {
+  const headers = ['Token', 'Couple Names', 'Event Date', 'Booking status', 'Stage date']
+  const values = ['', 'Al Green & Kat Preen', '2027-03-03', status, '2026-12-01']
+  const writes = []
+  const sheet = {
+    getLastColumn() {
+      return headers.length
+    },
+    getRange(row, col, numRows = 1, numCols = 1) {
+      return {
+        getValues() {
+          if (row === 1) return [headers.slice(col - 1, col - 1 + numCols)]
+          return [values.slice(col - 1, col - 1 + numCols)]
+        },
+        getDisplayValues() {
+          return this.getValues().map((line) => line.map((cell) => String(cell == null ? '' : cell)))
+        },
+        setValue(value) {
+          writes.push({ row, col, header: headers[col - 1], value })
+          if (row === 2) values[col - 1] = value
+        },
+        setNumberFormat() {},
+      }
+    },
+  }
+  return { sheet, values, writes }
+}
+
+test('advanceCoupleToContractSent_ writes Contract sent for pre-contract cards only', () => {
+  for (const stage of ['', 'Inquiry', 'Follow up', 'Brochure sent', 'Brochure submitted']) {
+    const mock = mockCoupleSheet(stage)
+    const advanced = api.advanceCoupleToContractSent_({ sheet: mock.sheet, row: 2 })
+    assert.equal(advanced, true, stage || '(empty)')
+    assert.equal(mock.values[3], 'Contract sent')
+    assert.equal(mock.values[4], '2027-06-12')
+  }
+
+  for (const stage of ['Booked', 'Completed', 'Archive']) {
+    const mock = mockCoupleSheet(stage)
+    const advanced = api.advanceCoupleToContractSent_({ sheet: mock.sheet, row: 2 })
+    assert.equal(advanced, false, stage)
+    assert.equal(mock.values[3], stage)
+    assert.equal(mock.values[4], '2026-12-01')
+    assert.equal(mock.writes.length, 0)
+  }
+})
+
+test('the 5-minute inquiry sync runs sent-contract detection before signed-contract detection', () => {
+  const sentAt = source.indexOf('result.sentContracts = syncSentContracts_()')
+  const signedAt = source.indexOf('result.signedContracts = syncSignedContracts_()')
+  assert.equal(sentAt > -1, true)
+  assert.equal(signedAt > sentAt, true)
+  assert.equal(source.includes('PROCESSED_ESIGN_SENT_MSG_IDS'), true)
+  assert.equal(
+    source.includes('from:esignature-noreply@google.com subject:"eSignature request for"'),
+    true,
+  )
 })
 
 test('ACH checkout is 1% off and card checkout is the full price, including rounding', () => {

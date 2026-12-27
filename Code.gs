@@ -6032,6 +6032,11 @@ function syncRepliedInquiries() {
 }
 
 function finishScheduledSync_(result) {
+  try { result.sentContracts = syncSentContracts_(); }
+  catch (err) {
+    Logger.log('syncSentContracts_ failed: ' + (err && err.message ? err.message : err));
+    result.sentContracts = { ok: false };
+  }
   try { result.signedContracts = syncSignedContracts_(); }
   catch (err) {
     Logger.log('syncSignedContracts_ failed: ' + (err && err.message ? err.message : err));
@@ -6060,6 +6065,7 @@ function installInquiryReplyTrigger() {
 
 var COUPLE_PLANNER_ORIGIN = 'https://andershyattmusic.com/planner/';
 var PROCESSED_ESIGN_MSG_IDS = 'PROCESSED_ESIGN_MSG_IDS';
+var PROCESSED_ESIGN_SENT_MSG_IDS = 'PROCESSED_ESIGN_SENT_MSG_IDS';
 var PROCESSED_STRIPE_SESSION_IDS = 'PROCESSED_STRIPE_SESSION_IDS';
 var PROCESSED_ID_CAP = 250;
 
@@ -6099,13 +6105,42 @@ function parseEsignedContractSubject_(subject) {
   var text = String(subject || '').trim();
   if (!text) return null;
   var quoted = /"([^"]+)"/.exec(text);
-  var title = quoted ? quoted[1] : text.replace(/^eSigned Document Ready:\s*/i, '');
+  var title = quoted ? quoted[1] : text.replace(/^(?:eSigned Document Ready:|eSignature request for)\s*/i, '');
   var match = /Contract\s*[\u2013\u2014-]\s*(.+?)\s*\((\d{4}-\d{2}-\d{2})\)/i.exec(title);
   if (!match) return null;
   var names = String(match[1] || '').replace(/\s+/g, ' ').trim();
   var eventDate = match[2];
   if (!names || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) return null;
   return { names: names, eventDate: eventDate };
+}
+
+/** Pre-contract Pipeline stages that may move forward to Contract sent. */
+function canAdvanceToContractSent_(status) {
+  var raw = String(status == null ? '' : status).trim();
+  if (!raw) return true;
+  if (raw === 'Not booked' || raw === 'Not yet booked') return true;
+  return raw === 'Inquiry' || raw === 'Follow up' || raw === 'Brochure sent' || raw === 'Brochure submitted';
+}
+
+/**
+ * Move a Couples row to Contract sent when the card is still empty or in a
+ * pre-contract stage. Booked, Completed, Archive, and Contract sent stay put.
+ */
+function advanceCoupleToContractSent_(couple) {
+  if (!couple || !couple.sheet || !couple.row) return false;
+  ensureHeaders_(couple.sheet, ['Stage date']);
+  var fields = coupleRowFields_(couple.sheet, couple.row);
+  var status = fields.txt('Booking status');
+  if (!status) status = String(fields.get('Booking status') == null ? '' : fields.get('Booking status')).trim();
+  if (!canAdvanceToContractSent_(status)) return false;
+  advanceSyncedLeadStage_(
+    couple.sheet,
+    { row: couple.row, token: fields.txt('Token') },
+    fields.headers.indexOf('Booking status'),
+    fields.headers.indexOf('Stage date'),
+    'Contract sent'
+  );
+  return true;
 }
 
 function coupleNamesMatch_(left, right) {
@@ -6501,6 +6536,7 @@ function syncSignedContracts_() {
           }
         }
         SpreadsheetApp.flush();
+        advanceCoupleToContractSent_(couple);
         var email = firstCoupleEmail_(coupleRowFields_(couple.sheet, couple.row));
         if (email && token) draftCoupleReply_(email, signedContractDraftBodies_(couple.names || parsed.names, token));
         rememberProcessedId_(PROCESSED_ESIGN_MSG_IDS, id);
@@ -6520,6 +6556,70 @@ function syncSignedContracts_() {
 /** On-demand helper for the Apps Script editor. Does not send email. */
 function syncSignedContracts() {
   return syncSignedContracts_();
+}
+
+/**
+ * Detect Google Docs eSignature request emails and advance matching Pipeline
+ * cards from a pre-contract stage to Contract sent.
+ */
+function syncSentContracts_() {
+  var processed = processedIdSet_(PROCESSED_ESIGN_SENT_MSG_IDS);
+  var checked = 0;
+  var moved = 0;
+  var skipped = 0;
+  var errors = 0;
+  var threads = [];
+  try {
+    threads = GmailApp.search('from:esignature-noreply@google.com subject:"eSignature request for"', 0, 50) || [];
+  } catch (err) {
+    Logger.log('syncSentContracts_: Gmail search failed: ' + (err && err.message ? err.message : err));
+    return { ok: false, checked: 0, moved: 0, skipped: 0, errors: 1 };
+  }
+
+  for (var t = 0; t < threads.length; t++) {
+    var messages = [];
+    try { messages = threads[t].getMessages() || []; } catch (msgErr) { messages = []; }
+    for (var m = 0; m < messages.length; m++) {
+      var message = messages[m];
+      var id = '';
+      try { if (message.isDraft && message.isDraft()) continue; } catch (draftErr) {}
+      try { id = String(message.getId() || ''); } catch (idErr) { id = ''; }
+      if (!id || processed[id]) continue;
+      var from = '';
+      var subject = '';
+      try { from = String(message.getFrom() || ''); } catch (fromErr) {}
+      try { subject = String(message.getSubject() || ''); } catch (subErr) {}
+      if (from.toLowerCase().indexOf('esignature-noreply@google.com') === -1) continue;
+      if (subject.toLowerCase().indexOf('esignature request for') === -1) continue;
+      checked++;
+      try {
+        var parsed = parseEsignedContractSubject_(subject);
+        if (!parsed) {
+          Logger.log('syncSentContracts_: could not parse subject for message ' + id);
+          rememberProcessedId_(PROCESSED_ESIGN_SENT_MSG_IDS, id);
+          processed[id] = true;
+          skipped++;
+          continue;
+        }
+        var couple = findCoupleByNameAndDate_(parsed.names, parsed.eventDate);
+        if (!couple) {
+          Logger.log('syncSentContracts_: no unique Couples row for ' + parsed.names + ' ' + parsed.eventDate);
+          skipped++;
+          continue;
+        }
+        if (advanceCoupleToContractSent_(couple)) moved++;
+        else skipped++;
+        rememberProcessedId_(PROCESSED_ESIGN_SENT_MSG_IDS, id);
+        processed[id] = true;
+      } catch (err) {
+        errors++;
+        Logger.log('syncSentContracts_: message ' + id + ' failed: ' + (err && err.message ? err.message : err));
+      }
+    }
+  }
+
+  Logger.log('syncSentContracts_: checked ' + checked + ', moved ' + moved + ', skipped ' + skipped + (errors ? ', errors ' + errors : ''));
+  return { ok: errors === 0, checked: checked, moved: moved, skipped: skipped, errors: errors };
 }
 
 function stripeProductName_(kind, names, method) {
