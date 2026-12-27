@@ -47,7 +47,18 @@ import LeadStageCard from './LeadStageCard'
 import { useStandalone } from '../standalone'
 import ThemeToggle from '../lib/ThemeToggle'
 import GigNotebook from './GigNotebook'
-import { applyCardPatch, cardSaveLabel, cardSavePatch, deferredEdits, hasEdits, rebaseLocalCard } from './cardEdits'
+import {
+  applyCardPatch,
+  cardHasUnsavedChanges,
+  cardSaveDisabled,
+  cardSaveErrorText,
+  cardSaveLabel,
+  cardSavePatch,
+  cardWarnsOnLeave,
+  deferredEdits,
+  hasEdits,
+  rebaseLocalCard,
+} from './cardEdits'
 import { shouldKeepLocalCard } from './refresh'
 import { createSaveChain, persistCardPatch } from './cardSave'
 import { cardHeading } from './gig'
@@ -1234,7 +1245,7 @@ function CoupleCard({
     coupleRef.current = couple
   }
   const dirty = hasEdits(deferredEdits(savedRef.current, coupleRef.current))
-  const unsaved = dirty || persistCount.current > 0 || coupleLocallyEdited(coupleRef.current, savedRef.current)
+  const unsaved = cardHasUnsavedChanges(savedRef.current, coupleRef.current)
 
   function moveToStage(stage: BookingStage) {
     if (stage === tone) return
@@ -1249,8 +1260,9 @@ function CoupleCard({
     onChange(next)
     void save({ bookingStatus: stage, archiveReason }).catch((reason: unknown) => onError(messageFor(reason)))
   }
-  if (!dirty && persistCount.current === 0 && !coupleLocallyEdited(coupleRef.current, savedRef.current)) editing.current = false
+  if (!unsaved && persistCount.current === 0) editing.current = false
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [saveError, setSaveError] = useState('')
   const [conflict, setConflict] = useState(false)
   const [refreshingCard, setRefreshingCard] = useState(false)
   const [makeOpen, setMakeOpen] = useState(false)
@@ -1266,13 +1278,14 @@ function CoupleCard({
   function revert() {
     editing.current = false
     setSaveState('idle')
+    setSaveError('')
     setConflict(false)
     coupleRef.current = savedRef.current
     onChange(savedRef.current)
   }
 
   function requestToggle() {
-    if (!collapsed && unsaved) {
+    if (!collapsed && cardWarnsOnLeave(unsaved)) {
       if (!window.confirm('This card has unsaved changes. Leave without saving?')) return
       revert()
     }
@@ -1284,7 +1297,7 @@ function CoupleCard({
   const onGuardRef = useRef(onGuard)
   onGuardRef.current = onGuard
   useEffect(() => {
-    onGuardRef.current(couple.token, { dirty: unsaved, saving: saveState === 'saving' || persistCount.current > 0, revert: () => revertRef.current() })
+    onGuardRef.current(couple.token, { dirty: cardWarnsOnLeave(unsaved), saving: saveState === 'saving' || persistCount.current > 0, revert: () => revertRef.current() })
     return () => onGuardRef.current(couple.token, null)
   }, [unsaved, couple.token, saveState])
 
@@ -1317,6 +1330,29 @@ function CoupleCard({
     })
   }
 
+  function cardStillUnsaved() {
+    return cardHasUnsavedChanges(savedRef.current, coupleRef.current)
+  }
+
+  function markSaveFailed(reason: unknown) {
+    setSaveError(cardSaveErrorText(reason))
+    if (persistCount.current > 1) {
+      savingRef.current = true
+      setSaveState('saving')
+      return
+    }
+    savingRef.current = false
+    setSaveState('error')
+  }
+
+  function markSaveSucceeded() {
+    setConflict(false)
+    setSaveError('')
+    const stillUnsaved = cardStillUnsaved()
+    if (!stillUnsaved) editing.current = false
+    if (persistCount.current <= 1) setSaveState(stillUnsaved ? 'idle' : 'saved')
+  }
+
   async function save(patch: NotebookPatch) {
     if (readOnly) return
     if (notesOnly && patch.privateNotes == null) return
@@ -1328,23 +1364,30 @@ function CoupleCard({
       return
     }
     persistCount.current += 1
+    savingRef.current = true
+    setSaveError('')
+    setSaveState('saving')
     try {
       await saveChain.current(async () => {
         const result = await persistPatch(patch)
         if (result.conflict) {
           editing.current = true
           setConflict(true)
-          setSaveState('idle')
+          savingRef.current = persistCount.current > 1
+          setSaveState(persistCount.current > 1 ? 'saving' : 'idle')
           return
         }
-        setConflict(false)
         const stamped = { ...coupleRef.current, updatedBy: 'Anders' as const }
         coupleRef.current = stamped
         onChange(stamped)
         onSaved(savedRef.current)
+        markSaveSucceeded()
       })
+    } catch (reason) {
+      markSaveFailed(reason)
     } finally {
       persistCount.current -= 1
+      if (persistCount.current === 0) savingRef.current = false
     }
   }
 
@@ -1354,12 +1397,16 @@ function CoupleCard({
     persistCount.current += 1
     try {
       await saveChain.current(async () => {
-        if (savingRef.current) return
         const baseline = savedRef.current
         const edits = deferredEdits(baseline, coupleRef.current)
-        const patch = notesOnly ? (edits.privateNotes != null ? { privateNotes: edits.privateNotes } : {}) : edits
+        const patch = notesOnly
+          ? edits.privateNotes != null
+            ? { privateNotes: edits.privateNotes }
+            : {}
+          : cardSavePatch(baseline, coupleRef.current)
         if (!hasEdits(patch)) return
         savingRef.current = true
+        setSaveError('')
         setSaveState('saving')
         try {
           if (adminKey !== 'fixture') {
@@ -1367,30 +1414,29 @@ function CoupleCard({
             if (result.conflict) {
               editing.current = true
               setConflict(true)
-              setSaveState('idle')
+              savingRef.current = persistCount.current > 1
+              setSaveState(persistCount.current > 1 ? 'saving' : 'idle')
               return
             }
           } else {
             savedRef.current = applyCardPatch(baseline, patch)
           }
-          setConflict(false)
-          const stillDirty = hasEdits(deferredEdits(savedRef.current, coupleRef.current))
-          if (!stillDirty) editing.current = false
           if (adminKey !== 'fixture') {
             const stamped = { ...coupleRef.current, updatedBy: 'Anders' as const }
             coupleRef.current = stamped
             onChange(stamped)
             onSaved(savedRef.current)
           }
-          setSaveState(stillDirty ? 'idle' : 'saved')
-        } catch {
-          setSaveState('error')
+          markSaveSucceeded()
+        } catch (reason) {
+          markSaveFailed(reason)
         } finally {
-          savingRef.current = false
+          if (persistCount.current <= 1) savingRef.current = false
         }
       })
     } finally {
       persistCount.current -= 1
+      if (persistCount.current === 0) savingRef.current = false
     }
   }
 
@@ -1431,6 +1477,7 @@ function CoupleCard({
       accepting.current = true
       onReplace(detail)
       setConflict(false)
+      setSaveError('')
       setSaveState('idle')
     } catch (reason) {
       onError(messageFor(reason))
@@ -1730,11 +1777,11 @@ function CoupleCard({
           </a>
           <button
             type="button"
-            className={!conflict && saveState === 'saved' && !dirty ? 'gold is-saved' : 'gold'}
-            disabled={readOnly || !dirty || saveState === 'saving'}
+            className={!conflict && saveState === 'saved' && !unsaved ? 'gold is-saved' : 'gold'}
+            disabled={cardSaveDisabled({ readOnly, unsaved, saving: saveState === 'saving' })}
             onClick={() => void saveCard()}
           >
-            {cardSaveLabel(saveState, dirty, conflict)}
+            {cardSaveLabel(saveState, unsaved, conflict)}
           </button>
           <button
             type="button"
@@ -1772,6 +1819,11 @@ function CoupleCard({
             Delete
           </button>
         </div>
+        {saveState === 'error' && saveError && (
+          <p className="pipeline-card-save-error" role="alert">
+            {saveError}
+          </p>
+        )}
         {makeOpen && (
           <div className="pipeline-menu" role="menu">
             <button
@@ -2009,9 +2061,8 @@ function CoupleCard({
         )}
         <div className="pipeline-save-row">
           <p className="sr-only" role="status">
-            {saveState === 'saving' ? 'Saving…' : !conflict && saveState === 'saved' && !dirty ? 'Saved' : ''}
+            {saveState === 'saving' ? 'Saving…' : !conflict && saveState === 'saved' && !unsaved ? 'Saved' : ''}
           </p>
-          {saveState === 'error' && <p role="alert">Couldn't save, try again</p>}
           {conflict && (
             <p className="pipeline-save-conflict" role="alert">
               This card changed in the sheet since you opened it. Refresh to see the latest, then redo your edit.{' '}

@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { withBase } from './cardEdits.ts'
+import {
+  cardHasUnsavedChanges,
+  cardSaveDisabled,
+  cardSaveErrorText,
+  cardSavePatch,
+  cardWarnsOnLeave,
+  deferredEdits,
+  hasEdits,
+  withBase,
+} from './cardEdits.ts'
 import { createSaveChain, persistCardPatch } from './cardSave.ts'
 import { BOOKING_TASKS, normalizeBookingTasks, toggleBookingTask } from './gig.ts'
 import { EMPTY_ATTENDANT, type PipelineCouple } from './types.ts'
@@ -245,6 +254,95 @@ test('a stale cached checklist can rebase onto the sheet and keep the new check'
   const patch = cardSavePatch(sheet, rebased.couple)
   assert.equal(patch.bookingTasks?.[first], true)
   assert.equal(patch.bookingTasks?.[second], true)
+})
+
+test('a timed-out booking-task auto-save leaves Save enabled and matching the leave guard', async () => {
+  let saved = couple({
+    names: 'Sara & Neal',
+    date: '2027-02-13',
+    retainerPaid: true,
+    bookingTasks: Object.fromEntries(BOOKING_TASKS.slice(3).map((task) => [task, true])),
+  })
+  let local = saved
+  const enqueue = createSaveChain()
+  const checked = BOOKING_TASKS.slice(0, 3)
+
+  for (const task of checked) {
+    local = { ...local, bookingTasks: toggleBookingTask(local.bookingTasks, task, true) }
+    await assert.rejects(
+      () =>
+        enqueue(() =>
+          persistCardPatch({
+            getSaved: () => saved,
+            setSaved: (next) => {
+              saved = next
+            },
+            patch: { bookingTasks: local.bookingTasks },
+            send: async () => {
+              throw new Error('The planner service timed out.')
+            },
+          }),
+        ),
+      /timed out/,
+    )
+  }
+
+  assert.equal(hasEdits(deferredEdits(saved, local)), false)
+  assert.equal(cardHasUnsavedChanges(saved, local), true)
+  assert.equal(cardWarnsOnLeave(cardHasUnsavedChanges(saved, local)), true)
+  assert.equal(
+    cardSaveDisabled({
+      readOnly: false,
+      unsaved: cardHasUnsavedChanges(saved, local),
+      saving: false,
+    }),
+    false,
+  )
+  assert.equal(
+    cardSaveDisabled({
+      readOnly: false,
+      unsaved: cardHasUnsavedChanges(saved, local),
+      saving: true,
+    }),
+    true,
+  )
+  assert.match(cardSaveErrorText(new Error('The planner service timed out.')), /Tap Save to retry/)
+
+  let sheet = saved
+  const retry = cardSavePatch(saved, local)
+  assert.equal(retry.bookingTasks?.[checked[0]], true)
+  assert.equal(retry.bookingTasks?.[checked[1]], true)
+  assert.equal(retry.bookingTasks?.[checked[2]], true)
+  const result = await enqueue(() =>
+    persistCardPatch({
+      getSaved: () => saved,
+      setSaved: (next) => {
+        saved = next
+      },
+      patch: retry,
+      send: async (body) => {
+        if (sheetConflict(sheet, body)) return { conflict: true }
+        sheet = applySheetPatch(sheet, body)
+        return { conflict: false }
+      },
+    }),
+  )
+
+  assert.equal(result.conflict, false)
+  for (const task of checked) {
+    assert.equal(sheet.bookingTasks[task], true)
+    assert.equal(saved.bookingTasks[task], true)
+  }
+  assert.equal(cardHasUnsavedChanges(saved, local), false)
+  assert.equal(cardWarnsOnLeave(cardHasUnsavedChanges(saved, local)), false)
+  assert.equal(
+    cardSaveDisabled({
+      readOnly: false,
+      unsaved: cardHasUnsavedChanges(saved, local),
+      saving: false,
+    }),
+    true,
+  )
 })
 
 test('an overlapping save that skips the queue can treat this card as an outside change', async () => {

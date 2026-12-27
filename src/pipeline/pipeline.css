@@ -1310,6 +1310,13 @@ body {
   gap: 0.3rem;
 }
 
+.pipeline-card-save-error {
+  margin: 0.45rem 0 0;
+  color: #8a3b32;
+  font-size: 14px;
+  font-weight: 700;
+}
+
 .pipeline-card.is-completed .pipeline-card__body :is(input, textarea, select, button) {
   pointer-events: none;
 }
@@ -1864,6 +1871,7 @@ html[data-theme='dark'] .pipeline-contract-link a {
 
 html[data-theme='dark'] .pipeline-lock.is-locked,
 html[data-theme='dark'] .pipeline-error,
+html[data-theme='dark'] .pipeline-card-save-error,
 html[data-theme='dark'] .pipeline-save-row p[role='alert'],
 html[data-theme='dark'] .pipeline-save-conflict,
 html[data-theme='dark'] .pipeline-actions .pipeline-delete,

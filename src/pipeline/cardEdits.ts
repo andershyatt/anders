@@ -38,6 +38,24 @@ export function hasEdits(patch: NotebookPatch): boolean {
   return Object.keys(patch).length > 0
 }
 
+/**
+ * True when the open card differs from the last confirmed save.
+ * Includes booking-task checkboxes and other immediate fields, not only deferred text.
+ */
+export function cardHasUnsavedChanges(saved: PipelineCouple, current: PipelineCouple): boolean {
+  return hasEdits(cardSavePatch(saved, current))
+}
+
+/** Save stays clickable whenever leaving would warn about unsaved changes, unless a save is in flight. */
+export function cardSaveDisabled(args: { readOnly: boolean; unsaved: boolean; saving: boolean }): boolean {
+  return args.readOnly || args.saving || !args.unsaved
+}
+
+/** Same unsaved flag the Save button uses. */
+export function cardWarnsOnLeave(unsaved: boolean): boolean {
+  return unsaved
+}
+
 /** Text and other fields that wait for the Save button. Checkboxes are not included. */
 export function deferredEdits(saved: PipelineCouple, current: PipelineCouple): NotebookPatch {
   const patch: NotebookPatch = {}
@@ -294,10 +312,17 @@ function pickOtherFields(
 
 export function cardSaveLabel(
   saveState: 'idle' | 'saving' | 'saved' | 'error',
-  dirty: boolean,
+  unsaved: boolean,
   conflict: boolean,
 ): string {
   if (saveState === 'saving') return 'Saving…'
-  if (!conflict && saveState === 'saved' && !dirty) return 'Saved ✓'
+  if (!conflict && saveState === 'saved' && !unsaved) return 'Saved ✓'
   return 'Save'
+}
+
+export function cardSaveErrorText(reason: unknown): string {
+  const text = reason instanceof Error ? reason.message.trim() : ''
+  const detail = text || 'Could not save.'
+  const sentence = /[.!?]$/.test(detail) ? detail : `${detail}.`
+  return `${sentence} Tap Save to retry.`
 }
