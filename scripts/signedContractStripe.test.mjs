@@ -174,6 +174,45 @@ test('only paid Checkout Sessions with a couple token are fulfilled', () => {
   )
 })
 
+test('completed ACH Checkout is pending until Stripe marks it paid, then failed sessions clear', () => {
+  assert.equal(
+    api.stripeSessionPaymentState_({
+      status: 'complete',
+      payment_status: 'unpaid',
+      payment_intent: { status: 'processing' },
+      metadata: { token: 'couple-token', kind: 'retainer', method: 'ach' },
+    }),
+    'pending',
+  )
+  assert.equal(
+    api.stripeSessionPaymentState_({
+      status: 'complete',
+      payment_status: 'paid',
+      payment_intent: { status: 'succeeded' },
+      metadata: { token: 'couple-token', kind: 'retainer', method: 'card' },
+    }),
+    'paid',
+  )
+  assert.equal(
+    api.stripeSessionPaymentState_({
+      status: 'complete',
+      payment_status: 'unpaid',
+      payment_intent: { status: 'requires_payment_method' },
+      metadata: { token: 'couple-token', kind: 'retainer', method: 'ach' },
+    }),
+    'failed',
+  )
+  assert.equal(
+    api.stripeSessionPaymentState_({
+      status: 'expired',
+      payment_status: 'unpaid',
+      metadata: { token: 'couple-token', kind: 'balance', method: 'ach' },
+    }),
+    'failed',
+  )
+})
+
+
 test('missing Stripe secret returns a clear checkout error', () => {
   const result = api.stripeCheckout_({ token: 'couple-token', kind: 'retainer', method: 'ach' })
   assert.equal(result.ok, false)
@@ -234,6 +273,7 @@ test('Checkout Sessions send allowed_payment_method_types instead of payment_met
   assert.match(fetches[0].options.payload, /unit_amount%5D=99000/)
   assert.match(fetches[1].options.payload, /unit_amount%5D=100000/)
   assert.match(decodeURIComponent(fetches[0].options.payload), /success_url=https:\/\/andershyattmusic.com\/planner\/\?c=couple-token&payment=success/)
+  assert.match(decodeURIComponent(fetches[0].options.payload), /session_id=\{CHECKOUT_SESSION_ID\}/)
 
   const payAch = checkoutApi.stripeCheckout_({
     token: 'couple-token',
@@ -266,7 +306,7 @@ test('Checkout Sessions send allowed_payment_method_types instead of payment_met
   assert.match(fetches[2].options.payload, /unit_amount%5D=217800/)
   assert.match(
     decodeURIComponent(fetches[2].options.payload),
-    /success_url=https:\/\/andershyattmusic.com\/pay\/\?c=couple-token&payment=success&kind=balance&method=ach/,
+    /success_url=https:\/\/andershyattmusic.com\/pay\/\?c=couple-token&payment=success&kind=balance&method=ach&session_id=\{CHECKOUT_SESSION_ID\}/,
   )
   assert.match(
     decodeURIComponent(fetches[2].options.payload),
@@ -475,4 +515,134 @@ test('post-booking drafts prefer the inquiry thread over a newer confirmation th
   assert.equal(inquiryThread.used, true)
   assert.equal(inquiryDraft.updates[0].recipient, 'al@example.com')
   assert.equal(inquiryDraft.updates[0].options.cc.includes('anders@andershyattmusic.com'), false)
+})
+
+function memoryProps(initial = {}) {
+  const props = { ...initial }
+  return {
+    props,
+    PropertiesService: {
+      getScriptProperties() {
+        return {
+          getProperty(key) {
+            return props[key] || ''
+          },
+          setProperty(key, value) {
+            props[key] = String(value)
+          },
+        }
+      },
+    },
+  }
+}
+
+test('Checkout confirm records ACH as underway and card as paid immediately', () => {
+  const pendingWrites = []
+  const paid = []
+  const achStore = memoryProps({ STRIPE_SECRET_KEY: 'sk_test_123' })
+  const achApi = loadApi({
+    PropertiesService: achStore.PropertiesService,
+    UrlFetchApp: {
+      fetch() {
+        return {
+          getResponseCode() {
+            return 200
+          },
+          getContentText() {
+            return JSON.stringify({
+              id: 'cs_test_ach',
+              status: 'complete',
+              payment_status: 'unpaid',
+              payment_intent: { status: 'processing' },
+              metadata: { token: 'couple-token', kind: 'retainer', method: 'ach' },
+            })
+          },
+        }
+      },
+    },
+  })
+  achApi.coupleCheckoutRecord_ = () => ({
+    couple: { sheet: {}, row: 2, token: 'couple-token' },
+    fields: {},
+    token: 'couple-token',
+    names: 'Al Green & Kat Preen',
+    email: '',
+    retainer: 1000,
+    balance: 2200,
+    retainerPaid: false,
+    balancePaid: false,
+    retainerPending: false,
+    balancePending: false,
+  })
+  achApi.setCouplePendingFlag_ = (_record, kind, pending) => {
+    pendingWrites.push({ kind, pending })
+    return true
+  }
+  achApi.findCouple_ = () => ({ token: 'couple-token' })
+  achApi.paymentFor_ = () => ({
+    retainerPaid: false,
+    retainerPending: true,
+    balancePaid: false,
+    balancePending: false,
+    pendingKnown: true,
+  })
+
+  const ach = achApi.confirmStripeCheckout_({ c: 'couple-token', session_id: 'cs_test_ach' })
+  assert.equal(ach.ok, true)
+  assert.equal(ach.state, 'pending')
+  assert.equal(ach.payment.retainerPending, true)
+  assert.equal(ach.payment.retainerPaid, false)
+  assert.deepEqual(pendingWrites, [{ kind: 'retainer', pending: true }])
+  assert.match(achStore.props.STRIPE_PENDING_PAYMENTS, /cs_test_ach/)
+
+  const cardStore = memoryProps({ STRIPE_SECRET_KEY: 'sk_test_123' })
+  const cardApi = loadApi({
+    PropertiesService: cardStore.PropertiesService,
+    UrlFetchApp: {
+      fetch() {
+        return {
+          getResponseCode() {
+            return 200
+          },
+          getContentText() {
+            return JSON.stringify({
+              id: 'cs_test_card',
+              status: 'complete',
+              payment_status: 'paid',
+              payment_intent: { status: 'succeeded' },
+              metadata: { token: 'couple-token', kind: 'retainer', method: 'card' },
+            })
+          },
+        }
+      },
+    },
+  })
+  cardApi.coupleCheckoutRecord_ = () => ({
+    couple: { sheet: {}, row: 2, token: 'couple-token' },
+    fields: { txt() { return '' }, get() { return '' } },
+    token: 'couple-token',
+    names: 'Al Green & Kat Preen',
+    email: '',
+    retainer: 1000,
+    balance: 2200,
+    retainerPaid: false,
+    balancePaid: false,
+  })
+  cardApi.applyPaidRetainer_ = () => {
+    paid.push('retainer')
+  }
+  cardApi.setCouplePendingFlag_ = () => true
+  cardApi.findCouple_ = () => ({ token: 'couple-token' })
+  cardApi.paymentFor_ = () => ({
+    retainerPaid: true,
+    retainerPending: false,
+    balancePaid: false,
+    pendingKnown: true,
+  })
+
+  const card = cardApi.confirmStripeCheckout_({ c: 'couple-token', session_id: 'cs_test_card' })
+  assert.equal(card.ok, true)
+  assert.equal(card.state, 'paid')
+  assert.equal(card.payment.retainerPaid, true)
+  assert.deepEqual(paid, ['retainer'])
 })

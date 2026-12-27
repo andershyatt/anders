@@ -707,6 +707,16 @@
   font-size: 14px;
 }
 
+.planner-pay__underway {
+  margin: 0;
+  padding: 0.75rem 0.85rem;
+  background: #eef3e4;
+  border: 1px solid #607234;
+  color: #243746;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
 .planner a.planner-pay__link,
 .planner a.planner-pay__link:hover {
   display: inline-flex;
@@ -3132,9 +3142,11 @@ html[data-theme='dark'] .planner-pay__card {
   color: #d5e0b8;
 }
 
-html[data-theme='dark'] .planner-pay-banner {
+html[data-theme='dark'] .planner-pay-banner,
+html[data-theme='dark'] .planner-pay__underway {
   background: #2f3a24;
   border-color: #607234;
+  color: #f4efe6;
 }
 
 html[data-theme='dark'] .planner-booth-form legend,

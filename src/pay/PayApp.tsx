@@ -1,16 +1,24 @@
 import { useEffect, useMemo, useState } from 'react'
-import { isInvalidLink, loadPlanner, startStripeCheckout, type PlannerLoadSuccess } from '../planner/api'
+import {
+  confirmStripeCheckout,
+  isInvalidLink,
+  loadPlanner,
+  startStripeCheckout,
+  type PlannerLoadSuccess,
+} from '../planner/api'
 import {
   checkoutMethodForButton,
   formatCheckoutMoney,
   payCheckoutOptions,
   payPagePaidCopy,
   payPageSuccessCopy,
+  payPageUnderwayCopy,
   type CheckoutButton,
   type CheckoutKind,
 } from '../planner/checkout'
 import { plannerDisplayNames } from '../planner/coupleNames'
 import { resolveBasics } from '../planner/fields'
+import { plannerPaymentWithSync, rememberCheckoutPayment, rememberConfirmedPayment } from '../planner/paymentSync'
 import ThemeToggle from '../lib/ThemeToggle'
 import { payFixture } from './fixtures'
 import { payPageEventDate, payPageSigned, resolvePayPageState } from './payState'
@@ -25,6 +33,10 @@ function tokenFromLocation(): string {
 function fixtureKindFromLocation(): 'wedding' | 'party' | 'corporate' | '' {
   const value = new URLSearchParams(window.location.search).get('fixture')
   return value === 'wedding' || value === 'party' || value === 'corporate' ? value : ''
+}
+
+function sessionIdFromLocation(): string {
+  return new URLSearchParams(window.location.search).get('session_id')?.trim() ?? ''
 }
 
 function paymentReturnFromLocation(): { kind: CheckoutKind; method: 'ach' | 'card'; cancelled: boolean } | null {
@@ -47,11 +59,16 @@ function buttonLabel(button: CheckoutButton, busy: CheckoutButton | null): strin
   return 'Pay by Card'
 }
 
+function withPayment(data: PlannerLoadSuccess, payment: PlannerLoadSuccess['payment']): PlannerLoadSuccess {
+  return payment ? { ...data, payment } : data
+}
+
 export default function PayApp() {
   const token = useMemo(() => tokenFromLocation(), [])
   const fixtureKind = useMemo(() => fixtureKindFromLocation(), [])
   const requestedKind = useMemo(() => new URLSearchParams(window.location.search).get('kind'), [])
   const paymentReturn = useMemo(() => paymentReturnFromLocation(), [])
+  const sessionId = useMemo(() => sessionIdFromLocation(), [])
   const [status, setStatus] = useState<Status>({ kind: fixtureKind ? 'ready' : token ? 'loading' : 'invalid' })
   const [data, setData] = useState<PlannerLoadSuccess | null>(() => (fixtureKind ? payFixture(fixtureKind) : null))
   const [busy, setBusy] = useState<CheckoutButton | null>(null)
@@ -60,19 +77,35 @@ export default function PayApp() {
   useEffect(() => {
     if (fixtureKind || !token) return
     let cancelled = false
-    void loadPlanner(token).then((result) => {
+    void (async () => {
+      const result = await loadPlanner(token)
       if (cancelled) return
       if (!result.ok) {
         setStatus({ kind: isInvalidLink(result.error) ? 'invalid' : 'unavailable' })
         return
       }
-      setData(result)
+      let next = withPayment(result, plannerPaymentWithSync(token, result.payment))
+      if (paymentReturn && !paymentReturn.cancelled && next.payment) {
+        const remembered = rememberCheckoutPayment(token, next.payment, paymentReturn.kind, paymentReturn.method)
+        next = withPayment(next, remembered)
+      }
+      if (sessionId) {
+        const confirmed = await confirmStripeCheckout(token, sessionId)
+        if (cancelled) return
+        if (confirmed.ok && confirmed.payment) {
+          rememberConfirmedPayment(token, confirmed.payment)
+          next = withPayment(next, confirmed.payment)
+        }
+      } else if (next.payment) {
+        rememberConfirmedPayment(token, next.payment)
+      }
+      setData(next)
       setStatus({ kind: 'ready' })
-    })
+    })()
     return () => {
       cancelled = true
     }
-  }, [fixtureKind, token])
+  }, [fixtureKind, paymentReturn, sessionId, token])
 
   const basics = data
     ? resolveBasics(data.basics, data.fields, data.couple, data.gigType)
@@ -86,14 +119,20 @@ export default function PayApp() {
     payment: data?.payment ?? null,
     requestedKind,
   })
-  const hidePayButtons = paymentReturn?.cancelled === false
+  const returnedSuccess = paymentReturn?.cancelled === false
+  const pendingKind = page.pendingKind ?? (returnedSuccess && paymentReturn?.method === 'ach' ? paymentReturn.kind : null)
+  const hidePayButtons = returnedSuccess || page.mode === 'pending' || page.mode === 'paid'
   const due = page.mode === 'due' && !hidePayButtons ? page.due : null
   const options = due ? payCheckoutOptions(due.amount) : null
   const plannerHref = fixtureKind
-    ? `/planner/?fixture=${encodeURIComponent(fixtureKind)}${fixtureKind === 'wedding' && new URLSearchParams(window.location.search).get('due') === 'retainer' ? '&due=retainer' : ''}`
+    ? `/planner/?fixture=${encodeURIComponent(fixtureKind)}${fixtureKind === 'wedding' && new URLSearchParams(window.location.search).get('due') === 'retainer' ? '&due=retainer' : ''}${new URLSearchParams(window.location.search).get('pending') === 'retainer' ? '&pending=retainer' : ''}`
     : token
       ? `/planner/?c=${encodeURIComponent(token)}`
       : '/planner/'
+  const showReturnBanner = Boolean(returnedSuccess)
+  const showUnderwayPanel = !showReturnBanner && page.mode === 'pending' && pendingKind
+  const showPaidPanel = page.mode === 'paid' || (returnedSuccess && page.mode !== 'pending' && paymentReturn?.method !== 'ach')
+  const showAchReturnPanel = returnedSuccess && (page.mode === 'pending' || paymentReturn?.method === 'ach')
 
   async function openCheckout(button: CheckoutButton) {
     if (!due) return
@@ -153,7 +192,7 @@ export default function PayApp() {
                 Checkout was cancelled. You can choose a payment option below.
               </p>
             )}
-            {paymentReturn && !paymentReturn.cancelled && (
+            {showReturnBanner && paymentReturn && (
               <p className="pay-banner" role="status">
                 {payPageSuccessCopy(paymentReturn.kind, paymentReturn.method)}
               </p>
@@ -173,7 +212,7 @@ export default function PayApp() {
               </>
             )}
 
-            {(page.mode === 'paid' || (hidePayButtons && page.mode !== 'due')) && (
+            {showPaidPanel && !showAchReturnPanel && (
               <div className="pay-confirmed">
                 <h2>{payPagePaidCopy({
                   retainerPaid: data.payment?.retainerPaid === true,
@@ -192,14 +231,17 @@ export default function PayApp() {
               </div>
             )}
 
-            {hidePayButtons && page.mode === 'due' && (
+            {showAchReturnPanel && paymentReturn && (
               <div className="pay-confirmed">
                 <h2>Paid / Confirmed</h2>
-                <p>
-                  {paymentReturn?.method === 'ach'
-                    ? 'Your bank transfer is underway. You do not need to pay again.'
-                    : 'Your payment was received. You do not need to pay again.'}
-                </p>
+                <p>Your bank transfer is underway.</p>
+              </div>
+            )}
+
+            {showUnderwayPanel && pendingKind && (
+              <div className="pay-confirmed">
+                <h2>{payPageUnderwayCopy(pendingKind).title}</h2>
+                <p>{payPageUnderwayCopy(pendingKind).detail}</p>
               </div>
             )}
 

@@ -26,6 +26,16 @@ test('payment page collects the balance after the retainer is paid', () => {
   assert.deepEqual(state.due, { kind: 'balance', amount: 2200 })
 })
 
+test('payment page keeps ACH underway instead of offering another retainer payment', () => {
+  const state = resolvePayPageState({
+    signed: true,
+    payment: { ...unpaidRetainer, retainerPending: true },
+  })
+  assert.equal(state.mode, 'pending')
+  assert.equal(state.pendingKind, 'retainer')
+  assert.equal(state.due, null)
+})
+
 test('payment page shows paid in full only when nothing remains due', () => {
   const state = resolvePayPageState({
     signed: true,
@@ -34,6 +44,15 @@ test('payment page shows paid in full only when nothing remains due', () => {
   assert.equal(state.mode, 'paid')
   assert.equal(state.paidInFull, true)
   assert.equal(state.due, null)
+})
+
+test('payment page shows the retainer as paid as soon as a card payment settles', () => {
+  const state = resolvePayPageState({
+    signed: true,
+    payment: { ...unpaidRetainer, retainerPaid: true, retainerPending: false },
+  })
+  assert.equal(state.mode, 'due')
+  assert.deepEqual(state.due, { kind: 'balance', amount: 2200 })
 })
 
 test('unsigned couples wait to pay the retainer', () => {
