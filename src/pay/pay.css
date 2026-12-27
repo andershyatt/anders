@@ -1,0 +1,239 @@
+.pay {
+  --color-bg: #f8f7f4;
+  --color-white: #fffdf8;
+  --color-border: #948c84;
+  --color-accent: #607234;
+  --color-accent-dark: #4e5d2a;
+  --color-text: #292929;
+  --color-muted: #5d626b;
+  --color-navy: #243746;
+  min-height: 100svh;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.pay a {
+  color: var(--color-accent-dark);
+}
+
+.pay-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  background: #292929;
+  color: #fffdf8;
+  padding: calc(0.7rem + env(safe-area-inset-top)) calc(0.85rem + env(safe-area-inset-right)) 0.7rem calc(0.85rem + env(safe-area-inset-left));
+}
+
+.pay-top__brand {
+  margin: 0;
+  font-weight: 700;
+}
+
+.pay-top__brand a {
+  color: #fffdf8;
+  text-decoration: none;
+}
+
+.pay-main {
+  width: min(34rem, calc(100% - 1.5rem));
+  margin: 1.25rem auto 2rem;
+}
+
+.pay-status,
+.pay-panel {
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  padding: 1.15rem 1.1rem 1.25rem;
+}
+
+.pay-kicker {
+  margin: 0 0 0.35rem;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pay-panel h1 {
+  margin: 0 0 0.85rem;
+  color: var(--color-navy);
+  font-size: 1.7rem;
+  line-height: 1.2;
+}
+
+.pay-panel h2 {
+  margin: 0 0 0.4rem;
+  color: var(--color-navy);
+  font-size: 1.1rem;
+}
+
+.pay-lead,
+.pay-note,
+.pay-save,
+.pay-planner {
+  color: var(--color-muted);
+}
+
+.pay-lead {
+  margin: 0 0 1rem;
+}
+
+.pay-banner,
+.pay-confirmed {
+  margin: 0 0 1rem;
+  padding: 0.8rem 0.95rem;
+  background: #eef3e4;
+  border: 1px solid #607234;
+  color: #243746;
+}
+
+.pay-confirmed h2,
+.pay-confirmed p {
+  margin: 0;
+}
+
+.pay-confirmed p {
+  margin-top: 0.35rem;
+}
+
+.pay-option {
+  margin: 0 0 0.85rem;
+  padding: 0.9rem 0.9rem 1rem;
+  border: 1px solid #e4dfd2;
+  border-radius: 0.45rem;
+  background: #fff;
+}
+
+.pay-option__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.pay-option h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.pay-discount,
+.pay-standard {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.pay-discount {
+  color: #4e5d2a;
+}
+
+.pay-amount {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  margin: 0.45rem 0 0.2rem;
+  font-size: 1.35rem;
+}
+
+.pay-amount s {
+  color: var(--color-muted);
+  font-size: 1rem;
+}
+
+.pay-save,
+.pay-note {
+  margin: 0 0 0.75rem;
+  font-size: 13px;
+}
+
+.pay-card-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem;
+}
+
+.pay-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 2.9rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.35rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pay-btn:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.pay-btn--ach {
+  border: 1px solid #4e5d2a;
+  background: #4e5d2a;
+  color: #fffdf8;
+}
+
+.pay-btn--card {
+  border: 1px solid #4e5d2a;
+  background: #fffdf8;
+  color: #4e5d2a;
+}
+
+.pay-btn--apple {
+  border: 1px solid #111;
+  background: #111;
+  color: #fff;
+}
+
+.pay-error {
+  margin: 0.4rem 0 0;
+  color: #8a3b12;
+  font-size: 13px;
+}
+
+.pay-planner {
+  margin: 1rem 0 0;
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .pay-card-buttons {
+    grid-template-columns: 1fr;
+  }
+}
+
+html[data-theme='dark'] .pay {
+  background: #1c1916;
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .pay-panel,
+html[data-theme='dark'] .pay-status,
+html[data-theme='dark'] .pay-option {
+  background: #2a2521;
+  border-color: #4a433c;
+}
+
+html[data-theme='dark'] .pay-panel h1,
+html[data-theme='dark'] .pay-panel h2,
+html[data-theme='dark'] .pay-banner,
+html[data-theme='dark'] .pay-confirmed {
+  color: #f4efe6;
+}
+
+html[data-theme='dark'] .pay-banner,
+html[data-theme='dark'] .pay-confirmed {
+  background: #2f3a24;
+}
+
+html[data-theme='dark'] .pay-btn--card {
+  background: #2a2521;
+  color: #d5e0b8;
+}

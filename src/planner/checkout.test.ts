@@ -2,11 +2,17 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   achSavingsDollars,
+  allowedPaymentMethodType,
   checkoutCents,
   checkoutDue,
+  checkoutMethodForButton,
+  payCheckoutOptions,
+  payPageDue,
+  paymentsComplete,
   paymentDollars,
   paymentSuccessCopy,
 } from './checkout.ts'
+import { payLink, payPageHref } from './config.ts'
 
 test('ACH checkout is 1% off and card checkout is the full amount', () => {
   assert.equal(checkoutCents(1000, 'card'), 100000)
@@ -51,4 +57,57 @@ test('retainer buttons wait for a signed contract, then balance buttons follow a
 test('success banners distinguish ACH settlement from card receipt', () => {
   assert.match(paymentSuccessCopy('retainer', 'ach'), /few business days/)
   assert.match(paymentSuccessCopy('balance', 'card'), /received/)
+})
+
+test('ACH 1% discount applies to retainer and balance amounts', () => {
+  const retainer = payCheckoutOptions(1000)
+  assert.equal(retainer.ach.discountLabel, '1% discount')
+  assert.equal(retainer.ach.cents, 99000)
+  assert.equal(retainer.ach.dollars, 990)
+  assert.equal(retainer.card.cents, 100000)
+  assert.deepEqual(retainer.buttons, ['ach', 'card', 'apple_pay'])
+
+  const balance = payCheckoutOptions(2200)
+  assert.equal(balance.ach.cents, 217800)
+  assert.equal(balance.ach.dollars, 2178)
+  assert.equal(balance.card.cents, 220000)
+  assert.equal(achSavingsDollars(2200), 22)
+})
+
+test('Apple Pay uses the card Checkout method and ACH stays on US bank account', () => {
+  assert.equal(checkoutMethodForButton('apple_pay'), 'card')
+  assert.equal(checkoutMethodForButton('card'), 'card')
+  assert.equal(checkoutMethodForButton('ach'), 'ach')
+  assert.equal(allowedPaymentMethodType('ach'), 'us_bank_account')
+  assert.equal(allowedPaymentMethodType('card'), 'card')
+})
+
+test('payment page defaults to the amount currently due and honors a valid kind', () => {
+  const unpaidRetainer = {
+    signed: true,
+    retainer: '1000',
+    retainerPaid: false,
+    balance: '2200',
+    balancePaid: false,
+  }
+  assert.deepEqual(payPageDue(unpaidRetainer), { kind: 'retainer', amount: 1000 })
+  assert.deepEqual(payPageDue(unpaidRetainer, 'balance'), { kind: 'retainer', amount: 1000 })
+  assert.deepEqual(payPageDue(unpaidRetainer, 'retainer'), { kind: 'retainer', amount: 1000 })
+
+  const unpaidBalance = { ...unpaidRetainer, retainerPaid: true }
+  assert.deepEqual(payPageDue(unpaidBalance), { kind: 'balance', amount: 2200 })
+  assert.deepEqual(payPageDue(unpaidBalance, 'balance'), { kind: 'balance', amount: 2200 })
+  assert.equal(payPageDue({ ...unpaidBalance, balancePaid: true }), null)
+  assert.equal(paymentsComplete({ retainer: '1000', retainerPaid: true, balance: '2200', balancePaid: true }), true)
+  assert.equal(paymentsComplete({ retainer: '1000', retainerPaid: true, balance: '2200', balancePaid: false }), false)
+})
+
+test('planner payment buttons open the dedicated payment page', () => {
+  assert.equal(payLink('couple-token'), 'https://andershyattmusic.com/pay/?c=couple-token')
+  assert.equal(payPageHref({ token: 'couple-token', kind: 'retainer' }), '/pay/?c=couple-token&kind=retainer')
+  assert.equal(
+    payPageHref({ fixture: 'wedding', due: 'retainer', kind: 'retainer' }),
+    '/pay/?fixture=wedding&due=retainer&kind=retainer',
+  )
+  assert.equal(payPageHref({ fixture: 'wedding', kind: 'balance' }), '/pay/?fixture=wedding&kind=balance')
 })
