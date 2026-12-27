@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cardSaveLabel, deferredEdits, rebaseLocalCard } from './cardEdits.ts'
-import { BOOKING_TASKS } from './gig.ts'
+import {
+  cardHasUnsavedChanges,
+  cardSaveDisabled,
+  cardSaveErrorText,
+  cardSaveLabel,
+  cardSavePatch,
+  cardWarnsOnLeave,
+  deferredEdits,
+  hasEdits,
+  rebaseLocalCard,
+} from './cardEdits.ts'
+import { BOOKING_TASKS, toggleBookingTask } from './gig.ts'
 import { EMPTY_ATTENDANT, type PipelineCouple } from './types.ts'
 
 function couple(partial: Partial<PipelineCouple> = {}): PipelineCouple {
@@ -99,4 +109,35 @@ test('Saved ✓ never appears next to a conflict warning', () => {
   assert.equal(cardSaveLabel('saved', false, true), 'Save')
   assert.equal(cardSaveLabel('saved', false, false), 'Saved ✓')
   assert.equal(cardSaveLabel('saving', true, false), 'Saving…')
+})
+
+test('booking-task checks count as unsaved even when deferred text is clean', () => {
+  const saved = couple()
+  const current = couple({
+    bookingTasks: toggleBookingTask(
+      toggleBookingTask(toggleBookingTask({}, BOOKING_TASKS[0], true), BOOKING_TASKS[1], true),
+      BOOKING_TASKS[2],
+      true,
+    ),
+  })
+  assert.equal(hasEdits(deferredEdits(saved, current)), false)
+  assert.equal(cardHasUnsavedChanges(saved, current), true)
+  assert.equal(cardWarnsOnLeave(true), true)
+  assert.equal(cardSaveDisabled({ readOnly: false, unsaved: true, saving: false }), false)
+  assert.equal(cardSaveDisabled({ readOnly: false, unsaved: true, saving: true }), true)
+  assert.equal(cardSaveLabel('saving', true, false), 'Saving…')
+  assert.equal(cardSavePatch(saved, current).bookingTasks?.[BOOKING_TASKS[0]], true)
+  assert.equal(cardSavePatch(saved, current).bookingTasks?.[BOOKING_TASKS[2]], true)
+})
+
+test('save error text keeps the timeout and tells the user to tap Save', () => {
+  assert.equal(
+    cardSaveErrorText(new Error('The planner service timed out.')),
+    'The planner service timed out. Tap Save to retry.',
+  )
+  assert.equal(cardSaveErrorText(new Error('Failed to fetch')), 'Failed to fetch. Tap Save to retry.')
+  assert.equal(
+    cardSaveErrorText(null),
+    'Could not save. Tap Save to retry.',
+  )
 })
