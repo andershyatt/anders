@@ -5667,7 +5667,7 @@ function inquiryDraftBody_(wedding, gig, partner1, partner2) {
       '',
       'Thank you for contacting me about music for your wedding and congratulations on your engagement! I am available on your day and I\'d be happy to help you out.',
       '',
-      'My standard package for up to 6 hours starts at $4,000. That includes a combination of live music and DJ services, which you can mix up however you\'d like. The live portion includes an acoustic duo of myself and one of my musical partners. That partner would remain throughout the event to assist me as needed while I DJ. In addition to my standard package, I also offer solo and trio packages, as well as an open air photo booth.',
+      'My standard package for up to 6 hours starts at $4,000. That includes a combination of live music and DJ services, which you can mix up however you\'d like. The live portion includes an acoustic duo of myself and one of my musical partners. In addition to my standard package, I also offer solo and trio packages, as well as an open air photo booth.',
       '',
       'Would you like me to send you a digital brochure with more details?',
       '',
