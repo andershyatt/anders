@@ -6292,7 +6292,8 @@ function installInquiryReplyTrigger() {
 }
 
 /**
- * Idempotent installer for the 1-minute signed-contract trigger.
+ * Idempotent installer for the 1-minute contract trigger.
+ * The handler stays named syncSignedContracts so an existing trigger keeps working.
  * Run once from the Apps Script editor after deploying Code.gs.
  */
 function installSignedContractTrigger() {
@@ -7089,29 +7090,35 @@ function syncSignedContractsUnlocked_() {
   return { ok: errors === 0, checked: checked, saved: saved, skipped: skipped, errors: errors };
 }
 
-/** Time-driven and on-demand helper. Sends the standalone first-payment email once per signed contract. */
+/**
+ * Time-driven and on-demand helper. Picks up sent contracts and signed
+ * contracts so Pipeline can move within about a minute. Each step is isolated
+ * so a failure in one never blocks the other.
+ */
 function syncSignedContracts() {
-  return syncSignedContracts_();
+  var result = { ok: true };
+  try { result.sentContracts = syncSentContracts_(); }
+  catch (err) {
+    Logger.log('syncSentContracts_ failed: ' + (err && err.message ? err.message : err));
+    result.sentContracts = { ok: false };
+  }
+  try { result.signedContracts = syncSignedContracts_(); }
+  catch (err) {
+    Logger.log('syncSignedContracts_ failed: ' + (err && err.message ? err.message : err));
+    result.signedContracts = { ok: false };
+  }
+  result.ok = !(result.sentContracts && result.sentContracts.ok === false) &&
+    !(result.signedContracts && result.signedContracts.ok === false);
+  return result;
 }
 
-/**
- * Detect Google Docs eSignature request emails and advance matching Pipeline
- * cards from a pre-contract stage to Contract sent.
- */
-function syncSentContracts_() {
-  var processed = processedIdSet_(PROCESSED_ESIGN_SENT_MSG_IDS);
-  var checked = 0;
-  var moved = 0;
-  var skipped = 0;
-  var errors = 0;
-  var threads = [];
-  try {
-    threads = GmailApp.search('from:esignature-noreply@google.com subject:"eSignature request for"', 0, 50) || [];
-  } catch (err) {
-    Logger.log('syncSentContracts_: Gmail search failed: ' + (err && err.message ? err.message : err));
-    return { ok: false, checked: 0, moved: 0, skipped: 0, errors: 1 };
-  }
+function sentContractSearchQuery_() {
+  return 'from:esignature-noreply@google.com subject:"eSignature request for" newer_than:2d';
+}
 
+function collectUnprocessedSentContractMessages_(processed) {
+  var threads = GmailApp.search(sentContractSearchQuery_(), 0, 20) || [];
+  var pending = [];
   for (var t = 0; t < threads.length; t++) {
     var messages = [];
     try { messages = threads[t].getMessages() || []; } catch (msgErr) { messages = []; }
@@ -7127,30 +7134,74 @@ function syncSentContracts_() {
       try { subject = String(message.getSubject() || ''); } catch (subErr) {}
       if (from.toLowerCase().indexOf('esignature-noreply@google.com') === -1) continue;
       if (subject.toLowerCase().indexOf('esignature request for') === -1) continue;
-      checked++;
-      try {
-        var parsed = parseEsignedContractSubject_(subject);
-        if (!parsed) {
-          Logger.log('syncSentContracts_: could not parse subject for message ' + id);
-          rememberProcessedId_(PROCESSED_ESIGN_SENT_MSG_IDS, id);
-          processed[id] = true;
-          skipped++;
-          continue;
-        }
-        var couple = findCoupleByNameAndDate_(parsed.names, parsed.eventDate);
-        if (!couple) {
-          Logger.log('syncSentContracts_: no unique Couples row for ' + parsed.names + ' ' + parsed.eventDate);
-          skipped++;
-          continue;
-        }
-        if (advanceCoupleToContractSent_(couple)) moved++;
-        else skipped++;
+      pending.push({ message: message, id: id, subject: subject });
+    }
+  }
+  return pending;
+}
+
+/**
+ * Detect Google Docs eSignature request emails and advance matching Pipeline
+ * cards from a pre-contract stage to Contract sent.
+ * Guarded by the script lock so the 1-minute trigger and the 5-minute
+ * inquiry sync cannot advance the same card twice.
+ */
+function syncSentContracts_() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) {
+    Logger.log('syncSentContracts_: skipped because another run holds the lock.');
+    return { ok: true, checked: 0, moved: 0, skipped: 0, errors: 0, locked: true };
+  }
+  try {
+    return syncSentContractsUnlocked_();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function syncSentContractsUnlocked_() {
+  var processed = processedIdSet_(PROCESSED_ESIGN_SENT_MSG_IDS);
+  var checked = 0;
+  var moved = 0;
+  var skipped = 0;
+  var errors = 0;
+  var pending = [];
+  try {
+    pending = collectUnprocessedSentContractMessages_(processed);
+  } catch (err) {
+    Logger.log('syncSentContracts_: Gmail search failed: ' + (err && err.message ? err.message : err));
+    return { ok: false, checked: 0, moved: 0, skipped: 0, errors: 1 };
+  }
+  if (!pending.length) {
+    return { ok: true, checked: 0, moved: 0, skipped: 0, errors: 0 };
+  }
+
+  for (var i = 0; i < pending.length; i++) {
+    var id = pending[i].id;
+    var subject = pending[i].subject;
+    checked++;
+    try {
+      var parsed = parseEsignedContractSubject_(subject);
+      if (!parsed) {
+        Logger.log('syncSentContracts_: could not parse subject for message ' + id);
         rememberProcessedId_(PROCESSED_ESIGN_SENT_MSG_IDS, id);
         processed[id] = true;
-      } catch (err) {
-        errors++;
-        Logger.log('syncSentContracts_: message ' + id + ' failed: ' + (err && err.message ? err.message : err));
+        skipped++;
+        continue;
       }
+      var couple = findCoupleByNameAndDate_(parsed.names, parsed.eventDate);
+      if (!couple) {
+        Logger.log('syncSentContracts_: no unique Couples row for ' + parsed.names + ' ' + parsed.eventDate);
+        skipped++;
+        continue;
+      }
+      if (advanceCoupleToContractSent_(couple)) moved++;
+      else skipped++;
+      rememberProcessedId_(PROCESSED_ESIGN_SENT_MSG_IDS, id);
+      processed[id] = true;
+    } catch (err) {
+      errors++;
+      Logger.log('syncSentContracts_: message ' + id + ' failed: ' + (err && err.message ? err.message : err));
     }
   }
 
