@@ -394,6 +394,7 @@ function doGet(e) {
       try { return json_(confirmStripeCheckout_(p)); }
       catch (err) { return json_({ ok: false, error: 'confirm_failed', message: String(err && err.message ? err.message : err) }); }
     }
+    if (p.action === 'payment') return paymentResponse_(p.c || p.token || p.code);
     if (p.action !== 'load') return json_({ ok: false, error: 'unknown_action' });
     return loadResponse_(p.c || p.code);
   } catch (err) {
@@ -467,6 +468,22 @@ function plannerContractFor_(couple) {
   var link = plannerContractUrl_(txt('Contract link'));
   var status = signed ? 'signed' : link ? 'ready' : 'pending';
   return { status: status, signed: signed, link: link };
+}
+
+/** Live Couples-sheet payment flags. Planner and /pay/ read this from Apps Script so a stale cache cannot hide a payment. */
+function paymentResponse_(token) {
+  try {
+    var couple = findCouple_(token);
+    if (!couple) return json_({ ok: false, error: 'invalid_token' });
+    try { refreshCoupleStripePayments_(couple); } catch (refreshErr) {
+      Logger.log('paymentResponse_ stripe refresh failed: ' + (refreshErr && refreshErr.message ? refreshErr.message : refreshErr));
+    }
+    couple = findCouple_(token) || couple;
+    try { pushCoupleToCache_(couple.token || token); } catch (cacheErr) {}
+    return json_({ ok: true, payment: paymentFor_(couple), bookingStatus: coupleFacingStage_(couple.bookingStatus) });
+  } catch (err) {
+    return json_({ ok: false, error: 'server_error', message: String(err) });
+  }
 }
 
 function loadResponse_(token) {
@@ -568,6 +585,7 @@ function doPost(e) {
     }
     if (body.action === 'resolveSlug') return resolveSlug_(body.slug);
     if (body.action === 'load') return loadResponse_(body.c);
+    if (body.action === 'payment') return paymentResponse_(body.c || body.token);
     if (body.action === 'stripeCheckout') {
       try { return json_(stripeCheckout_(body)); }
       catch (err) { return json_({ ok: false, error: 'checkout_failed', message: String(err && err.message ? err.message : err) }); }
@@ -4637,18 +4655,18 @@ function contractFillProposalServices_(body, items) {
       var t = p.editAsText();
       var last = item.text.length - 1;
       t.setFontFamily('Arial');
-      p.setSpacingBefore(0).setSpacingAfter(2).setLineSpacing(1.05);
+      p.setSpacingBefore(0).setSpacingAfter(1).setLineSpacing(1);
       p.setIndentStart(0).setIndentFirstLine(0);
       if (item.kind === 'header') {
-        t.setBold(0, last, true).setFontSize(0, last, 12.5).setForegroundColor(0, last, PROPOSAL_NAVY);
-        p.setSpacingBefore(4).setSpacingAfter(1).setLineSpacing(1);
+        t.setBold(0, last, true).setFontSize(0, last, 12).setForegroundColor(0, last, PROPOSAL_NAVY);
+        p.setSpacingBefore(2).setSpacingAfter(0).setLineSpacing(1);
       } else if (item.kind === 'desc') {
-        t.setBold(0, last, false).setFontSize(0, last, 10).setForegroundColor(0, last, PROPOSAL_BODY);
+        t.setBold(0, last, false).setFontSize(0, last, 9.5).setForegroundColor(0, last, PROPOSAL_BODY);
       } else if (item.kind === 'sub') {
-        t.setBold(0, last, true).setFontSize(0, last, 10).setForegroundColor(0, last, PROPOSAL_NAVY);
-        p.setIndentStart(PROPOSAL_INDENT).setIndentFirstLine(PROPOSAL_INDENT).setSpacingBefore(3).setSpacingAfter(0).setLineSpacing(1);
+        t.setBold(0, last, true).setFontSize(0, last, 9.5).setForegroundColor(0, last, PROPOSAL_NAVY);
+        p.setIndentStart(PROPOSAL_INDENT).setIndentFirstLine(PROPOSAL_INDENT).setSpacingBefore(1).setSpacingAfter(0).setLineSpacing(1);
       } else {
-        t.setBold(0, last, false).setFontSize(0, last, 10).setForegroundColor(0, last, PROPOSAL_BODY);
+        t.setBold(0, last, false).setFontSize(0, last, 9.5).setForegroundColor(0, last, PROPOSAL_BODY);
         p.setIndentStart(PROPOSAL_INDENT).setIndentFirstLine(PROPOSAL_INDENT);
       }
     }
@@ -4656,6 +4674,119 @@ function contractFillProposalServices_(body, items) {
     return items.length;
   }
   return 0;
+}
+
+function contractParagraphPlain_(p) {
+  try { return String(p.getText() || ''); } catch (e) { return ''; }
+}
+
+function contractSetCoverFontSize_(p, size) {
+  try {
+    var t = p.editAsText();
+    if (!t || !t.setFontSize) return;
+    var text = contractParagraphPlain_(p);
+    if (!text) {
+      t.setFontSize(size);
+      return;
+    }
+    t.setFontSize(0, text.length - 1, size);
+  } catch (e) {}
+}
+
+function contractCoverTableText_(table) {
+  try { return String(table.getText() || ''); } catch (e) {}
+  var parts = [];
+  for (var r = 0; r < table.getNumRows(); r++) {
+    var row = table.getRow(r);
+    for (var c = 0; c < row.getNumCells(); c++) parts.push(row.getCell(c).getText());
+  }
+  return parts.join('\n');
+}
+
+// Page 1 ends at the contract letterhead. Keep that table and everything after it untouched.
+function contractIsContractStartTable_(child) {
+  if (!child || child.getType() !== DocumentApp.ElementType.TABLE) return false;
+  var text = contractCoverTableText_(child.asTable());
+  return text.indexOf('CLIENT SERVICE AGREEMENT') !== -1 || text.indexOf('PHOTO BOOTH AGREEMENT') !== -1;
+}
+
+function contractSetCoverSpacing_(p, before, after, line) {
+  try {
+    if (before != null && p.setSpacingBefore) p.setSpacingBefore(before);
+    if (after != null && p.setSpacingAfter) p.setSpacingAfter(after);
+    if (line != null && p.setLineSpacing) p.setLineSpacing(line);
+  } catch (e) {}
+}
+
+function contractTightenCoverParagraph_(p, kind) {
+  var text = contractParagraphPlain_(p).trim();
+  contractSetCoverSpacing_(p, 0, 0, 1);
+  if (!text) {
+    contractSetCoverFontSize_(p, 4);
+    return;
+  }
+  if (kind === 'lock') {
+    contractSetCoverSpacing_(p, 2, 0, 1);
+    contractSetCoverFontSize_(p, 9.5);
+    return;
+  }
+  if (text === 'Your Music & Services' || text === 'Investment & Payment Schedule') {
+    contractSetCoverSpacing_(p, 3, 1, 1);
+    return;
+  }
+  if (text.indexOf('Prepared for ') === 0) {
+    contractSetCoverSpacing_(p, 0, 2, 1);
+    return;
+  }
+  if (/Proposal$/.test(text)) {
+    contractSetCoverSpacing_(p, 8, 1, 1);
+  }
+}
+
+function contractTightenCoverCell_(cell, padY) {
+  try {
+    var top = cell.getPaddingTop();
+    var bottom = cell.getPaddingBottom();
+    if (top == null || top > padY) cell.setPaddingTop(padY);
+    if (bottom == null || bottom > padY) cell.setPaddingBottom(padY);
+  } catch (e) {}
+  for (var i = 0; i < cell.getNumChildren(); i++) {
+    var child = cell.getChild(i);
+    if (child.getType() !== DocumentApp.ElementType.PARAGRAPH) continue;
+    var p = child.asParagraph();
+    contractSetCoverSpacing_(p, 0, 0, 1);
+  }
+}
+
+function contractTightenCoverTable_(table) {
+  var text = contractCoverTableText_(table);
+  var banner = table.getNumRows() === 1 && table.getRow(0).getNumCells() === 1 && text.indexOf('ANDERS HYATT MUSIC') !== -1;
+  var padY = banner ? 8 : 2.5;
+  for (var r = 0; r < table.getNumRows(); r++) {
+    var row = table.getRow(r);
+    for (var c = 0; c < row.getNumCells(); c++) contractTightenCoverCell_(row.getCell(c), padY);
+  }
+}
+
+/**
+ * Tightens Page 1 of a generated proposal so the longest Live & DJ + photo booth
+ * cover, including a wrapping remaining-balance row, stays above the page break.
+ * Only the copied draft is changed; master templates keep their original spacing.
+ */
+function contractTightenProposalCover_(body) {
+  var n = body.getNumChildren();
+  for (var i = 0; i < n; i++) {
+    var child = body.getChild(i);
+    if (contractIsContractStartTable_(child)) break;
+    if (child.getType() === DocumentApp.ElementType.PARAGRAPH) {
+      var p = child.asParagraph();
+      var lock = contractParagraphPlain_(p).indexOf('To lock in your date') === 0;
+      contractTightenCoverParagraph_(p, lock ? 'lock' : '');
+      if (lock) break;
+    } else if (child.getType() === DocumentApp.ElementType.TABLE) {
+      contractTightenCoverTable_(child.asTable());
+    }
+  }
 }
 
 var CONTRACT_BODY_COLOR = '#262626';
@@ -4746,12 +4877,33 @@ function contractAddDays_(iso, days) {
 
 // Default final balance due: weddings (and unspecified type) -> 1 month prior;
 // parties, corporate events, and other non-wedding types -> 14 days prior.
+// If that normal date is today or already past, use 2 weeks before the event.
+// If 2 weeks before is also today or past, the balance is due upon signing.
 // Returns '' when the event date is missing or not a real calendar day.
-function contractDefaultBalanceDue_(eventIso, eventType) {
+function contractDefaultBalanceDue_(eventIso, eventType, todayIso) {
   if (!contractValidIso_(eventIso)) return '';
   var type = contractText_(eventType) || 'Wedding';
-  if (/^wedding/i.test(type)) return contractAddMonths_(eventIso, -1);
-  return contractAddDays_(eventIso, -14);
+  var today = contractValidIso_(todayIso) ? todayIso : contractTodayIso_();
+  var wedding = /^wedding/i.test(type);
+  var normal = wedding ? contractAddMonths_(eventIso, -1) : contractAddDays_(eventIso, -14);
+  if (normal > today) return normal;
+  var twoWeeks = contractAddDays_(eventIso, -14);
+  if (twoWeeks > today) return twoWeeks;
+  return 'Upon signing';
+}
+
+function contractBalanceDuePhrase_(balanceDue, eventIso, eventType, isWedding) {
+  var due = contractText_(balanceDue);
+  if (!due) return '';
+  if (/^upon signing$/i.test(due)) return 'Upon signing';
+  var iso = contractIso_(due);
+  var long = contractLongDate_(due);
+  if (!iso || !contractValidIso_(eventIso)) return long;
+  var weddingNormal = contractAddMonths_(eventIso, -1);
+  var twoWeeks = contractAddDays_(eventIso, -14);
+  if (isWedding && iso === weddingNormal) return long + ', 1 month before your wedding';
+  if (iso === twoWeeks) return long + (isWedding ? ', 2 weeks before your wedding' : ', 2 weeks before your event');
+  return long;
 }
 
 // "2027-06-12" -> "June 12, 2027". Other text (e.g. "Upon signing") passes through.
@@ -4924,7 +5076,8 @@ function contractValues_(input, options) {
   // Final balance due: an explicit input wins. Otherwise weddings (and an
   // unspecified event type, which defaults to Wedding) are due one month before
   // the event; parties, corporate events, and other non-wedding types are due
-  // 14 days before. Missing or unparseable event dates leave the placeholder.
+  // 14 days before. Short-notice drafts use 2 weeks before, then Upon signing.
+  // Missing or unparseable event dates leave the placeholder.
   var balanceDue = contractText_(input.finalBalanceDueDate);
   if (!balanceDue) balanceDue = contractDefaultBalanceDue_(eventIso, eventType);
 
@@ -4981,12 +5134,10 @@ function contractValues_(input, options) {
     }
   }
   // Proposal cover page (Page 1) values.
-  var balanceDueIso = contractIso_(balanceDue);
-  var defaultDueIso = contractDefaultBalanceDue_(eventIso, eventType);
-  var balanceDueLong = balanceDue ? contractLongDate_(balanceDue) : '';
-  var balanceDuePhrase = balanceDueLong;
-  if (balanceDueLong && balanceDueIso && balanceDueIso === defaultDueIso) {
-    balanceDuePhrase = balanceDueLong + (isWedding ? ', 1 month before your wedding' : ', 2 weeks before your event');
+  var balanceDuePhrase = contractBalanceDuePhrase_(balanceDue, eventIso, eventType, isWedding);
+  if (contractText_(input.finalBalanceDueDate) && contractIso_(balanceDue)) {
+    var defaultDueIso = contractIso_(contractDefaultBalanceDue_(eventIso, eventType));
+    if (contractIso_(balanceDue) !== defaultDueIso) balanceDuePhrase = contractLongDate_(balanceDue);
   }
   var retainerDueText = contractText_(input.retainerDueDate) || 'Upon signing';
   var proposalRetainerDue = /^upon signing$/i.test(retainerDueText)
@@ -5302,6 +5453,10 @@ function generateContractDraft_(input) {
     filled[token] = contractReplaceTokenSafe_(body, token, String(v));
   }
   var proposalServicesFilled = contractFillProposalServices_(body, plan.proposalServices || []);
+  try { contractTightenProposalCover_(body); }
+  catch (coverErr) {
+    try { Logger.log('generateContractDraft_: cover tighten failed: ' + (coverErr && coverErr.message ? coverErr.message : coverErr)); } catch (ignoreCover) {}
+  }
   doc.saveAndClose();
 
   try { applyContractPaymentFieldsForDraft_(input, plan); }
@@ -5567,8 +5722,11 @@ function syncLeadFromCouple_(token) {
   putLeadCell_(sh, headers, row, 'Pipeline token', couple.token);
   if (stage === 'Booked' || stage === 'Completed') {
     var bookedCol = headers.indexOf('Booked');
-    if (bookedCol >= 0 && !String(sh.getRange(row, bookedCol + 1).getDisplayValue() || '').trim()) {
-      sh.getRange(row, bookedCol + 1).setValue('Yes');
+    if (bookedCol >= 0) {
+      var bookedNow = String(sh.getRange(row, bookedCol + 1).getDisplayValue() || '').trim();
+      if (!bookedNow || /^no$/i.test(bookedNow)) {
+        sh.getRange(row, bookedCol + 1).setValue('Yes');
+      }
     }
   }
 }
@@ -8164,10 +8322,12 @@ function pushCoupleToCache_(token, options) {
       postCacheWebhook_('/api/sync/couple', { token: token, deleted: true });
       return;
     }
+    var live = findCouple_(token);
     postCacheWebhook_('/api/sync/couple', {
       token: token,
       couple: couple,
-      fields: plannerFieldsFor_(token)
+      fields: plannerFieldsFor_(token),
+      payment: live ? paymentFor_(live) : null
     });
   } catch (err) {
     cacheLog_('pushCoupleToCache_ failed: ' + (err && err.message ? err.message : err));

@@ -82,6 +82,19 @@ test('a settled load replaces underway cache, and an older backend keeps the jus
   assert.equal(mergePlannerPayment(settled, pending)?.retainerPaid, true)
   assert.equal(mergePlannerPayment(settled, pending)?.retainerPending, false)
 
+  const staleUnpaid = {
+    ...settled,
+    retainerPaid: false,
+    retainerPending: false,
+  }
+  const confirmedPaid = {
+    ...pending,
+    retainerPaid: true,
+    retainerPending: false,
+  }
+  assert.equal(mergePlannerPayment(staleUnpaid, confirmedPaid)?.retainerPaid, true)
+  assert.equal(mergePlannerPayment(staleUnpaid, confirmedPaid)?.retainerPending, false)
+
   const olderLoad = {
     total: '3200',
     retainer: '1000',

@@ -83,10 +83,14 @@ export function mergePlannerPayment(
   if (!loaded) return synced
   if (!synced) return loaded
   if (loaded.pendingKnown) {
+    const retainerPaid = loaded.retainerPaid || synced.retainerPaid
+    const balancePaid = loaded.balancePaid || synced.balancePaid
     return {
       ...loaded,
-      retainerPending: loaded.retainerPaid ? false : loaded.retainerPending === true,
-      balancePending: loaded.balancePaid ? false : loaded.balancePending === true,
+      retainerPaid,
+      balancePaid,
+      retainerPending: retainerPaid ? false : loaded.retainerPending === true || synced.retainerPending === true,
+      balancePending: balancePaid ? false : loaded.balancePending === true || synced.balancePending === true,
     }
   }
   return {
