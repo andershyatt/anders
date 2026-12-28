@@ -4194,7 +4194,10 @@ function runBrochureSelectionWork_(body) {
     var gmailSubject = brochureSelectionDraftSubject_(eventDate);
     var gmailBody = brochureSelectionDraftBody_(body, name);
     var gmailHtml = brochureSelectionDraftHtmlBody_(body, name);
-    var gmailDraft = createBrochureSelectionReplyDraft_(email, gmailSubject, gmailBody, gmailHtml);
+    var gmailDraft = createBrochureSelectionReplyDraft_(email, gmailSubject, gmailBody, gmailHtml, {
+      token: String(body.token || '').trim(),
+      names: brochureDraftNames_(body, name)
+    });
     lines = lines.concat(brochureGmailDraftEmailLines_(gmailDraft));
   } catch (gmailErr) {
     try { Logger.log('brochureSelection_: Gmail draft failed: ' + (gmailErr && gmailErr.message ? gmailErr.message : gmailErr)); } catch (ignoreGmail) {}
@@ -4308,12 +4311,105 @@ function lastNonDraftGmailMessage_(thread) {
  * Self-notifications sent only to NOTIFY_EMAIL are ignored because To/Cc/From
  * must include the couple.
  */
-function findCoupleGmailThread_(email) {
+function brochureMessageIsDraft_(msg) {
+  try { return msg.isDraft() === true; } catch (err) { return false; }
+}
+
+function brochureMessageText_(msg) {
+  var parts = [];
+  try { parts.push(String(msg.getSubject() || '')); } catch (subjectErr) {}
+  try { parts.push(String(msg.getPlainBody() || '')); } catch (plainErr) {}
+  return parts.join('\n');
+}
+
+/**
+ * True when a thread is inquiry or brochure correspondence: an inquiry reply subject
+ * ("Music for your wedding on ..."), a brochure/contract subject, or a body with the
+ * brochure link or the inquiry/brochure reply wording. Drafts are ignored so an
+ * earlier misplaced draft cannot make an unrelated thread look genuine.
+ */
+function brochureThreadIsInquiryOrBrochure_(thread) {
+  if (!thread) return false;
+  var messages = thread.getMessages();
+  for (var i = 0; i < messages.length; i++) {
+    var msg = messages[i];
+    if (brochureMessageIsDraft_(msg)) continue;
+    var subject = '';
+    try { subject = String(msg.getSubject() || ''); } catch (subjectErr) {}
+    if (/\bmusic for your\b/i.test(subject) || /\bbrochure\b/i.test(subject) || /\byour contract for\b/i.test(subject)) return true;
+    var text = brochureMessageText_(msg);
+    if (/andershyattmusic\.com\/brochure/i.test(text)) return true;
+    if (/thank you for contacting me about music/i.test(text)) return true;
+    if (/here'?s your brochure/i.test(text)) return true;
+    if (/thank you for sending over your selections/i.test(text)) return true;
+  }
+  return false;
+}
+
+function brochureNameParts_(names) {
+  return String(names || '').split(/\s*(?:&|\band\b|\+)\s*/i)
+    .map(function (part) { return String(part || '').trim(); })
+    .filter(function (part) { return part; });
+}
+
+function brochureTextHasWord_(text, word) {
+  var w = String(word || '').trim().toLowerCase();
+  if (w.length < 2) return false;
+  var escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('(^|[^a-z0-9])' + escaped + '([^a-z0-9]|$)', 'i').test(String(text || ''));
+}
+
+/**
+ * True when the thread belongs to this couple, not just this email address.
+ * Test couples share Anders's own Gmail address, so the address alone is not enough.
+ * Matches the couple's Pipeline token (brochure/planner/pay link) or their names:
+ * every partner's first name, or a partner's full name.
+ */
+function brochureThreadBelongsToCouple_(thread, hints) {
+  hints = hints || {};
+  if (!thread) return false;
+  var token = String(hints.token || '').trim().toLowerCase();
+  var parts = brochureNameParts_(hints.names);
+  var text = '';
+  var messages = thread.getMessages();
+  for (var i = 0; i < messages.length; i++) {
+    if (brochureMessageIsDraft_(messages[i])) continue;
+    text += '\n' + brochureMessageText_(messages[i]);
+  }
+  var lower = text.toLowerCase();
+  if (token && lower.indexOf(token) >= 0) return true;
+  if (!parts.length) return false;
+  if (parts.length >= 2) {
+    var allFirst = parts.every(function (part) { return brochureTextHasWord_(lower, firstNameOf_(part)); });
+    if (allFirst) return true;
+  }
+  var flat = lower.replace(/\s+/g, ' ');
+  for (var p = 0; p < parts.length; p++) {
+    var full = parts[p].toLowerCase().replace(/\s+/g, ' ');
+    if (full.indexOf(' ') > 0 && flat.indexOf(full) >= 0) return true;
+  }
+  if (parts.length === 1) return brochureTextHasWord_(lower, firstNameOf_(parts[0]));
+  return false;
+}
+
+/**
+ * Most recent Gmail conversation that is this couple's inquiry or brochure thread
+ * in the last 90 days. A thread must involve the couple's email, look like inquiry
+ * or brochure correspondence, and mention this couple (token or names). Otherwise
+ * null, so the caller starts a standalone draft instead of replying on an
+ * unrelated thread (for example a non-client email sent to the same address).
+ * Self-notifications sent only to NOTIFY_EMAIL are ignored because To/Cc/From
+ * must include the couple.
+ */
+function findCoupleGmailThread_(email, hints) {
   var want = String(email || '').trim().replace(/"/g, '');
   if (!want) return null;
   var threads = GmailApp.search('(to:"' + want + '" OR from:"' + want + '") newer_than:90d', 0, 20);
   for (var i = 0; i < threads.length; i++) {
-    if (brochureThreadInvolvesCouple_(threads[i], want)) return threads[i];
+    if (!brochureThreadInvolvesCouple_(threads[i], want)) continue;
+    if (!brochureThreadIsInquiryOrBrochure_(threads[i])) continue;
+    if (!brochureThreadBelongsToCouple_(threads[i], hints)) continue;
+    return threads[i];
   }
   return null;
 }
@@ -4328,10 +4424,10 @@ function gmailDraftOpenUrl_(draft) {
  * Uses the existing conversation when one is found; otherwise starts a new draft.
  * If Anders sent the last message, reply-all keeps the couple on the draft.
  */
-function createBrochureSelectionReplyDraft_(email, subject, draftBody, htmlBody) {
+function createBrochureSelectionReplyDraft_(email, subject, draftBody, htmlBody, hints) {
   try {
     var thread = null;
-    try { thread = findCoupleGmailThread_(email); }
+    try { thread = findCoupleGmailThread_(email, hints); }
     catch (searchErr) {
       Logger.log('brochureSelection_: Gmail thread search failed: ' + (searchErr && searchErr.message ? searchErr.message : searchErr));
     }

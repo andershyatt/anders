@@ -190,6 +190,8 @@ test('threaded Gmail replies pass htmlBody to createDraftReply and createDraftRe
             getFrom: () => from,
             getTo: () => 'al@example.com',
             getCc: () => '',
+            getSubject: () => 'Music for your wedding on 6/12/27',
+            getPlainBody: () => 'Hi Al & Kat,\n\nThank you for contacting me about music for your wedding.',
           },
         ]
       },
@@ -209,7 +211,7 @@ test('threaded Gmail replies pass htmlBody to createDraftReply and createDraftRe
       return [threadWith('Al <al@example.com>')]
     },
   })
-  coupleApi.createBrochureSelectionReplyDraft_('al@example.com', 'Your contract', 'plain', '<p>html</p>')
+  coupleApi.createBrochureSelectionReplyDraft_('al@example.com', 'Your contract', 'plain', '<p>html</p>', { names: 'Al Hyatt & Kat Lee' })
   assert.equal(replyCalls.length, 1)
   assert.equal(replyCalls[0].body, 'plain')
   assert.equal(replyCalls[0].options.htmlBody, '<p>html</p>')
@@ -219,7 +221,7 @@ test('threaded Gmail replies pass htmlBody to createDraftReply and createDraftRe
       return [threadWith('Anders <anders@andershyattmusic.com>')]
     },
   })
-  andersApi.createBrochureSelectionReplyDraft_('al@example.com', 'Your contract', 'plain', '<p>html</p>')
+  andersApi.createBrochureSelectionReplyDraft_('al@example.com', 'Your contract', 'plain', '<p>html</p>', { names: 'Al Hyatt & Kat Lee' })
   assert.equal(replyAllCalls.length, 1)
   assert.equal(replyAllCalls[0].body, 'plain')
   assert.equal(replyAllCalls[0].options.htmlBody, '<p>html</p>')
@@ -299,4 +301,108 @@ test('brochure submit emails Anders, drafts the reply, and sends nothing to the 
   assertNoContractLink(draftCalls[0].body, draftCalls[0].options.htmlBody)
   assert.equal(pipelineCalls.length, 1)
   assert.equal(pipelineCalls[0].token, 'couple-token')
+})
+
+// Regression: Dec 28, 2026. A brochure submitted with no prior inquiry (Jack Prine &
+// Sally Vine, email anders.hyatt@gmail.com) had its reply draft threaded onto the
+// newest thread sent to that address, a Workout Tracker email.
+function fakeThread(messages, calls) {
+  return {
+    getMessages() {
+      return messages.map((m) => ({
+        isDraft: () => m.draft === true,
+        getFrom: () => m.from || '',
+        getTo: () => m.to || '',
+        getCc: () => m.cc || '',
+        getSubject: () => m.subject || '',
+        getPlainBody: () => m.body || '',
+      }))
+    },
+    createDraftReply(body, options) {
+      calls.reply.push({ body, options })
+      return fakeDraft
+    },
+    createDraftReplyAll(body, options) {
+      calls.replyAll.push({ body, options })
+      return fakeDraft
+    },
+  }
+}
+const fakeDraft = { getMessage: () => ({ getId: () => 'draft-x' }) }
+
+function threadingHarness(threads) {
+  const calls = { reply: [], replyAll: [], standalone: [] }
+  const api = loadDraftApi({
+    search() {
+      return threads(calls)
+    },
+    createDraft(email, subject, body, options) {
+      calls.standalone.push({ email, subject, body, options })
+      return fakeDraft
+    },
+  })
+  return { api, calls }
+}
+
+const workoutThread = {
+  from: 'Anders Hyatt <anders@andershyattmusic.com>',
+  to: 'anders.hyatt@gmail.com',
+  subject: "Today's workout: Day 1 – Legs and push",
+  body: 'Good morning! Today is Day 1: Legs and push.\n\nNew Workout Tracker app: https://workout-tracker-22ef.apps.grok.bot',
+}
+const gusInquiryThread = {
+  from: 'Anders Hyatt <anders@andershyattmusic.com>',
+  to: 'Anders Hyatt <anders.hyatt@gmail.com>',
+  subject: 'Music for your wedding on 3/4/27',
+  body: 'Hi Gus & Kay,\n\nThank you for contacting me about music for your wedding and congratulations on your engagement!',
+}
+
+test('brochure draft with no inquiry thread is standalone, not threaded onto an unrelated email to the same address', () => {
+  const { api, calls } = threadingHarness((c) => [fakeThread([workoutThread], c), fakeThread([gusInquiryThread], c)])
+  const result = api.createBrochureSelectionReplyDraft_(
+    'anders.hyatt@gmail.com',
+    'Your contract for Wednesday, February 3rd, 2027',
+    'Hi Jack & Sally,',
+    '<p>Hi Jack &amp; Sally,</p>',
+    { names: 'Jack Prine & Sally Vine' },
+  )
+  assert.equal(result.created, true)
+  assert.equal(result.threaded, false)
+  assert.equal(calls.reply.length, 0)
+  assert.equal(calls.replyAll.length, 0)
+  assert.equal(calls.standalone.length, 1)
+  assert.equal(calls.standalone[0].email, 'anders.hyatt@gmail.com')
+  assert.equal(calls.standalone[0].subject, 'Your contract for Wednesday, February 3rd, 2027')
+})
+
+test('a misplaced earlier draft on an unrelated thread does not make that thread count as the couple thread', () => {
+  const misplaced = { draft: true, from: 'anders@andershyattmusic.com', to: 'anders@andershyattmusic.com', subject: "Re: Today's workout: Day 1 – Legs and push", body: 'Hi Jack & Sally,\n\nThank you for sending over your selections!' }
+  const { api, calls } = threadingHarness((c) => [fakeThread([workoutThread, misplaced], c)])
+  const result = api.createBrochureSelectionReplyDraft_('anders.hyatt@gmail.com', 'Your contract', 'plain', '<p>html</p>', { names: 'Jack Prine & Sally Vine' })
+  assert.equal(result.threaded, false)
+  assert.equal(calls.standalone.length, 1)
+})
+
+test('brochure draft threads onto this couple\'s own inquiry thread even when a newer unrelated email exists', () => {
+  const jackInquiry = { from: 'Anders Hyatt <anders@andershyattmusic.com>', to: 'anders.hyatt@gmail.com', subject: 'Music for your wedding on 2/3/27', body: 'Hi Jack & Sally,\n\nThank you for contacting me about music for your wedding.' }
+  const { api, calls } = threadingHarness((c) => [fakeThread([workoutThread], c), fakeThread([jackInquiry], c), fakeThread([gusInquiryThread], c)])
+  const result = api.createBrochureSelectionReplyDraft_('anders.hyatt@gmail.com', 'Your contract', 'plain', '<p>html</p>', { names: 'Jack Prine & Sally Vine' })
+  assert.equal(result.threaded, true)
+  assert.equal(calls.replyAll.length, 1)
+  assert.equal(calls.standalone.length, 0)
+})
+
+test('brochure draft threads onto a thread carrying this couple\'s brochure token', () => {
+  const tokenThread = { from: 'Anders Hyatt <anders@andershyattmusic.com>', to: 'sam@example.com', subject: 'Following up', body: "Sure thing! Here's your brochure:\nhttps://andershyattmusic.com/brochure/?c=sam-lee-0812" }
+  const { api, calls } = threadingHarness((c) => [fakeThread([tokenThread], c)])
+  const result = api.createBrochureSelectionReplyDraft_('sam@example.com', 'Your contract', 'plain', '<p>html</p>', { token: 'sam-lee-0812', names: 'Sam Lee & Jo Ray' })
+  assert.equal(result.threaded, true)
+  assert.equal(calls.standalone.length, 0)
+})
+
+test('brochure draft without couple hints does not thread onto an arbitrary thread', () => {
+  const { api, calls } = threadingHarness((c) => [fakeThread([gusInquiryThread], c)])
+  const result = api.createBrochureSelectionReplyDraft_('anders.hyatt@gmail.com', 'Your contract', 'plain', '<p>html</p>')
+  assert.equal(result.threaded, false)
+  assert.equal(calls.standalone.length, 1)
 })
