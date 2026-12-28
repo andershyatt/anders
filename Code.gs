@@ -6558,6 +6558,337 @@ function saveSignedContractPdf_(couple, blob, parsed) {
   return file.getUrl();
 }
 
+var SIGNED_CONTRACT_TEAM_ANDERS_FULL = 'Anders Hyatt (guitar, vocals, DJ, emcee)';
+var SIGNED_CONTRACT_TEAM_ANDERS_LIVE = 'Anders Hyatt (guitar, vocals)';
+var SIGNED_CONTRACT_TEAM_ANDERS_DJ = 'Anders Hyatt (DJ, emcee)';
+var SIGNED_CONTRACT_TEAM_BEN_FULL = 'Ben Rogers (violin, vocals, DJ)';
+var SIGNED_CONTRACT_TEAM_BEN_LIVE = 'Ben Rogers (violin, vocals)';
+var SIGNED_CONTRACT_TEAM_ANGELLA = 'Angella Irwin (percussion, vocals)';
+var SIGNED_CONTRACT_TEAM_BOOTH = 'Photo booth attendant';
+var SIGNED_CONTRACT_COUPLE_FIELDS = [
+  ['Team', 'team'],
+  ['Start Time', 'startTime'],
+  ['Length of Service', 'lengthOfService'],
+  ['Client phone', 'clientPhone'],
+  ['Photo booth start', 'photoBoothStart'],
+  ['Photo booth end', 'photoBoothEnd']
+];
+
+function signedContractNormalizeText_(text) {
+  return String(text || '').replace(/\u00a0/g, ' ').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+}
+
+function signedContractVendorLabelRe_() {
+  return /VENDOR\s*\(\s*["\u201c\u201d']?Vendor["\u201c\u201d']?\s*\)/i;
+}
+
+function signedContractClientLabelRe_() {
+  return /CLIENT\s*\(\s*["\u201c\u201d']?Client["\u201c\u201d']?\s*\)/i;
+}
+
+function signedContractTimeToken_() {
+  return '(\\d{1,2}:\\d{2}\\s*[AaPp]\\.?[Mm]\\.?)';
+}
+
+function signedContractRangeSep_() {
+  return '\\s*(?:[\\u2013\\u2014\\-]|to)\\s*';
+}
+
+function signedContractClock_(value) {
+  var text = String(value || '').replace(/\./g, '').replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  return clockText_(text) || '';
+}
+
+function signedContractMinutes_(label) {
+  var match = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/.exec(String(label || '').trim());
+  if (!match) return null;
+  var hour = Number(match[1]);
+  var minute = Number(match[2]);
+  var suffix = match[3];
+  if (suffix === 'AM') hour = hour === 12 ? 0 : hour;
+  else hour = hour === 12 ? 12 : hour + 12;
+  if (hour > 23 || minute > 59) return null;
+  return hour * 60 + minute;
+}
+
+function signedContractLengthOfService_(startLabel, endLabel) {
+  var start = signedContractMinutes_(startLabel);
+  var end = signedContractMinutes_(endLabel);
+  if (start == null || end == null) return '';
+  var diff = end - start;
+  if (diff <= 0) diff += 24 * 60;
+  var hours = diff / 60;
+  if (Math.abs(hours - 1) < 1e-9) return '1 hour';
+  if (Math.abs(hours - Math.round(hours)) < 1e-9) return Math.round(hours) + ' hours';
+  var tenths = Math.round(hours * 10) / 10;
+  return tenths + ' hours';
+}
+
+function signedContractMatchRange_(text, pattern) {
+  var match = pattern.exec(String(text || ''));
+  if (!match) return null;
+  var start = signedContractClock_(match[1]);
+  var end = signedContractClock_(match[2]);
+  if (!start || !end) return null;
+  return { start: start, end: end };
+}
+
+function signedContractMusicRange_(text) {
+  var time = signedContractTimeToken_();
+  var sep = signedContractRangeSep_();
+  var src = String(text || '');
+  return signedContractMatchRange_(src, new RegExp('Performance Time:\\s*' + time + sep + time, 'i')) ||
+    signedContractMatchRange_(src, new RegExp('Service Time:\\s*' + time + sep + time, 'i')) ||
+    signedContractMatchRange_(src, new RegExp('(?:Timing[:\\s]+)?Music\\s+' + time + sep + time, 'i')) ||
+    signedContractMatchRange_(src, new RegExp('starting at\\s+' + time + '\\s+and ending at\\s+' + time, 'i'));
+}
+
+function signedContractPhotoBoothRange_(text, boothOnly) {
+  var time = signedContractTimeToken_();
+  var sep = signedContractRangeSep_();
+  var src = String(text || '');
+  var range = signedContractMatchRange_(src, new RegExp('Photo Booth\\s+' + time + sep + time, 'i')) ||
+    signedContractMatchRange_(src, new RegExp('Photo Booth[\\s\\S]{0,120}?from\\s+' + time + '\\s+to\\s+' + time, 'i')) ||
+    signedContractMatchRange_(src, new RegExp('(?:booth|attendant)[\\s\\S]{0,80}?from\\s+' + time + '\\s+to\\s+' + time, 'i'));
+  if (range) return range;
+  if (boothOnly) {
+    return signedContractMatchRange_(src, new RegExp('Service Time:\\s*' + time + sep + time, 'i')) ||
+      signedContractMatchRange_(src, new RegExp('from\\s+' + time + '\\s+to\\s+' + time, 'i'));
+  }
+  return null;
+}
+
+function signedContractPackageKind_(text) {
+  var src = String(text || '');
+  if (/photo\s*booth\s*only/i.test(src)) return 'booth';
+  if (/\bdj only\b/i.test(src)) return 'dj';
+  if (/live music only/i.test(src)) return 'live';
+  if (/full wedding package|live\s*&\s*dj|live and dj/i.test(src)) return 'full';
+  if (/photo booth\s*[\u2014\u2013\-]\s*up to/i.test(src) && !/live (?:solo|duo|trio) music|dj\s*&\s*emcee|guitar/i.test(src)) return 'booth';
+  if (/dj\s*&\s*emcee/i.test(src) && !/live (?:solo|duo|trio) music|guitar,\s*vocals/i.test(src)) return 'dj';
+  if (/live (?:solo|duo|trio) music/i.test(src) && !/dj\s*&\s*emcee/i.test(src)) return 'live';
+  return 'full';
+}
+
+function signedContractHasPhotoBooth_(text, kind) {
+  if (kind === 'booth') return true;
+  var src = String(text || '');
+  if (/optional add-on:\s*photo booth/i.test(src)) return true;
+  if (/\d+\s*-?\s*hour photo booth/i.test(src)) return true;
+  if (/photo booth\s+\d{1,2}:\d{2}/i.test(src)) return true;
+  if (/photo booth attendant/i.test(src)) return true;
+  if (/photo booth failure/i.test(src)) return true;
+  return false;
+}
+
+function signedContractHasBen_(text) {
+  var src = String(text || '');
+  if (/solo guitar/i.test(src) && !/\btrio\b/i.test(src) && !/violin duo/i.test(src)) return false;
+  return /\bben rogers\b/i.test(src) || /guitar\s*&\s*violin/i.test(src) || /\bben adds violin\b/i.test(src) ||
+    /\banders and ben\b/i.test(src) || /\btrio\b/i.test(src) || /live trio music/i.test(src);
+}
+
+function signedContractHasAngella_(text) {
+  var src = String(text || '');
+  if (/solo guitar/i.test(src) && !/\btrio\b/i.test(src) && !/percussion duo/i.test(src)) return false;
+  if (/guitar\s*&\s*violin duo/i.test(src) && !/\btrio\b/i.test(src) && !/percussion/i.test(src) && !/\bangella\b/i.test(src)) return false;
+  return /\bangella(?:\s+irwin)?\b/i.test(src) || /guitar\s*&\s*percussion/i.test(src) || /\btrio\b/i.test(src) ||
+    /live trio music/i.test(src) || /angella adds/i.test(src);
+}
+
+function signedContractTeam_(text) {
+  var src = String(text || '');
+  var kind = signedContractPackageKind_(src);
+  var booth = signedContractHasPhotoBooth_(src, kind);
+  var lines = [];
+  if (kind === 'booth') {
+    lines.push(SIGNED_CONTRACT_TEAM_BOOTH);
+    return lines.join('\n');
+  }
+  if (kind === 'dj') {
+    lines.push(SIGNED_CONTRACT_TEAM_ANDERS_DJ);
+    if (booth) lines.push(SIGNED_CONTRACT_TEAM_BOOTH);
+    return lines.join('\n');
+  }
+  var liveOnly = kind === 'live';
+  lines.push(liveOnly ? SIGNED_CONTRACT_TEAM_ANDERS_LIVE : SIGNED_CONTRACT_TEAM_ANDERS_FULL);
+  if (signedContractHasBen_(src)) lines.push(liveOnly ? SIGNED_CONTRACT_TEAM_BEN_LIVE : SIGNED_CONTRACT_TEAM_BEN_FULL);
+  if (signedContractHasAngella_(src)) lines.push(SIGNED_CONTRACT_TEAM_ANGELLA);
+  if (booth) lines.push(SIGNED_CONTRACT_TEAM_BOOTH);
+  return lines.join('\n');
+}
+
+function signedContractPhoneDigits_(value) {
+  var digits = String(value || '').replace(/\D/g, '');
+  if (digits.length === 11 && digits.charAt(0) === '1') digits = digits.slice(1);
+  return digits;
+}
+
+function signedContractPhoneMatches_(text) {
+  var re = /(?:\+?1[\s.\-]*)?(?:\(?\d{3}\)?[\s.\-]*)\d{3}[\s.\-]*\d{4}/g;
+  var src = String(text || '');
+  var out = [];
+  var match;
+  while ((match = re.exec(src))) {
+    var digits = signedContractPhoneDigits_(match[0]);
+    if (digits.length !== 10) continue;
+    out.push({ text: match[0].replace(/\s+/g, ' ').trim(), digits: digits, index: match.index });
+  }
+  return out;
+}
+
+function signedContractSectionStop_(text) {
+  var stop = String(text || '').search(/\n\s*(?:ARTIST SIGNATURE|CLIENT(?:\s+\d+)? SIGNATURE|IN WITNESS WHEREOF)\b/i);
+  return stop === -1 ? String(text || '') : String(text || '').slice(0, stop);
+}
+
+function signedContractSingleColumnClientText_(src, clientAt) {
+  var rest = src.slice(clientAt);
+  var vendorAfter = rest.slice(1).search(signedContractVendorLabelRe_());
+  if (vendorAfter !== -1) rest = rest.slice(0, vendorAfter + 1);
+  return signedContractSectionStop_(rest);
+}
+
+function signedContractTwoColumnClientText_(src, vendorMatch, clientMatch) {
+  var start = Math.min(vendorMatch ? vendorMatch.index : clientMatch.index, clientMatch.index);
+  var rest = signedContractSectionStop_(src.slice(start));
+  var lines = rest.split('\n');
+  var header = lines[0] || '';
+  var clientCol = header.search(signedContractClientLabelRe_());
+  var vendorCol = header.search(signedContractVendorLabelRe_());
+  var clientOnRight = clientCol === -1 || vendorCol === -1 ? true : clientCol > vendorCol;
+  var out = [];
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i];
+    if (line.indexOf('\t') !== -1) {
+      var parts = line.split('\t');
+      out.push(clientOnRight ? parts[parts.length - 1] : parts[0]);
+      continue;
+    }
+    var phones = signedContractPhoneMatches_(line);
+    if (phones.length >= 2) {
+      out.push(clientOnRight ? phones[phones.length - 1].text : phones[0].text);
+      continue;
+    }
+    if (clientOnRight && clientCol > 0) {
+      if (line.length > clientCol) out.push(line.slice(clientCol));
+      continue;
+    }
+    if (!clientOnRight && vendorCol > 0) {
+      out.push(line.slice(0, vendorCol));
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
+function signedContractClientPhone_(text) {
+  var src = signedContractNormalizeText_(text);
+  var vendorMatch = signedContractVendorLabelRe_().exec(src);
+  var clientMatch = signedContractClientLabelRe_().exec(src);
+  if (!clientMatch) return '';
+  var twoColumn = false;
+  if (vendorMatch) {
+    var lineStart = src.lastIndexOf('\n', vendorMatch.index) + 1;
+    var lineEnd = src.indexOf('\n', vendorMatch.index);
+    if (lineEnd === -1) lineEnd = src.length;
+    var vendorLine = src.slice(lineStart, lineEnd);
+    if (signedContractClientLabelRe_().test(vendorLine) && signedContractVendorLabelRe_().test(vendorLine)) twoColumn = true;
+    else if (clientMatch.index < vendorMatch.index) twoColumn = true;
+  }
+  var section = twoColumn
+    ? signedContractTwoColumnClientText_(src, vendorMatch, clientMatch)
+    : signedContractSingleColumnClientText_(src, clientMatch.index);
+  var phones = signedContractPhoneMatches_(section);
+  if (!phones.length) return '';
+  return phones[0].text;
+}
+
+function parseSignedContractFields_(text) {
+  var src = signedContractNormalizeText_(text);
+  var kind = signedContractPackageKind_(src);
+  var booth = signedContractHasPhotoBooth_(src, kind);
+  var music = signedContractMusicRange_(src);
+  var boothRange = booth ? signedContractPhotoBoothRange_(src, kind === 'booth') : null;
+  if (kind === 'booth' && !music && boothRange) music = boothRange;
+  return {
+    team: signedContractTeam_(src),
+    startTime: music ? music.start : '',
+    lengthOfService: music ? signedContractLengthOfService_(music.start, music.end) : '',
+    clientPhone: signedContractClientPhone_(src),
+    photoBoothStart: boothRange ? boothRange.start : '',
+    photoBoothEnd: boothRange ? boothRange.end : ''
+  };
+}
+
+function applySignedContractBlankFields_(sh, row, extracted) {
+  extracted = extracted || {};
+  var fields = coupleRowFields_(sh, row);
+  var written = [];
+  for (var i = 0; i < SIGNED_CONTRACT_COUPLE_FIELDS.length; i++) {
+    var header = SIGNED_CONTRACT_COUPLE_FIELDS[i][0];
+    var key = SIGNED_CONTRACT_COUPLE_FIELDS[i][1];
+    var value = extracted[key] == null ? '' : String(extracted[key]).trim();
+    if (!value) continue;
+    if (fields.txt(header)) continue;
+    if (putCoupleField_(sh, row, header, value)) written.push(header);
+  }
+  return written;
+}
+
+function signedContractUploadPdfAsDoc_(blob) {
+  var boundary = 'signedcontract' + String(new Date().getTime());
+  var metadata = JSON.stringify({
+    name: 'Signed contract text extract',
+    mimeType: 'application/vnd.google-apps.document'
+  });
+  var preamble =
+    '--' + boundary + '\r\n' +
+    'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+    metadata + '\r\n' +
+    '--' + boundary + '\r\n' +
+    'Content-Type: application/pdf\r\n\r\n';
+  var closeDelim = '\r\n--' + boundary + '--';
+  var payload = Utilities.newBlob(preamble).getBytes()
+    .concat(blob.getBytes())
+    .concat(Utilities.newBlob(closeDelim).getBytes());
+  var response = UrlFetchApp.fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
+    {
+      method: 'post',
+      contentType: 'multipart/related; boundary=' + boundary,
+      payload: payload,
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      muteHttpExceptions: true
+    }
+  );
+  var code = response.getResponseCode();
+  var body = response.getContentText();
+  if (code < 200 || code >= 300) throw new Error('Drive PDF conversion upload failed: ' + code + ' ' + body);
+  var parsed = JSON.parse(body);
+  if (!parsed || !parsed.id) throw new Error('Drive PDF conversion upload missing file id');
+  return String(parsed.id);
+}
+
+function signedContractPdfText_(blob) {
+  var tempId = '';
+  try {
+    tempId = signedContractUploadPdfAsDoc_(blob);
+    return DocumentApp.openById(tempId).getBody().getText();
+  } finally {
+    if (tempId) DriveApp.getFileById(tempId).setTrashed(true);
+  }
+}
+
+function fillCoupleFieldsFromSignedContract_(couple, blob) {
+  var text = signedContractPdfText_(blob);
+  var extracted = parseSignedContractFields_(text);
+  applySignedContractBlankFields_(couple.sheet, couple.row, extracted);
+  return extracted;
+}
+
 var SIGNED_CONTRACT_PAYMENT_SUBJECT = 'Next step to finalize your booking: First payment';
 
 function signedContractPaymentEmailBodies_(names, token) {
@@ -7069,6 +7400,11 @@ function syncSignedContractsUnlocked_() {
         continue;
       }
       var pdfUrl = saveSignedContractPdf_(couple, pdf, parsed);
+      try {
+        fillCoupleFieldsFromSignedContract_(couple, pdf);
+      } catch (extractErr) {
+        Logger.log('syncSignedContracts_: could not extract Couples fields from signed PDF for ' + parsed.names + ': ' + (extractErr && extractErr.message ? extractErr.message : extractErr));
+      }
       putCoupleField_(couple.sheet, couple.row, 'Contract link', pdfUrl);
       tickCoupleBookingTask_(couple.sheet, couple.row, 'Contract signed & linked to card');
       if (!fields.txt('Retainer')) {
