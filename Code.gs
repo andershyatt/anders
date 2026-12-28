@@ -127,11 +127,12 @@ function ensureHeaders_(sh, headers) {
 
 function couplesSheet_() {
   return ensureHeaders_(
-    ensureHeaders_(
-      ensureHeaders_(ensureHeaders_(sheet_(COUPLES_SHEET, COUPLES_HEADERS), COUPLES_HEADERS), GIG_HEADERS),
-      ['Partner name', 'Stage date', 'Archive reason', 'Client full name', 'Partner full name']
-    ),
-    ['Retainer pending', 'Balance pending']
+    sheet_(COUPLES_SHEET, COUPLES_HEADERS),
+    COUPLES_HEADERS.concat(GIG_HEADERS).concat([
+      'Partner name', 'Stage date', 'Archive reason', 'Client full name', 'Partner full name',
+      'Retainer pending', 'Balance pending',
+      'Team', SHORT_LINK_HEADER, LAST_SECTIONS_HEADER
+    ])
   );
 }
 
@@ -191,20 +192,41 @@ function jsonObject_(value) {
   }
 }
 
+var LEAD_SOURCES_CACHE_KEY = 'leadSources';
+var LEAD_SOURCES_CACHE_TTL = 600;
+
+function readLeadSourcesSheet_() {
+  var book = SpreadsheetApp.openById(LEAD_SOURCES_ID);
+  var sh = book.getSheetByName(LEAD_SOURCES_TAB);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var values = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+  var seen = {};
+  var list = [];
+  values.forEach(function (row) {
+    var text = String(row[0] == null ? '' : row[0]).trim();
+    if (!text || seen[text]) return;
+    seen[text] = true;
+    list.push(text);
+  });
+  return list;
+}
+
 function leadSources_() {
   try {
-    var book = SpreadsheetApp.openById(LEAD_SOURCES_ID);
-    var sh = book.getSheetByName(LEAD_SOURCES_TAB);
-    if (!sh || sh.getLastRow() < 2) return [];
-    var values = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
-    var seen = {};
-    var list = [];
-    values.forEach(function (row) {
-      var text = String(row[0] == null ? '' : row[0]).trim();
-      if (!text || seen[text]) return;
-      seen[text] = true;
-      list.push(text);
-    });
+    var cache = CacheService.getScriptCache();
+    var hit = cache.get(LEAD_SOURCES_CACHE_KEY);
+    if (hit) {
+      try {
+        var parsed = JSON.parse(hit);
+        if (Object.prototype.toString.call(parsed) === '[object Array]') return parsed;
+      } catch (parseErr) {}
+    }
+  } catch (cacheErr) {}
+  try {
+    var list = readLeadSourcesSheet_();
+    try {
+      CacheService.getScriptCache().put(LEAD_SOURCES_CACHE_KEY, JSON.stringify(list), LEAD_SOURCES_CACHE_TTL);
+    } catch (putErr) {}
     return list;
   } catch (err) {
     console.error('lead sources failed: ' + err);
@@ -451,10 +473,11 @@ function loadResponse_(token) {
   try {
     var couple = findCouple_(token);
     if (!couple) return json_({ ok: false, error: 'invalid_token' });
-    try { refreshCoupleStripePayments_(couple); } catch (refreshErr) {
+    var refreshed = false;
+    try { refreshed = refreshCoupleStripePayments_(couple) === true; } catch (refreshErr) {
       Logger.log('loadResponse_ stripe refresh failed: ' + (refreshErr && refreshErr.message ? refreshErr.message : refreshErr));
     }
-    couple = findCouple_(token) || couple;
+    if (refreshed) couple = findCouple_(token) || couple;
 
     var psh = ensureHeaders_(sheet_(PLANNER_SHEET, PLANNER_HEADERS), PLANNER_HEADERS);
     var hit = findByToken_(psh, couple.token);
@@ -2912,11 +2935,14 @@ function listThumb_(url) {
   }
 }
 
-function plannerFieldsByToken_() {
+/** One Planner sheet read for Pipeline list fields and photo URLs. */
+function plannerListMaps_() {
   var psh = ensureHeaders_(sheet_(PLANNER_SHEET, PLANNER_HEADERS), PLANNER_HEADERS);
   var headers = headerRow_(psh);
-  var map = {};
-  if (psh.getLastRow() < 2) return map;
+  var fieldsByToken = {};
+  var photoUrlsByToken = {};
+  var photoCol = headers.indexOf(PHOTO_FIELD);
+  if (psh.getLastRow() < 2) return { fieldsByToken: fieldsByToken, photoUrlsByToken: photoUrlsByToken };
   var values = psh.getRange(2, 1, psh.getLastRow() - 1, headers.length).getValues();
   values.forEach(function (row) {
     var token = norm_(row[0]);
@@ -2928,9 +2954,14 @@ function plannerFieldsByToken_() {
       if (!String(text).trim()) return;
       fields[h] = text;
     });
-    map[token] = fields;
+    fieldsByToken[token] = fields;
+    if (photoCol >= 0) photoUrlsByToken[token] = row[photoCol];
   });
-  return map;
+  return { fieldsByToken: fieldsByToken, photoUrlsByToken: photoUrlsByToken };
+}
+
+function plannerFieldsByToken_() {
+  return plannerListMaps_().fieldsByToken;
 }
 
 /**
@@ -2968,8 +2999,10 @@ function plannerPhotoUrls_() {
   var photoCol = pHeaders.indexOf(PHOTO_FIELD);
   var photos = {};
   if (photoCol >= 0 && psh.getLastRow() >= 2) {
-    var pValues = psh.getRange(2, 1, psh.getLastRow() - 1, pHeaders.length).getValues();
-    pValues.forEach(function (row) { photos[norm_(row[0])] = row[photoCol]; });
+    var last = psh.getLastRow() - 1;
+    var tokens = psh.getRange(2, 1, last, 1).getValues();
+    var urls = psh.getRange(2, photoCol + 1, last, 1).getValues();
+    for (var i = 0; i < tokens.length; i++) photos[norm_(tokens[i][0])] = urls[i][0];
   }
   return photos;
 }
@@ -3001,13 +3034,13 @@ function adminPhotos_(body) {
 
 function adminList_() {
   var sh = couplesSheet_();
-  ensureHeaders_(sh, ['Team', SHORT_LINK_HEADER, LAST_SECTIONS_HEADER]);
   var headers = headerRow_(sh);
   var last = sh.getLastRow();
   var couples = [];
-  var fieldMap = plannerFieldsByToken_();
-  // plannerFieldsByToken_ skips Couple photo, so read sheet URLs here. photoKey_ does not open Drive.
-  var photoUrls = plannerPhotoUrls_();
+  // One Planner read: plannerFieldsByToken_ skips Couple photo, so photo URLs come from the same map.
+  var maps = plannerListMaps_();
+  var fieldMap = maps.fieldsByToken;
+  var photoUrls = maps.photoUrlsByToken;
   if (last >= 2) {
     var values = sh.getRange(2, 1, last - 1, headers.length).getValues();
     var display = sh.getRange(2, 1, last - 1, headers.length).getDisplayValues();
@@ -7239,30 +7272,59 @@ function applyStripeCheckoutSession_(session) {
   return state;
 }
 
+function coupleHasPendingStripePayment_(couple) {
+  var token = String((couple && couple.token) || '').trim();
+  if (!token) return false;
+  var pending = readPendingPayments_()[token];
+  if (pending && typeof pending === 'object') {
+    if ((pending.retainer && pending.retainer.sessionId) || (pending.balance && pending.balance.sessionId)) return true;
+  }
+  try {
+    if (!couple.sheet || !couple.row) return false;
+    var headers = headerRow_(couple.sheet);
+    var width = Math.max(headers.length, 1);
+    var values = couple.sheet.getRange(couple.row, 1, 1, width).getValues()[0];
+    var retainerCol = headers.indexOf('Retainer pending');
+    var balanceCol = headers.indexOf('Balance pending');
+    if (retainerCol >= 0 && yesFlag_(values[retainerCol])) return true;
+    if (balanceCol >= 0 && yesFlag_(values[balanceCol])) return true;
+  } catch (err) {}
+  return false;
+}
+
 function refreshCoupleStripePayments_(couple) {
   var secret = stripeSecretKey_();
-  if (!secret || !couple || !couple.token) return;
+  if (!secret || !couple || !couple.token) return false;
+  if (!coupleHasPendingStripePayment_(couple)) return false;
   var token = String(couple.token).trim();
   var pending = readPendingPayments_()[token] || {};
   var kinds = ['retainer', 'balance'];
+  var updated = false;
   for (var i = 0; i < kinds.length; i++) {
     var item = pending[kinds[i]];
     if (!item || !item.sessionId) continue;
     var stored = retrieveStripeCheckoutSession_(item.sessionId, secret);
-    if (stored) applyStripeCheckoutSession_(stored);
+    if (stored) {
+      applyStripeCheckoutSession_(stored);
+      updated = true;
+    }
   }
   var record = coupleCheckoutRecord_(token);
-  if (!record) return;
-  if (record.retainerPaid && (record.balancePaid || !(record.balance > 0))) return;
+  if (!record) return updated;
+  if (record.retainerPaid && (record.balancePaid || !(record.balance > 0))) return updated;
   var list = stripeApi_('get', '/v1/checkout/sessions?limit=50&expand[]=data.payment_intent', secret);
-  if (list.code < 200 || list.code >= 300 || !list.body) return;
+  if (list.code < 200 || list.code >= 300 || !list.body) return updated;
   var sessions = Array.isArray(list.body.data) ? list.body.data : [];
   for (var s = 0; s < sessions.length; s++) {
     var session = sessions[s] || {};
     if (stripeSessionToken_(session) !== token) continue;
     var state = stripeSessionPaymentState_(session);
-    if (state === 'paid' || state === 'pending' || state === 'failed') applyStripeCheckoutSession_(session);
+    if (state === 'paid' || state === 'pending' || state === 'failed') {
+      applyStripeCheckoutSession_(session);
+      updated = true;
+    }
   }
+  return updated;
 }
 
 /**

@@ -2,6 +2,10 @@ import { PLANNER_API_URL } from './config.ts'
 
 /** Apps Script reads should fail over to the cached copy instead of hanging. */
 export const SCRIPT_TIMEOUT_MS = 15_000
+/** Pipeline list loads can wait out a slow Google Sheets read. */
+export const LIST_TIMEOUT_MS = 40_000
+/** Planner loads can also wait out a slow Sheets read. */
+export const LOAD_TIMEOUT_MS = 40_000
 
 export class ScriptTimeoutError extends Error {
   constructor() {
