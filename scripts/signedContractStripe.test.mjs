@@ -141,15 +141,20 @@ test('advanceCoupleToContractSent_ writes Contract sent for pre-contract cards o
 })
 
 test('the 5-minute inquiry sync runs sent-contract detection before signed-contract detection', () => {
-  const sentAt = source.indexOf('result.sentContracts = syncSentContracts_()')
-  const signedAt = source.indexOf('result.signedContracts = syncSignedContracts_()')
-  assert.equal(sentAt > -1, true)
+  const finishAt = source.indexOf('function finishScheduledSync_')
+  const triggerAt = source.indexOf('function syncSignedContracts()')
+  const sentAt = source.indexOf('result.sentContracts = syncSentContracts_()', finishAt)
+  const signedAt = source.indexOf('result.signedContracts = syncSignedContracts_()', finishAt)
+  assert.equal(finishAt > -1, true)
+  assert.equal(sentAt > finishAt, true)
   assert.equal(signedAt > sentAt, true)
+  assert.equal(signedAt < triggerAt, true)
   assert.equal(source.includes('PROCESSED_ESIGN_SENT_MSG_IDS'), true)
   assert.equal(
-    source.includes('from:esignature-noreply@google.com subject:"eSignature request for"'),
+    source.includes('from:esignature-noreply@google.com subject:"eSignature request for" newer_than:2d'),
     true,
   )
+  assert.equal(source.includes("everyMinutes(5)"), true)
 })
 
 test('ACH checkout is 1% off and card checkout is the full price, including rounding', () => {
@@ -842,6 +847,241 @@ test('signed-contract sync returns early when another run holds the lock', () =>
   assert.equal(run.lock.state.released, 0)
 })
 
+const SENT_SUBJECT =
+  'eSignature request for "DRAFT Contract – Al Green & Kat Preen (2027-03-03) - 12/26/26, 3:55 PM"'
+
+function sentContractMessage({ id = 'esign-sent-1' } = {}) {
+  return {
+    isDraft: () => false,
+    getId: () => id,
+    getFrom: () => 'Google eSignature <esignature-noreply@google.com>',
+    getSubject: () => SENT_SUBJECT,
+  }
+}
+
+function loadSentSyncApi({
+  processedIds = [],
+  lockAcquired = true,
+  searchThreads,
+  alreadySent = false,
+} = {}) {
+  const store = memoryProps({
+    PROCESSED_ESIGN_SENT_MSG_IDS: JSON.stringify(processedIds),
+  })
+  const lock = mockLockService({ acquired: lockAcquired })
+  const searchQueries = []
+  const advances = []
+  const couple = mockCoupleSheet(alreadySent ? 'Contract sent' : 'Brochure submitted')
+  const threads =
+    searchThreads ||
+    [
+      {
+        getMessages() {
+          return [sentContractMessage()]
+        },
+      },
+    ]
+  const syncApi = loadApi({
+    PropertiesService: store.PropertiesService,
+    LockService: lock.LockService,
+    GmailApp: {
+      search(query) {
+        searchQueries.push(query)
+        return threads
+      },
+    },
+  })
+  syncApi.findCoupleByNameAndDate_ = () => ({
+    sheet: couple.sheet,
+    row: 2,
+    names: 'Al Green & Kat Preen',
+    date: '2027-03-03',
+  })
+  syncApi.syncLeadFromCouple_ = () => {}
+  const originalAdvance = syncApi.advanceCoupleToContractSent_
+  syncApi.advanceCoupleToContractSent_ = (found) => {
+    advances.push(found)
+    return originalAdvance(found)
+  }
+  return { syncApi, store, lock, searchQueries, advances, couple }
+}
+
+test('sent-contract sync searches a recent e-sign window and returns immediately when nothing is new', () => {
+  const empty = loadSentSyncApi({ searchThreads: [] })
+  const emptyResult = empty.syncApi.syncSentContracts_()
+  assert.deepEqual(empty.searchQueries, [
+    'from:esignature-noreply@google.com subject:"eSignature request for" newer_than:2d',
+  ])
+  assert.equal(emptyResult.checked, 0)
+  assert.equal(empty.advances.length, 0)
+  assert.equal(empty.lock.state.tryLockMs, 5000)
+  assert.equal(empty.lock.state.released, 1)
+
+  const processed = loadSentSyncApi({ processedIds: ['esign-sent-1'] })
+  processed.syncApi.findCoupleByNameAndDate_ = () => {
+    throw new Error('sheet lookup should not run for processed messages')
+  }
+  const processedResult = processed.syncApi.syncSentContracts_()
+  assert.equal(processedResult.checked, 0)
+  assert.equal(processed.advances.length, 0)
+})
+
+test('sent-contract sync advances a pre-contract card and records the message id', () => {
+  const run = loadSentSyncApi()
+  const first = run.syncApi.syncSentContracts_()
+  assert.equal(first.moved, 1)
+  assert.equal(run.advances.length, 1)
+  assert.equal(run.couple.values[3], 'Contract sent')
+  assert.match(run.store.props.PROCESSED_ESIGN_SENT_MSG_IDS, /esign-sent-1/)
+
+  const second = run.syncApi.syncSentContracts_()
+  assert.equal(second.checked, 0)
+  assert.equal(run.advances.length, 1)
+})
+
+test('sent-contract sync does not move a card that is already Contract sent', () => {
+  const run = loadSentSyncApi({ alreadySent: true })
+  const result = run.syncApi.syncSentContracts_()
+  assert.equal(result.skipped, 1)
+  assert.equal(result.moved, 0)
+  assert.equal(run.couple.values[3], 'Contract sent')
+  assert.match(run.store.props.PROCESSED_ESIGN_SENT_MSG_IDS, /esign-sent-1/)
+})
+
+test('sent-contract sync returns early when another run holds the lock', () => {
+  const run = loadSentSyncApi({ lockAcquired: false })
+  run.syncApi.findCoupleByNameAndDate_ = () => {
+    throw new Error('locked runs must not process sent contracts')
+  }
+  const result = run.syncApi.syncSentContracts_()
+  assert.equal(result.locked, true)
+  assert.equal(result.checked, 0)
+  assert.equal(run.advances.length, 0)
+  assert.equal(run.searchQueries.length, 0)
+  assert.equal(run.lock.state.released, 0)
+})
+
+function loadContractTriggerApi({
+  sentThreads,
+  signedThreads,
+  lockAcquired = true,
+  sentProcessedIds = [],
+  signedProcessedIds = [],
+} = {}) {
+  const store = memoryProps({
+    PROCESSED_ESIGN_SENT_MSG_IDS: JSON.stringify(sentProcessedIds),
+    PROCESSED_ESIGN_MSG_IDS: JSON.stringify(signedProcessedIds),
+  })
+  const lock = mockLockService({ acquired: lockAcquired })
+  const sendCalls = []
+  const searchQueries = []
+  const couple = mockSignedCoupleSheet()
+  couple.values[3] = 'Brochure submitted'
+  const sent =
+    sentThreads ||
+    [
+      {
+        getMessages() {
+          return [sentContractMessage()]
+        },
+      },
+    ]
+  const signed =
+    signedThreads ||
+    [
+      {
+        getMessages() {
+          return [signedContractMessage()]
+        },
+      },
+    ]
+  const syncApi = loadApi({
+    PropertiesService: store.PropertiesService,
+    LockService: lock.LockService,
+    GmailApp: {
+      search(query) {
+        searchQueries.push(query)
+        if (String(query).includes('eSignature request for')) return sent
+        if (String(query).includes('eSigned Document Ready')) return signed
+        return []
+      },
+      sendEmail(recipient, subject, body, options) {
+        sendCalls.push({ recipient, subject, body, options })
+      },
+    },
+  })
+  syncApi.findCoupleByNameAndDate_ = () => ({
+    sheet: couple.sheet,
+    row: 2,
+    names: 'Al Green & Kat Preen',
+    date: '2027-03-03',
+  })
+  syncApi.saveSignedContractPdf_ = () => 'https://drive.google.com/file/d/signed/view'
+  syncApi.syncLeadFromCouple_ = () => {}
+  return { syncApi, store, lock, sendCalls, searchQueries, couple }
+}
+
+test('the 1-minute contract trigger runs sent-contract detection and signed-contract detection', () => {
+  const run = loadContractTriggerApi()
+  const result = run.syncApi.syncSignedContracts()
+  assert.equal(result.ok, true)
+  assert.equal(result.sentContracts.moved, 1)
+  assert.equal(result.signedContracts.saved, 1)
+  assert.deepEqual(run.searchQueries, [
+    'from:esignature-noreply@google.com subject:"eSignature request for" newer_than:2d',
+    'from:esignature-noreply@google.com subject:"eSigned Document Ready" newer_than:2d',
+  ])
+  assert.equal(run.couple.values[3], 'Contract sent')
+  assert.equal(run.sendCalls.length, 1)
+  assert.match(run.store.props.PROCESSED_ESIGN_SENT_MSG_IDS, /esign-sent-1/)
+  assert.match(run.store.props.PROCESSED_ESIGN_MSG_IDS, /esign-msg-1/)
+  assert.equal(run.lock.state.released, 2)
+
+  const second = run.syncApi.syncSignedContracts()
+  assert.equal(second.sentContracts.checked, 0)
+  assert.equal(second.signedContracts.checked, 0)
+  assert.equal(run.sendCalls.length, 1)
+})
+
+test('the 1-minute contract trigger still runs signed-contract detection when sent-contract detection throws', () => {
+  const run = loadContractTriggerApi()
+  run.syncApi.syncSentContracts_ = () => {
+    throw new Error('sent boom')
+  }
+  const result = run.syncApi.syncSignedContracts()
+  assert.equal(result.ok, false)
+  assert.equal(result.sentContracts.ok, false)
+  assert.equal(result.signedContracts.saved, 1)
+  assert.equal(run.sendCalls.length, 1)
+})
+
+test('the 1-minute contract trigger still records sent contracts when signed-contract detection throws', () => {
+  const run = loadContractTriggerApi()
+  run.syncApi.syncSignedContracts_ = () => {
+    throw new Error('signed boom')
+  }
+  const result = run.syncApi.syncSignedContracts()
+  assert.equal(result.ok, false)
+  assert.equal(result.sentContracts.moved, 1)
+  assert.equal(result.signedContracts.ok, false)
+  assert.equal(run.couple.values[3], 'Contract sent')
+  assert.equal(run.sendCalls.length, 0)
+})
+
+test('the 1-minute contract trigger skips both steps cleanly when another run holds the lock', () => {
+  const run = loadContractTriggerApi({ lockAcquired: false })
+  run.syncApi.findCoupleByNameAndDate_ = () => {
+    throw new Error('locked trigger runs must not process contracts')
+  }
+  const result = run.syncApi.syncSignedContracts()
+  assert.equal(result.ok, true)
+  assert.equal(result.sentContracts.locked, true)
+  assert.equal(result.signedContracts.locked, true)
+  assert.equal(run.searchQueries.length, 0)
+  assert.equal(run.sendCalls.length, 0)
+  assert.equal(run.lock.state.released, 0)
+})
+
 test('installSignedContractTrigger replaces any existing 1-minute signed-contract trigger', () => {
   const deleted = []
   const created = []
@@ -886,7 +1126,12 @@ test('installSignedContractTrigger replaces any existing 1-minute signed-contrac
   assert.deepEqual(deleted, ['syncSignedContracts'])
   assert.deepEqual(created, [{ handler: 'syncSignedContracts', minutes: 1 }])
   assert.equal(source.includes("everyMinutes(1)"), true)
-  assert.equal(source.includes("result.signedContracts = syncSignedContracts_()"), true)
+  const triggerAt = source.indexOf('function syncSignedContracts()')
+  const sentAt = source.indexOf('result.sentContracts = syncSentContracts_()', triggerAt)
+  const signedAt = source.indexOf('result.signedContracts = syncSignedContracts_()', triggerAt)
+  assert.equal(triggerAt > -1, true)
+  assert.equal(sentAt > triggerAt, true)
+  assert.equal(signedAt > sentAt, true)
 })
 
 test('retainer received still creates an unsent draft instead of sending mail', () => {
