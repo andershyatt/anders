@@ -4401,26 +4401,30 @@ function contractProposalServices_(plan, input, values) {
     title: pbHours + '-Hour Photo Booth',
     desc: 'Photo booth fun for your guests' + (values.PB_START_TIME && values.PB_END_TIME ? ' from ' + values.PB_START_TIME + ' to ' + values.PB_END_TIME : '') + ', with an onsite attendant included.'
   };
-  var dj = { title: 'Professional DJ & Emcee Services', desc: wedding
+  var dj = { title: 'DJ & Emcee Services', desc: wedding
     ? 'Your DJ and emcee keep the celebration moving and the day flowing, from the ceremony to the last dance.'
     : 'Your DJ and emcee keep the party moving and the night flowing, from the first song to the last dance.' };
   var sound = { title: 'Sound System', desc: 'A professional sound system sized to your space and guest count, so everyone hears clearly all day.' };
   var lights = { title: 'Dance Floor Lighting', desc: '5\u20139 uplights around the dance floor to set the mood. Included, so use them or skip them as you like.' };
+  var liveSolo = { title: 'Live Solo Music', desc: 'Anders on vocals and guitar.' };
   var subs = [];
 
   if (key === 'liveDj') {
     var pkg = CONTRACT_PACKAGES[plan.packageId] || {};
     items.push({ kind: 'header', text: dash(pkg.name || 'Full Wedding Package') });
-    items.push({ kind: 'desc', text: wedding
-      ? 'Live music for your ceremony and cocktail hour, setting the tone for the moments that matter most.'
-      : 'Live music to set the tone for your event, from the first song through the celebration.' });
+    items.push({ kind: 'desc', text: contractText_(pkg.description) || (wedding
+      ? 'Live music and DJ services for up to 6 hours. You decide how the day is split between live sets and DJ sets.'
+      : 'Live music and DJ services for your event. You decide how the night is split between live sets and DJ sets.') });
+    if (pkg.liveTitle && pkg.liveDescription) {
+      subs.push({ title: pkg.liveTitle, desc: pkg.liveDescription });
+    }
     subs.push(dj, sound, lights);
   } else if (key === 'liveOnly') {
     items.push({ kind: 'header', text: wedding ? 'Live Music Only \u2014 Ceremony & Cocktail Hour' : 'Live Music Only' });
     items.push({ kind: 'desc', text: wedding
-      ? 'Up to 2 hours of live guitar and vocals, usually covering your pre-ceremony, ceremony, and cocktail hour.'
-      : 'Up to 2 hours of live guitar and vocals to set the tone for your event.' });
-    subs.push(sound);
+      ? 'Up to 2 hours of live guitar and vocals with Anders, usually covering pre-ceremony, ceremony, and cocktail hour.'
+      : 'Up to 2 hours of live guitar and vocals with Anders to set the tone for your event.' });
+    subs.push(liveSolo, sound);
   } else if (key === 'djOnly') {
     items.push({ kind: 'header', text: 'DJ Only \u2014 DJ & Emcee' });
     items.push({ kind: 'desc', text: 'DJ and emcee services for up to 6 hours, with the Sound System, wireless mics, and dance floor lighting included.' });
