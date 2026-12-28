@@ -1,5 +1,5 @@
 import { plannerLink } from '../planner/config'
-import { fetchScript } from '../planner/scriptFetch'
+import { fetchScript, LIST_TIMEOUT_MS } from '../planner/scriptFetch'
 import { gigTypeOf, type GigType } from '../planner/gigType'
 import { normalizePlannerTime, normalizePlannerTimes } from '../planner/format'
 import { thumbnailDataUrl } from './thumbs'
@@ -64,8 +64,12 @@ export function clearAdminKey() {
   clearCookie()
 }
 
-export async function postAdmin(body: Record<string, unknown>, keepalive = false): Promise<Record<string, unknown>> {
-  const response = await fetchScript(body, { keepalive })
+export async function postAdmin(
+  body: Record<string, unknown>,
+  keepalive = false,
+  timeoutMs?: number,
+): Promise<Record<string, unknown>> {
+  const response = await fetchScript(body, { keepalive, timeoutMs })
   const text = (await response.text()).trim()
   if (!text.startsWith('{')) throw new Error('The planner service did not answer.')
   const data = JSON.parse(text) as Record<string, unknown>
@@ -213,7 +217,7 @@ function fieldsOf(value: unknown): Record<string, string> | undefined {
 }
 
 export async function adminList(key: string): Promise<{ couples: PipelineCouple[]; leadSources: string[] }> {
-  const data = await postAdmin({ action: 'adminList', key })
+  const data = await postAdmin({ action: 'adminList', key }, false, LIST_TIMEOUT_MS)
   const couples = Array.isArray(data.couples) ? data.couples : []
   const parsed = couples.flatMap((item) => {
     const couple = coupleOf(item)
