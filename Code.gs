@@ -6217,6 +6217,19 @@ function installInquiryReplyTrigger() {
   Logger.log('Installed syncRepliedInquiries to run every 5 minutes.');
 }
 
+/**
+ * Idempotent installer for the 1-minute signed-contract trigger.
+ * Run once from the Apps Script editor after deploying Code.gs.
+ */
+function installSignedContractTrigger() {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'syncSignedContracts') ScriptApp.deleteTrigger(triggers[i]);
+  }
+  ScriptApp.newTrigger('syncSignedContracts').timeBased().everyMinutes(1).create();
+  Logger.log('Installed syncSignedContracts to run every 1 minute.');
+}
+
 /* ---------- Signed contracts + Stripe Checkout ---------- */
 
 var COUPLE_PLANNER_ORIGIN = 'https://andershyattmusic.com/planner/';
@@ -6469,7 +6482,9 @@ function saveSignedContractPdf_(couple, blob, parsed) {
   return file.getUrl();
 }
 
-function signedContractDraftBodies_(names, token) {
+var SIGNED_CONTRACT_PAYMENT_SUBJECT = 'Next step to finalize your booking: First payment';
+
+function signedContractPaymentEmailBodies_(names, token) {
   var greeting = brochureDraftGreeting_(null, names);
   var link = couplePayLink_(token);
   var textLine = 'Thank you for signing the contract. To finalize the booking, make the first payment by clicking here (' + link + ') \u2014 you can pay by bank transfer (ACH) to save 1%, or by card or Apple Pay.';
@@ -6490,7 +6505,17 @@ function signedContractDraftBodies_(names, token) {
     'Best,',
     'Anders'
   ].join('<br>');
-  return { text: text, html: html, subject: 'Thank you for signing' };
+  return { text: text, html: html, subject: SIGNED_CONTRACT_PAYMENT_SUBJECT };
+}
+
+/** Sends a new standalone payment email. Does not thread onto the inquiry conversation. */
+function sendSignedContractPaymentEmail_(email, names, token) {
+  var want = String(email || '').trim();
+  var coupleToken = String(token || '').trim();
+  if (!want || !coupleToken) return { sent: false };
+  var bodies = signedContractPaymentEmailBodies_(names, coupleToken);
+  GmailApp.sendEmail(want, bodies.subject, bodies.text, { htmlBody: bodies.html });
+  return { sent: true, subject: bodies.subject };
 }
 
 var RETAINER_PLANNING_CALL_URL = 'https://calendar.app.google/eDaNw6DmHQ8dWAWdA';
@@ -6816,7 +6841,7 @@ function addressCoupleDraft_(draft, email, fallbackSubject, draftBody, htmlBody)
 }
 
 /**
- * Creates a Gmail draft reply for post-signing and post-booking mail. Never sends.
+ * Creates a Gmail draft reply for post-booking mail. Never sends.
  * Always addresses To: the couple, threads onto their inquiry/brochure conversation
  * when one exists, and keeps Anders off Cc.
  */
@@ -6866,24 +6891,13 @@ function firstCoupleEmail_(fields) {
   return emails.length ? emails[0] : '';
 }
 
-/**
- * Detect Google Docs eSignature completion emails, file the signed PDF,
- * update the Couples row, and leave an unsent Gmail reply draft.
- */
-function syncSignedContracts_() {
-  var processed = processedIdSet_(PROCESSED_ESIGN_MSG_IDS);
-  var checked = 0;
-  var saved = 0;
-  var skipped = 0;
-  var errors = 0;
-  var threads = [];
-  try {
-    threads = GmailApp.search('from:esignature-noreply@google.com subject:"eSigned Document Ready"', 0, 50) || [];
-  } catch (err) {
-    Logger.log('syncSignedContracts_: Gmail search failed: ' + (err && err.message ? err.message : err));
-    return { ok: false, checked: 0, saved: 0, skipped: 0, errors: 1 };
-  }
+function signedContractSearchQuery_() {
+  return 'from:esignature-noreply@google.com subject:"eSigned Document Ready" newer_than:2d';
+}
 
+function collectUnprocessedSignedContractMessages_(processed) {
+  var threads = GmailApp.search(signedContractSearchQuery_(), 0, 20) || [];
+  var pending = [];
   for (var t = 0; t < threads.length; t++) {
     var messages = [];
     try { messages = threads[t].getMessages() || []; } catch (msgErr) { messages = []; }
@@ -6899,53 +6913,101 @@ function syncSignedContracts_() {
       try { subject = String(message.getSubject() || ''); } catch (subErr) {}
       if (from.toLowerCase().indexOf('esignature-noreply@google.com') === -1) continue;
       if (subject.toLowerCase().indexOf('esigned document ready') === -1) continue;
-      checked++;
-      try {
-        var parsed = parseEsignedContractSubject_(subject);
-        if (!parsed) {
-          Logger.log('syncSignedContracts_: could not parse subject for message ' + id);
-          rememberProcessedId_(PROCESSED_ESIGN_MSG_IDS, id);
-          processed[id] = true;
-          skipped++;
-          continue;
-        }
-        var couple = findCoupleByNameAndDate_(parsed.names, parsed.eventDate);
-        if (!couple) {
-          Logger.log('syncSignedContracts_: no unique Couples row for ' + parsed.names + ' ' + parsed.eventDate);
-          skipped++;
-          continue;
-        }
-        var fields = coupleRowFields_(couple.sheet, couple.row);
-        var token = fields.txt('Token');
-        var existingLink = plannerContractUrl_(fields.txt('Contract link'));
-        var tasks = normalizedTasks_(jsonObject_(fields.get('Booking tasks')));
-        var alreadySigned = tasks['Contract signed & linked to card'] === true && existingLink;
-        var pdfUrl = existingLink;
-        if (!alreadySigned) {
-          var pdf = signedContractPdf_(message);
-          if (!pdf) {
-            Logger.log('syncSignedContracts_: signed PDF missing on message ' + id);
-            skipped++;
-            continue;
-          }
-          pdfUrl = saveSignedContractPdf_(couple, pdf, parsed);
-          putCoupleField_(couple.sheet, couple.row, 'Contract link', pdfUrl);
-          tickCoupleBookingTask_(couple.sheet, couple.row, 'Contract signed & linked to card');
-          if (!fields.txt('Retainer')) {
-            Logger.log('syncSignedContracts_: Retainer is blank for ' + parsed.names + '; leaving the sheet unchanged.');
-          }
-        }
-        SpreadsheetApp.flush();
-        advanceCoupleToContractSent_(couple);
-        var email = firstCoupleEmail_(coupleRowFields_(couple.sheet, couple.row));
-        if (email && token) draftCoupleReply_(email, signedContractDraftBodies_(couple.names || parsed.names, token));
+      pending.push({ message: message, id: id, subject: subject });
+    }
+  }
+  return pending;
+}
+
+/**
+ * Detect Google Docs eSignature completion emails, file the signed PDF,
+ * update the Couples row, and send a standalone first-payment email.
+ * Guarded by the script lock so the 1-minute trigger and the 5-minute
+ * inquiry sync cannot send the same payment email twice.
+ */
+function syncSignedContracts_() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) {
+    Logger.log('syncSignedContracts_: skipped because another run holds the lock.');
+    return { ok: true, checked: 0, saved: 0, skipped: 0, errors: 0, locked: true };
+  }
+  try {
+    return syncSignedContractsUnlocked_();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function syncSignedContractsUnlocked_() {
+  var processed = processedIdSet_(PROCESSED_ESIGN_MSG_IDS);
+  var checked = 0;
+  var saved = 0;
+  var skipped = 0;
+  var errors = 0;
+  var pending = [];
+  try {
+    pending = collectUnprocessedSignedContractMessages_(processed);
+  } catch (err) {
+    Logger.log('syncSignedContracts_: Gmail search failed: ' + (err && err.message ? err.message : err));
+    return { ok: false, checked: 0, saved: 0, skipped: 0, errors: 1 };
+  }
+  if (!pending.length) {
+    return { ok: true, checked: 0, saved: 0, skipped: 0, errors: 0 };
+  }
+
+  for (var i = 0; i < pending.length; i++) {
+    var message = pending[i].message;
+    var id = pending[i].id;
+    var subject = pending[i].subject;
+    checked++;
+    try {
+      var parsed = parseEsignedContractSubject_(subject);
+      if (!parsed) {
+        Logger.log('syncSignedContracts_: could not parse subject for message ' + id);
         rememberProcessedId_(PROCESSED_ESIGN_MSG_IDS, id);
         processed[id] = true;
-        saved++;
-      } catch (err) {
-        errors++;
-        Logger.log('syncSignedContracts_: message ' + id + ' failed: ' + (err && err.message ? err.message : err));
+        skipped++;
+        continue;
       }
+      var couple = findCoupleByNameAndDate_(parsed.names, parsed.eventDate);
+      if (!couple) {
+        Logger.log('syncSignedContracts_: no unique Couples row for ' + parsed.names + ' ' + parsed.eventDate);
+        skipped++;
+        continue;
+      }
+      var fields = coupleRowFields_(couple.sheet, couple.row);
+      var token = fields.txt('Token');
+      var existingLink = plannerContractUrl_(fields.txt('Contract link'));
+      var tasks = normalizedTasks_(jsonObject_(fields.get('Booking tasks')));
+      var alreadySigned = tasks['Contract signed & linked to card'] === true && existingLink;
+      if (alreadySigned) {
+        rememberProcessedId_(PROCESSED_ESIGN_MSG_IDS, id);
+        processed[id] = true;
+        skipped++;
+        continue;
+      }
+      var pdf = signedContractPdf_(message);
+      if (!pdf) {
+        Logger.log('syncSignedContracts_: signed PDF missing on message ' + id);
+        skipped++;
+        continue;
+      }
+      var pdfUrl = saveSignedContractPdf_(couple, pdf, parsed);
+      putCoupleField_(couple.sheet, couple.row, 'Contract link', pdfUrl);
+      tickCoupleBookingTask_(couple.sheet, couple.row, 'Contract signed & linked to card');
+      if (!fields.txt('Retainer')) {
+        Logger.log('syncSignedContracts_: Retainer is blank for ' + parsed.names + '; leaving the sheet unchanged.');
+      }
+      SpreadsheetApp.flush();
+      advanceCoupleToContractSent_(couple);
+      var email = firstCoupleEmail_(coupleRowFields_(couple.sheet, couple.row));
+      if (email && token) sendSignedContractPaymentEmail_(email, couple.names || parsed.names, token);
+      rememberProcessedId_(PROCESSED_ESIGN_MSG_IDS, id);
+      processed[id] = true;
+      saved++;
+    } catch (err) {
+      errors++;
+      Logger.log('syncSignedContracts_: message ' + id + ' failed: ' + (err && err.message ? err.message : err));
     }
   }
 
@@ -6953,7 +7015,7 @@ function syncSignedContracts_() {
   return { ok: errors === 0, checked: checked, saved: saved, skipped: skipped, errors: errors };
 }
 
-/** On-demand helper for the Apps Script editor. Does not send email. */
+/** Time-driven and on-demand helper. Sends the standalone first-payment email once per signed contract. */
 function syncSignedContracts() {
   return syncSignedContracts_();
 }

@@ -32,6 +32,17 @@ function loadApi(overrides = {}) {
       },
     },
     UrlFetchApp: overrides.UrlFetchApp || {},
+    LockService: overrides.LockService || {
+      getScriptLock() {
+        return {
+          tryLock() {
+            return true
+          },
+          releaseLock() {},
+        }
+      },
+    },
+    ScriptApp: overrides.ScriptApp || {},
   }
   vm.createContext(context)
   vm.runInContext(source, context)
@@ -324,9 +335,10 @@ test('Checkout Sessions send allowed_payment_method_types instead of payment_met
   assert.match(fetches[3].options.payload, /unit_amount%5D=220000/)
 })
 
-test('post-signing drafts link to the payment page instead of the planner', () => {
-  const bodies = api.signedContractDraftBodies_('Al Green & Kat Preen', 'couple-token')
+test('post-signing payment emails link to the payment page instead of the planner', () => {
+  const bodies = api.signedContractPaymentEmailBodies_('Al Green & Kat Preen', 'couple-token')
   const payUrl = 'https://andershyattmusic.com/pay/?c=couple-token'
+  assert.equal(bodies.subject, 'Next step to finalize your booking: First payment')
   assert.equal(bodies.text.includes('Hi Al & Kat,'), true)
   assert.equal(
     bodies.text.includes(
@@ -336,6 +348,7 @@ test('post-signing drafts link to the payment page instead of the planner', () =
     ),
     true,
   )
+  assert.equal(bodies.text.includes('Best,\nAnders'), true)
   assert.equal(bodies.text.includes('/planner/?c='), false)
   assert.equal(bodies.html.includes('Hi Al &amp; Kat,'), true)
   assert.equal(
@@ -385,61 +398,47 @@ function gmailDraft({ to, cc = '', subject }) {
   return draft
 }
 
-test('post-signing drafts address the couple when Anders sent the last message', () => {
+test('post-signing payment emails send as a new standalone message', () => {
+  const sendCalls = []
   const replyCalls = []
-  const replyAllCalls = []
-  const draft = gmailDraft({
-    to: 'Anders <anders@andershyattmusic.com>',
-    cc: 'Al <al@example.com>, Planner <planner@example.com>',
-    subject: 'Re: Wedding inquiry',
-  })
-  const thread = {
-    getMessages() {
-      return [
-        gmailMessage({
-          from: 'Al <al@example.com>',
-          to: 'anders@andershyattmusic.com',
-          subject: 'Wedding inquiry',
-        }),
-        gmailMessage({
-          from: 'Anders <anders@andershyattmusic.com>',
-          to: 'al@example.com',
-          brochure: true,
-          subject: 'Wedding inquiry',
-        }),
-      ]
-    },
-    createDraftReply(body, options) {
-      replyCalls.push({ body, options })
-      return draft
-    },
-    createDraftReplyAll(body, options) {
-      replyAllCalls.push({ body, options })
-      return draft
-    },
-  }
-  const draftApi = loadApi({
+  const draftCalls = []
+  const sendApi = loadApi({
     GmailApp: {
       search() {
-        return [thread]
+        replyCalls.push('search')
+        return [
+          {
+            createDraftReply() {
+              replyCalls.push('createDraftReply')
+            },
+            createDraftReplyAll() {
+              replyCalls.push('createDraftReplyAll')
+            },
+          },
+        ]
+      },
+      createDraft() {
+        draftCalls.push('createDraft')
+      },
+      sendEmail(recipient, subject, body, options) {
+        sendCalls.push({ recipient, subject, body, options })
       },
     },
   })
 
-  const bodies = draftApi.signedContractDraftBodies_('Al Green & Kat Preen', 'couple-token')
-  const result = draftApi.draftCoupleReply_('al@example.com', bodies)
+  const bodies = sendApi.signedContractPaymentEmailBodies_('Al Green & Kat Preen', 'couple-token')
+  const result = sendApi.sendSignedContractPaymentEmail_('al@example.com', 'Al Green & Kat Preen', 'couple-token')
 
-  assert.equal(result.created, true)
-  assert.equal(result.threaded, true)
+  assert.equal(result.sent, true)
+  assert.equal(sendCalls.length, 1)
+  assert.equal(sendCalls[0].recipient, 'al@example.com')
+  assert.equal(sendCalls[0].subject, 'Next step to finalize your booking: First payment')
+  assert.equal(sendCalls[0].body, bodies.text)
+  assert.equal(sendCalls[0].options.htmlBody, bodies.html)
   assert.equal(replyCalls.length, 0)
-  assert.equal(replyAllCalls.length, 1)
-  assert.equal(draft.updates.length, 1)
-  assert.equal(draft.updates[0].recipient, 'al@example.com')
-  assert.equal(draft.updates[0].recipient.includes('anders@andershyattmusic.com'), false)
-  assert.equal(draft.updates[0].options.cc, 'Planner <planner@example.com>')
-  assert.equal(String(draft.updates[0].options.cc).includes('anders@andershyattmusic.com'), false)
-  assert.equal(draft.updates[0].body, bodies.text)
-  assert.equal(draft.updates[0].options.htmlBody, bodies.html)
+  assert.equal(draftCalls.length, 0)
+  assert.equal(source.includes("signedContractDraftBodies_"), false)
+  assert.equal(source.includes("draftCoupleReply_(email, signedContract"), false)
 })
 
 test('post-booking drafts prefer the inquiry thread over a newer confirmation thread', () => {
@@ -645,4 +644,281 @@ test('Checkout confirm records ACH as underway and card as paid immediately', ()
   assert.equal(card.state, 'paid')
   assert.equal(card.payment.retainerPaid, true)
   assert.deepEqual(paid, ['retainer'])
+})
+
+const SIGNED_SUBJECT =
+  'eSigned Document Ready: "DRAFT Contract – Al Green & Kat Preen (2027-03-03) - 12/26/26, 3:55 PM"'
+const PAY_SUBJECT = 'Next step to finalize your booking: First payment'
+
+function mockLockService({ acquired = true } = {}) {
+  const state = { tryLockMs: null, released: 0 }
+  return {
+    state,
+    LockService: {
+      getScriptLock() {
+        return {
+          tryLock(ms) {
+            state.tryLockMs = ms
+            return acquired
+          },
+          releaseLock() {
+            state.released += 1
+          },
+        }
+      },
+    },
+  }
+}
+
+function mockSignedCoupleSheet({ alreadySigned = false } = {}) {
+  const headers = [
+    'Token',
+    'Couple Names',
+    'Event Date',
+    'Booking status',
+    'Stage date',
+    'Contract link',
+    'Booking tasks',
+    'Client email',
+    'Retainer',
+  ]
+  const values = [
+    'couple-token',
+    'Al Green & Kat Preen',
+    '2027-03-03',
+    'Contract sent',
+    '2026-12-01',
+    alreadySigned ? 'https://drive.google.com/file/d/signed/view' : '',
+    alreadySigned ? JSON.stringify({ 'Contract signed & linked to card': true }) : '',
+    'al@example.com',
+    '1000',
+  ]
+  const sheet = {
+    getLastColumn() {
+      return headers.length
+    },
+    getRange(row, col, numRows = 1, numCols = 1) {
+      return {
+        getValues() {
+          if (row === 1) return [headers.slice(col - 1, col - 1 + numCols)]
+          return [values.slice(col - 1, col - 1 + numCols)]
+        },
+        getDisplayValues() {
+          return this.getValues().map((line) => line.map((cell) => String(cell == null ? '' : cell)))
+        },
+        setValue(value) {
+          if (row === 2) values[col - 1] = value
+        },
+        setNumberFormat() {},
+      }
+    },
+  }
+  return { sheet, values }
+}
+
+function signedContractMessage({ id = 'esign-msg-1' } = {}) {
+  return {
+    isDraft: () => false,
+    getId: () => id,
+    getFrom: () => 'Google eSignature <esignature-noreply@google.com>',
+    getSubject: () => SIGNED_SUBJECT,
+    getAttachments() {
+      return [
+        {
+          getName: () => 'signed.pdf',
+          getContentType: () => 'application/pdf',
+        },
+      ]
+    },
+  }
+}
+
+function loadSignedSyncApi({
+  alreadySigned = false,
+  processedIds = [],
+  lockAcquired = true,
+  searchThreads,
+} = {}) {
+  const store = memoryProps({
+    PROCESSED_ESIGN_MSG_IDS: JSON.stringify(processedIds),
+  })
+  const lock = mockLockService({ acquired: lockAcquired })
+  const sendCalls = []
+  const draftCalls = []
+  const searchQueries = []
+  const couple = mockSignedCoupleSheet({ alreadySigned })
+  const threads =
+    searchThreads ||
+    [
+      {
+        getMessages() {
+          return [signedContractMessage()]
+        },
+      },
+    ]
+  const syncApi = loadApi({
+    PropertiesService: store.PropertiesService,
+    LockService: lock.LockService,
+    GmailApp: {
+      search(query) {
+        searchQueries.push(query)
+        return threads
+      },
+      sendEmail(recipient, subject, body, options) {
+        sendCalls.push({ recipient, subject, body, options })
+      },
+      createDraft(recipient, subject, body, options) {
+        draftCalls.push({ recipient, subject, body, options })
+      },
+    },
+  })
+  syncApi.findCoupleByNameAndDate_ = () => ({
+    sheet: couple.sheet,
+    row: 2,
+    names: 'Al Green & Kat Preen',
+    date: '2027-03-03',
+  })
+  syncApi.saveSignedContractPdf_ = () => 'https://drive.google.com/file/d/signed/view'
+  syncApi.advanceCoupleToContractSent_ = () => true
+  return { syncApi, store, lock, sendCalls, draftCalls, searchQueries, couple }
+}
+
+test('signed-contract sync searches a recent e-sign window and returns immediately when nothing is new', () => {
+  const empty = loadSignedSyncApi({ searchThreads: [] })
+  const emptyResult = empty.syncApi.syncSignedContracts_()
+  assert.deepEqual(empty.searchQueries, [
+    'from:esignature-noreply@google.com subject:"eSigned Document Ready" newer_than:2d',
+  ])
+  assert.equal(emptyResult.checked, 0)
+  assert.equal(empty.sendCalls.length, 0)
+  assert.equal(empty.lock.state.tryLockMs, 5000)
+  assert.equal(empty.lock.state.released, 1)
+
+  const processed = loadSignedSyncApi({ processedIds: ['esign-msg-1'] })
+  processed.syncApi.findCoupleByNameAndDate_ = () => {
+    throw new Error('sheet lookup should not run for processed messages')
+  }
+  const processedResult = processed.syncApi.syncSignedContracts_()
+  assert.equal(processedResult.checked, 0)
+  assert.equal(processed.sendCalls.length, 0)
+})
+
+test('signed-contract sync sends one standalone payment email and records the message id', () => {
+  const run = loadSignedSyncApi()
+  const first = run.syncApi.syncSignedContracts_()
+  assert.equal(first.saved, 1)
+  assert.equal(run.sendCalls.length, 1)
+  assert.equal(run.sendCalls[0].recipient, 'al@example.com')
+  assert.equal(run.sendCalls[0].subject, PAY_SUBJECT)
+  assert.equal(run.sendCalls[0].body.includes('https://andershyattmusic.com/pay/?c=couple-token'), true)
+  assert.equal(run.sendCalls[0].options.htmlBody.includes('>clicking here</a>'), true)
+  assert.equal(run.draftCalls.length, 0)
+  assert.match(run.store.props.PROCESSED_ESIGN_MSG_IDS, /esign-msg-1/)
+
+  const second = run.syncApi.syncSignedContracts_()
+  assert.equal(second.checked, 0)
+  assert.equal(run.sendCalls.length, 1)
+})
+
+test('signed-contract sync does not resend when the contract is already signed', () => {
+  const run = loadSignedSyncApi({ alreadySigned: true })
+  const result = run.syncApi.syncSignedContracts_()
+  assert.equal(result.skipped, 1)
+  assert.equal(run.sendCalls.length, 0)
+  assert.equal(run.draftCalls.length, 0)
+  assert.match(run.store.props.PROCESSED_ESIGN_MSG_IDS, /esign-msg-1/)
+})
+
+test('signed-contract sync returns early when another run holds the lock', () => {
+  const run = loadSignedSyncApi({ lockAcquired: false })
+  run.syncApi.findCoupleByNameAndDate_ = () => {
+    throw new Error('locked runs must not process contracts')
+  }
+  const result = run.syncApi.syncSignedContracts_()
+  assert.equal(result.locked, true)
+  assert.equal(result.checked, 0)
+  assert.equal(run.sendCalls.length, 0)
+  assert.equal(run.searchQueries.length, 0)
+  assert.equal(run.lock.state.released, 0)
+})
+
+test('installSignedContractTrigger replaces any existing 1-minute signed-contract trigger', () => {
+  const deleted = []
+  const created = []
+  const triggerApi = loadApi({
+    ScriptApp: {
+      getProjectTriggers() {
+        return [
+          {
+            getHandlerFunction() {
+              return 'syncSignedContracts'
+            },
+          },
+          {
+            getHandlerFunction() {
+              return 'syncRepliedInquiries'
+            },
+          },
+        ]
+      },
+      deleteTrigger(trigger) {
+        deleted.push(trigger.getHandlerFunction())
+      },
+      newTrigger(handler) {
+        const builder = {
+          timeBased() {
+            return builder
+          },
+          everyMinutes(minutes) {
+            created.push({ handler, minutes })
+            return builder
+          },
+          create() {
+            return { handler }
+          },
+        }
+        return builder
+      },
+    },
+  })
+
+  triggerApi.installSignedContractTrigger()
+  assert.deepEqual(deleted, ['syncSignedContracts'])
+  assert.deepEqual(created, [{ handler: 'syncSignedContracts', minutes: 1 }])
+  assert.equal(source.includes("everyMinutes(1)"), true)
+  assert.equal(source.includes("result.signedContracts = syncSignedContracts_()"), true)
+})
+
+test('retainer received still creates an unsent draft instead of sending mail', () => {
+  assert.equal(
+    source.includes('if (record.email) draftCoupleReply_(record.email, retainerReceivedDraftBodies_'),
+    true,
+  )
+  assert.equal(source.includes('sendSignedContractPaymentEmail_'), true)
+  const sendCalls = []
+  const draftCalls = []
+  const draft = gmailDraft({
+    to: 'al@example.com',
+    subject: 'Your date is locked in',
+  })
+  const retainerApi = loadApi({
+    GmailApp: {
+      search() {
+        return []
+      },
+      createDraft(recipient, subject, body, options) {
+        draftCalls.push({ recipient, subject, body, options })
+        return draft
+      },
+      sendEmail(recipient, subject, body, options) {
+        sendCalls.push({ recipient, subject, body, options })
+      },
+    },
+  })
+  const bodies = retainerApi.retainerReceivedDraftBodies_('Al Green & Kat Preen', 'couple-token')
+  const result = retainerApi.draftCoupleReply_('al@example.com', bodies)
+  assert.equal(result.created, true)
+  assert.equal(draftCalls.length, 1)
+  assert.equal(draftCalls[0].recipient, 'al@example.com')
+  assert.equal(sendCalls.length, 0)
 })

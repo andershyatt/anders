@@ -225,6 +225,16 @@ test('threaded Gmail replies pass htmlBody to createDraftReply and createDraftRe
   assert.equal(replyAllCalls[0].options.htmlBody, '<p>html</p>')
 })
 
+test('brochure selection replies stay unsent Gmail drafts', () => {
+  const start = source.indexOf('function createBrochureSelectionReplyDraft_')
+  const end = source.indexOf('AHM contract autofill')
+  assert.equal(start > -1, true)
+  assert.equal(end > start, true)
+  const brochureDraftSource = source.slice(start, end)
+  assert.equal(brochureDraftSource.includes('GmailApp.sendEmail'), false)
+  assert.equal(brochureDraftSource.includes('GmailApp.createDraft'), true)
+})
+
 test('brochure submit emails Anders, drafts the reply, and sends nothing to the couple', () => {
   const mailCalls = []
   const draftCalls = []

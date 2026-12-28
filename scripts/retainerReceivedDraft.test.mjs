@@ -262,6 +262,14 @@ test('booking fields from the Couples sheet drive performers, attendant, and eve
   assert.equal(bodies.text.includes('event music planning page'), true)
 })
 
+test('retainer received mail stays an unsent draft', () => {
+  assert.equal(
+    source.includes('if (record.email) draftCoupleReply_(record.email, retainerReceivedDraftBodies_'),
+    true,
+  )
+  assert.equal(source.includes('GmailApp.sendEmail(record.email'), false)
+})
+
 test('Who did you book? is used when Team is blank', () => {
   const bodies = api.retainerReceivedDraftBodies_('Al Green & Kat Preen', 'couple-token', {
     fields: {
