@@ -477,7 +477,10 @@ function loadResponse_(token) {
     try { refreshed = refreshCoupleStripePayments_(couple) === true; } catch (refreshErr) {
       Logger.log('loadResponse_ stripe refresh failed: ' + (refreshErr && refreshErr.message ? refreshErr.message : refreshErr));
     }
-    if (refreshed) couple = findCouple_(token) || couple;
+    if (refreshed) {
+      couple = findCouple_(token) || couple;
+      pushCoupleToCache_(couple.token || token);
+    }
 
     var psh = ensureHeaders_(sheet_(PLANNER_SHEET, PLANNER_HEADERS), PLANNER_HEADERS);
     var hit = findByToken_(psh, couple.token);
@@ -650,6 +653,7 @@ function doPost(e) {
     stampCouple_(couple, editor, now);
     SpreadsheetApp.flush();
     lock.releaseLock();
+    pushCoupleToCache_(couple.token);
 
     return json_({ ok: true, lastUpdated: cellOut_(now) });
   } catch (err) {
@@ -773,6 +777,7 @@ function uploadPhoto_(couple, body, lock) {
     stampCouple_(couple, editor, now);
     SpreadsheetApp.flush();
     lock.releaseLock();
+    pushCoupleToCache_(couple.token);
 
     var dataUrl = null;
     try {
@@ -855,6 +860,7 @@ function installDailyDigestTrigger() {
 function runDailyMaintenance_() {
   try { completePastBookings_(); } catch (completeErr) { console.error('complete past bookings failed: ' + completeErr); }
   try { backfillShortLinks_(); } catch (backfillErr) { console.error('short link backfill failed: ' + backfillErr); }
+  try { triggerFullCachePull_(); } catch (cacheErr) { console.error('cache pull failed: ' + cacheErr); }
 }
 
 function ensureDailyDigestTrigger_() {
@@ -1280,6 +1286,7 @@ function uploadPdf_(couple, body, lock, field, folderName, propKey) {
     stampCouple_(couple, editor, now);
     SpreadsheetApp.flush();
     lock.releaseLock();
+    pushCoupleToCache_(couple.token);
 
     return json_({ ok: true, name: orig, url: url });
   } catch (err) {
@@ -1315,6 +1322,7 @@ function addCoupleSubmit(obj) {
 
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
+  var created = null;
   try {
     var sh = couplesSheet_();
     ensureHeaders_(sh, [SHORT_LINK_HEADER]);
@@ -1344,10 +1352,12 @@ function addCoupleSubmit(obj) {
     sh.getRange(rowNum, 1, 1, headers.length).setValues([headers.map(function (h) { return vals.hasOwnProperty(h) ? vals[h] : ''; })]);
     SpreadsheetApp.flush();
     try { syncLeadFromCouple_(token); } catch (leadErr) {}
-    return { ok: true, token: token, link: link, slug: slug };
+    created = { ok: true, token: token, link: link, slug: slug };
   } finally {
     lock.releaseLock();
   }
+  if (created && created.token) pushCoupleToCache_(created.token);
+  return created;
 }
 
 /** Public wrapper for the brochure venue autocomplete. Returns only name + address. */
@@ -2440,6 +2450,7 @@ function adminAddCouple_(obj) {
   var yn = function (v) { return v ? 'Yes' : 'No'; };
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
+  var created = null;
   try {
     var sh = couplesSheet_();
     ensureHeaders_(sh, ['Team', SHORT_LINK_HEADER, 'Client full name', 'Partner full name', 'Venue Address']);
@@ -2480,10 +2491,12 @@ function adminAddCouple_(obj) {
     sh.getRange(rowNum, 1, 1, headers.length).setValues([headers.map(function (h) { return vals.hasOwnProperty(h) ? vals[h] : ''; })]);
     SpreadsheetApp.flush();
     try { syncLeadFromCouple_(token); } catch (leadErr) {}
-    return json_({ ok: true, token: token, link: link, slug: slug });
+    created = { ok: true, token: token, link: link, slug: slug };
   } finally {
     lock.releaseLock();
   }
+  if (created && created.token) pushCoupleToCache_(created.token);
+  return json_(created);
 }
 
 function payKey_(name) {
@@ -2862,6 +2875,7 @@ function adminSetStatus_(body) {
     logChanges_(couple.token, couple.names, 'Anders', diffRows_(headers, beforeRow, afterRow));
   }
   try { syncLeadFromCouple_(couple.token); } catch (leadErr) {}
+  pushCoupleToCache_(couple.token);
   return json_({ ok: true });
 }
 
@@ -2905,19 +2919,27 @@ function writePlannerFields_(token, incoming) {
 function adminDeleteCouple_(body) {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
+  var deletedToken = '';
+  var missing = false;
   try {
     var couple = findCouple_(body.token);
-    if (!couple) return json_({ ok: false, error: 'missing_couple' });
-    var token = couple.token;
-    var psh = sheet_(PLANNER_SHEET, PLANNER_HEADERS);
-    var hit = findByToken_(psh, token);
-    if (hit) psh.deleteRow(hit.row);
-    couple = findCouple_(token);
-    if (couple) couple.sheet.deleteRow(couple.row);
-    return json_({ ok: true });
+    if (!couple) {
+      missing = true;
+    } else {
+      var token = couple.token;
+      var psh = sheet_(PLANNER_SHEET, PLANNER_HEADERS);
+      var hit = findByToken_(psh, token);
+      if (hit) psh.deleteRow(hit.row);
+      couple = findCouple_(token);
+      if (couple) couple.sheet.deleteRow(couple.row);
+      deletedToken = token;
+    }
   } finally {
     lock.releaseLock();
   }
+  if (missing) return json_({ ok: false, error: 'missing_couple' });
+  if (deletedToken) pushCoupleToCache_(deletedToken, { deleted: true });
+  return json_({ ok: true });
 }
 
 function listThumb_(url) {
@@ -2981,6 +3003,7 @@ function completePastBookings_() {
   var values = sh.getRange(2, 1, count, headers.length).getValues();
   var display = sh.getRange(2, 1, count, headers.length).getDisplayValues();
   var wrote = false;
+  var touchedTokens = [];
   for (var i = 0; i < values.length; i++) {
     if (closedCol >= 0 && norm_(values[i][closedCol]) === 'closed') continue;
     if (leadStage_(values[i][statusCol]) !== 'Booked') continue;
@@ -2988,9 +3011,11 @@ function completePastBookings_() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= today) continue;
     sh.getRange(i + 2, statusCol + 1).setValue('Completed');
     try { syncLeadFromCouple_(String(values[i][0] || '').trim()); } catch (leadErr) {}
+    touchedTokens.push(String(values[i][0] || '').trim());
     wrote = true;
   }
   if (wrote) SpreadsheetApp.flush();
+  pushCouplesToCache_(touchedTokens);
 }
 
 function plannerPhotoUrls_() {
@@ -3838,6 +3863,7 @@ function applyContractPaymentFieldsForDraft_(input, plan) {
   if (!payload.eventType && plan && plan.eventType) payload.eventType = plan.eventType;
   if (!payload.eventDate && plan && plan.eventIso) payload.eventDate = plan.eventIso;
   applyContractPaymentFields_(couple.sheet, couple.row, payload);
+  pushCoupleToCache_(couple.token);
 }
 
 /**
@@ -3909,6 +3935,7 @@ function applyBrochurePipeline_(body) {
   }
 
   try { syncLeadFromCouple_(token); } catch (leadErr) {}
+  pushCoupleToCache_(token);
 }
 
 /**
@@ -5625,6 +5652,7 @@ function contactInquiry_(body) {
     Logger.log('contactInquiry_: draft or notification failed: ' + (mailErr && mailErr.message ? mailErr.message : mailErr));
   }
 
+  pushCoupleToCache_(parsed.token);
   return {
     ok: true,
     token: parsed.token,
@@ -6204,6 +6232,7 @@ function syncRepliedInquiries() {
   var checked = 0;
   var moved = 0;
   var errors = 0;
+  var touchedTokens = [];
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
   var sh = ss.getSheetByName(COUPLES_SHEET);
   if (!sh) {
@@ -6251,6 +6280,7 @@ function syncRepliedInquiries() {
       if (!next) continue;
       advanceSyncedLeadStage_(sh, couple, statusCol, stageDateCol, next);
       moved++;
+      if (couple.token) touchedTokens.push(couple.token);
     } catch (err) {
       errors++;
       Logger.log('syncRepliedInquiries: row ' + couple.row + ' failed: ' + (err && err.message ? err.message : err));
@@ -6258,7 +6288,9 @@ function syncRepliedInquiries() {
   }
 
   Logger.log('syncRepliedInquiries: checked ' + checked + ', moved ' + moved + (errors ? ', errors ' + errors : ''));
-  return finishScheduledSync_({ ok: true, checked: checked, moved: moved });
+  var result = finishScheduledSync_({ ok: true, checked: checked, moved: moved });
+  pushCouplesToCache_(touchedTokens);
+  return result;
 }
 
 function finishScheduledSync_(result) {
@@ -7352,6 +7384,7 @@ function syncSignedContractsUnlocked_() {
   var skipped = 0;
   var errors = 0;
   var pending = [];
+  var touchedTokens = [];
   try {
     pending = collectUnprocessedSignedContractMessages_(processed);
   } catch (err) {
@@ -7417,6 +7450,7 @@ function syncSignedContractsUnlocked_() {
       rememberProcessedId_(PROCESSED_ESIGN_MSG_IDS, id);
       processed[id] = true;
       saved++;
+      if (token) touchedTokens.push(token);
     } catch (err) {
       errors++;
       Logger.log('syncSignedContracts_: message ' + id + ' failed: ' + (err && err.message ? err.message : err));
@@ -7424,6 +7458,7 @@ function syncSignedContractsUnlocked_() {
   }
 
   Logger.log('syncSignedContracts_: checked ' + checked + ', saved ' + saved + ', skipped ' + skipped + (errors ? ', errors ' + errors : ''));
+  pushCouplesToCache_(touchedTokens);
   return { ok: errors === 0, checked: checked, saved: saved, skipped: skipped, errors: errors };
 }
 
@@ -7509,6 +7544,7 @@ function syncSentContractsUnlocked_() {
   var skipped = 0;
   var errors = 0;
   var pending = [];
+  var touchedTokens = [];
   try {
     pending = collectUnprocessedSentContractMessages_(processed);
   } catch (err) {
@@ -7539,8 +7575,11 @@ function syncSentContractsUnlocked_() {
         skipped++;
         continue;
       }
-      if (advanceCoupleToContractSent_(couple)) moved++;
-      else skipped++;
+      if (advanceCoupleToContractSent_(couple)) {
+        moved++;
+        var sentToken = coupleRowFields_(couple.sheet, couple.row).txt('Token');
+        if (sentToken) touchedTokens.push(sentToken);
+      } else skipped++;
       rememberProcessedId_(PROCESSED_ESIGN_SENT_MSG_IDS, id);
       processed[id] = true;
     } catch (err) {
@@ -7550,6 +7589,7 @@ function syncSentContractsUnlocked_() {
   }
 
   Logger.log('syncSentContracts_: checked ' + checked + ', moved ' + moved + ', skipped ' + skipped + (errors ? ', errors ' + errors : ''));
+  pushCouplesToCache_(touchedTokens);
   return { ok: errors === 0, checked: checked, moved: moved, skipped: skipped, errors: errors };
 }
 
@@ -7691,6 +7731,7 @@ function applyPaidRetainer_(record) {
     }
   }
   if (record.email) draftCoupleReply_(record.email, retainerReceivedDraftBodies_(record.names, record.token, record));
+  if (record.token) pushCoupleToCache_(record.token);
 }
 
 function applyPaidBalance_(record) {
@@ -7702,6 +7743,7 @@ function applyPaidBalance_(record) {
   var retainerPaid = record.retainerPaid || yesFlag_(coupleRowFields_(sh, row).get('Retainer paid'));
   if (retainerPaid) putCoupleField_(sh, row, 'Total fee paid', 'Yes');
   SpreadsheetApp.flush();
+  if (record.token) pushCoupleToCache_(record.token);
 }
 
 function readPendingPayments_() {
@@ -7804,6 +7846,7 @@ function applyStripeCheckoutSession_(session) {
     if (id) rememberProcessedId_(PROCESSED_STRIPE_SESSION_IDS, id);
     SpreadsheetApp.flush();
   }
+  if (state === 'paid' || state === 'pending' || state === 'failed') pushCoupleToCache_(token);
   return state;
 }
 
@@ -7845,10 +7888,19 @@ function refreshCoupleStripePayments_(couple) {
     }
   }
   var record = coupleCheckoutRecord_(token);
-  if (!record) return updated;
-  if (record.retainerPaid && (record.balancePaid || !(record.balance > 0))) return updated;
+  if (!record) {
+    if (updated) pushCoupleToCache_(token);
+    return updated;
+  }
+  if (record.retainerPaid && (record.balancePaid || !(record.balance > 0))) {
+    if (updated) pushCoupleToCache_(token);
+    return updated;
+  }
   var list = stripeApi_('get', '/v1/checkout/sessions?limit=50&expand[]=data.payment_intent', secret);
-  if (list.code < 200 || list.code >= 300 || !list.body) return updated;
+  if (list.code < 200 || list.code >= 300 || !list.body) {
+    if (updated) pushCoupleToCache_(token);
+    return updated;
+  }
   var sessions = Array.isArray(list.body.data) ? list.body.data : [];
   for (var s = 0; s < sessions.length; s++) {
     var session = sessions[s] || {};
@@ -7859,6 +7911,7 @@ function refreshCoupleStripePayments_(couple) {
       updated = true;
     }
   }
+  if (updated) pushCoupleToCache_(token);
   return updated;
 }
 
@@ -7877,6 +7930,7 @@ function confirmStripeCheckout_(body) {
   if (!session) return { ok: false, error: 'confirm_failed' };
   if (stripeSessionToken_(session) !== token) return { ok: false, error: 'invalid_session' };
   var state = applyStripeCheckoutSession_(session);
+  if (state === 'paid' || state === 'pending' || state === 'failed') pushCoupleToCache_(token);
   var couple = findCouple_(token);
   return {
     ok: true,
@@ -7905,6 +7959,7 @@ function syncStripePayments_() {
   var paid = 0;
   var pending = 0;
   var errors = 0;
+  var touchedTokens = [];
   for (var i = 0; i < sessions.length; i++) {
     var session = sessions[i] || {};
     var id = String(session.id || '').trim();
@@ -7914,6 +7969,8 @@ function syncStripePayments_() {
     checked++;
     try {
       applyStripeCheckoutSession_(session);
+      var sessionToken = stripeSessionToken_(session);
+      if (sessionToken) touchedTokens.push(sessionToken);
       if (state === 'paid') paid++;
       if (state === 'pending') pending++;
     } catch (err) {
@@ -7922,11 +7979,229 @@ function syncStripePayments_() {
     }
   }
   Logger.log('syncStripePayments_: checked ' + checked + ', paid ' + paid + ', pending ' + pending + (errors ? ', errors ' + errors : ''));
+  pushCouplesToCache_(touchedTokens);
   return { ok: errors === 0, checked: checked, paid: paid, pending: pending, errors: errors };
 }
 
 /** On-demand helper for the Apps Script editor. Does not send email. */
 function syncStripePayments() {
   return syncStripePayments_();
+}
+
+/* ---------- Postgres cache sync ---------- */
+
+var CACHE_SYNC_ORIGIN = 'https://pipeline-cache.apps.grok.bot';
+
+function cacheWebhookSecret_() {
+  try {
+    return String(PropertiesService.getScriptProperties().getProperty('SYNC_WEBHOOK_SECRET') || '').trim();
+  } catch (err) {
+    return '';
+  }
+}
+
+function cacheLog_(message) {
+  try { Logger.log(message); } catch (ignore) {}
+}
+
+/** POST JSON to the Postgres cache. Never throws. */
+function postCacheWebhook_(path, payload) {
+  var secret = cacheWebhookSecret_();
+  if (!secret) return;
+  try {
+    var response = UrlFetchApp.fetch(CACHE_SYNC_ORIGIN + path, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + secret },
+      payload: JSON.stringify(payload || {}),
+      muteHttpExceptions: true
+    });
+    var code = 0;
+    try { code = response && response.getResponseCode ? response.getResponseCode() : 0; } catch (codeErr) { code = 0; }
+    if (code < 200 || code >= 300) {
+      cacheLog_('cache sync ' + path + ' returned HTTP ' + code);
+    }
+  } catch (err) {
+    cacheLog_('cache sync ' + path + ' failed: ' + (err && err.message ? err.message : err));
+  }
+}
+
+/**
+ * One couple in the same shape adminList_() returns inside couples[],
+ * including overlaid Lead tracking stage fields.
+ */
+function cacheCoupleRecord_(token) {
+  var couple = findCouple_(token);
+  if (!couple) return null;
+  var sh = couplesSheet_();
+  var headers = headerRow_(sh);
+  var row = sh.getRange(couple.row, 1, 1, headers.length).getValues()[0];
+  var display = sh.getRange(couple.row, 1, 1, headers.length).getDisplayValues()[0];
+  var get = function (h) { var i = headers.indexOf(h); return i === -1 ? '' : row[i]; };
+  var txt = function (h) { var i = headers.indexOf(h); return i === -1 ? '' : String(display[i] == null ? '' : display[i]).trim(); };
+  var dateCol = headers.indexOf('Event Date');
+  var date = dayOf_(get('Event Date'), dateCol === -1 ? '' : display[dateCol]);
+  var summary = coupleSummary_(get, txt, date);
+  summary.photo = '';
+  var maps = plannerListMaps_();
+  summary.fields = maps.fieldsByToken[norm_(summary.token)] || {};
+  summary.photoKey = photoKey_(maps.photoUrlsByToken[norm_(summary.token)] || '');
+  overlayLeadStages_([summary]);
+  return summary;
+}
+
+/**
+ * Push one couple to Postgres. Reads SYNC_WEBHOOK_SECRET from Script Properties
+ * and silently no-ops when it is unset. Never throws, so callers stay intact.
+ */
+function pushCoupleToCache_(token, options) {
+  try {
+    var secret = cacheWebhookSecret_();
+    token = String(token || '').trim();
+    if (!secret || !token) return;
+    if (options && options.deleted === true) {
+      postCacheWebhook_('/api/sync/couple', { token: token, deleted: true });
+      return;
+    }
+    var couple = cacheCoupleRecord_(token);
+    if (!couple) {
+      postCacheWebhook_('/api/sync/couple', { token: token, deleted: true });
+      return;
+    }
+    postCacheWebhook_('/api/sync/couple', {
+      token: token,
+      couple: couple,
+      fields: plannerFieldsFor_(token)
+    });
+  } catch (err) {
+    cacheLog_('pushCoupleToCache_ failed: ' + (err && err.message ? err.message : err));
+  }
+}
+
+/** Deduplicate tokens from a list, Set, or object and push each one. */
+function pushCouplesToCache_(tokens) {
+  try {
+    if (!cacheWebhookSecret_()) return;
+    var items = [];
+    if (!tokens) return;
+    if (typeof tokens.forEach === 'function' && typeof tokens.add === 'function') {
+      tokens.forEach(function (value) { items.push(value); });
+    } else if (Object.prototype.toString.call(tokens) === '[object Array]') {
+      items = tokens;
+    } else if (typeof tokens === 'object') {
+      Object.keys(tokens).forEach(function (key) {
+        items.push(tokens[key] === true ? key : tokens[key]);
+      });
+    }
+    var seen = {};
+    var unique = [];
+    for (var i = 0; i < items.length; i++) {
+      var token = String(items[i] || '').trim();
+      var key = norm_(token);
+      if (!key || seen[key]) continue;
+      seen[key] = true;
+      unique.push(token);
+    }
+    for (var n = 0; n < unique.length; n++) pushCoupleToCache_(unique[n]);
+  } catch (err) {
+    cacheLog_('pushCouplesToCache_ failed: ' + (err && err.message ? err.message : err));
+  }
+}
+
+/** Ask the cache to pull the live Sheet. Used after Lead sources / Lead tracking edits. */
+function triggerFullCachePull_() {
+  try {
+    if (!cacheWebhookSecret_()) return;
+    postCacheWebhook_('/api/sync/pull', {});
+  } catch (err) {
+    cacheLog_('triggerFullCachePull_ failed: ' + (err && err.message ? err.message : err));
+  }
+}
+
+function cacheSheetTokens_(sheet, startRow, numRows) {
+  var tokens = [];
+  var first = Math.max(startRow, 2);
+  var last = startRow + numRows - 1;
+  if (!sheet || last < first) return tokens;
+  for (var row = first; row <= last; row++) {
+    var token = '';
+    try { token = String(sheet.getRange(row, 1).getDisplayValue() || '').trim(); } catch (err) { token = ''; }
+    if (!token) {
+      try { token = String(sheet.getRange(row, 1).getValue() || '').trim(); } catch (valueErr) { token = ''; }
+    }
+    if (token) tokens.push(token);
+  }
+  return tokens;
+}
+
+/**
+ * Installable onEdit handler. Simple onEdit cannot call UrlFetchApp.
+ * Couples / Planner row edits push that token. Lead sources, Lead tracking,
+ * or a multi-row edit without a token triggers a full pull.
+ */
+function onSheetEditSyncCache(e) {
+  try {
+    if (!e || !e.range) return;
+    var sheet = e.range.getSheet();
+    if (!sheet) return;
+    var name = String(sheet.getName() || '');
+    if (name === LEAD_SOURCES_TAB || name === 'Lead sources') {
+      try { CacheService.getScriptCache().remove(LEAD_SOURCES_CACHE_KEY); } catch (cacheErr) {}
+      triggerFullCachePull_();
+      return;
+    }
+    if (name === LEAD_TRACKING_TAB || name === 'Lead tracking') {
+      triggerFullCachePull_();
+      return;
+    }
+    if (name !== COUPLES_SHEET && name !== PLANNER_SHEET) return;
+    var startRow = e.range.getRow();
+    var numRows = e.range.getNumRows();
+    var tokens = cacheSheetTokens_(sheet, startRow, numRows);
+    if (numRows === 1 && tokens.length === 1) {
+      pushCoupleToCache_(tokens[0]);
+      return;
+    }
+    if (tokens.length) {
+      pushCouplesToCache_(tokens);
+      return;
+    }
+    if (numRows > 1 || startRow > 1) triggerFullCachePull_();
+  } catch (err) {
+    cacheLog_('onSheetEditSyncCache failed: ' + (err && err.message ? err.message : err));
+  }
+}
+
+function cacheSyncTriggerInstalled_(sourceId) {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    var trigger = triggers[i];
+    if (trigger.getHandlerFunction() !== 'onSheetEditSyncCache') continue;
+    var triggerSource = '';
+    try { triggerSource = String(trigger.getTriggerSourceId() || ''); } catch (err) { triggerSource = ''; }
+    if (!sourceId || !triggerSource || triggerSource === String(sourceId)) return true;
+  }
+  return false;
+}
+
+function installCacheSyncTriggerFor_(spreadsheetId) {
+  if (!spreadsheetId || cacheSyncTriggerInstalled_(spreadsheetId)) return;
+  ScriptApp.newTrigger('onSheetEditSyncCache').forSpreadsheet(spreadsheetId).onEdit().create();
+}
+
+/**
+ * Idempotent installer for the cache onEdit trigger. Safe to run once from
+ * the Apps Script editor. Installs on the Planner spreadsheet, and also on
+ * the Lead sources and Lead tracking spreadsheets so those manual edits sync.
+ */
+function installCacheSyncTriggers() {
+  installCacheSyncTriggerFor_(SPREADSHEET_ID);
+  try { installCacheSyncTriggerFor_(LEAD_SOURCES_ID); } catch (leadSourcesErr) {
+    cacheLog_('installCacheSyncTriggers: Lead sources trigger failed: ' + (leadSourcesErr && leadSourcesErr.message ? leadSourcesErr.message : leadSourcesErr));
+  }
+  try { installCacheSyncTriggerFor_(LEAD_TRACKING_ID); } catch (leadTrackingErr) {
+    cacheLog_('installCacheSyncTriggers: Lead tracking trigger failed: ' + (leadTrackingErr && leadTrackingErr.message ? leadTrackingErr.message : leadTrackingErr));
+  }
+  cacheLog_('Installed onSheetEditSyncCache for Planner, Lead sources, and Lead tracking.');
 }
 
