@@ -5,6 +5,12 @@
 export const PLANNER_API_URL =
   'https://script.google.com/macros/s/AKfycbweDhJdOC9RAn3TFy2G9ez4W0vyaMWF4MyNoyyE3KZvxLd0M8mZD-58X9ez9PqEf45GDQ/exec'
 
+/** Apps Script URL used by Pipeline and the client planner. Same deployment as PLANNER_API_URL. */
+export const SCRIPT_URL = PLANNER_API_URL
+
+/** Grok Build Postgres cache. Pipeline and /planner/ read here first, then fall back to SCRIPT_URL. */
+export const CACHE_API_URL = 'https://pipeline-cache.apps.grok.bot/api/script'
+
 /** Apex site. Planner links always use this, not whatever host opened the pipeline. */
 export const SITE_ORIGIN = 'https://andershyattmusic.com'
 

@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
+import { CACHE_API_URL } from '../planner/config.ts'
 import { LIST_TIMEOUT_MS, SCRIPT_TIMEOUT_MS, isScriptTimeout } from '../planner/scriptFetch.ts'
 import { adminDeleteCouple, adminList } from './api.ts'
 
-function hangUntilAbort(_input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input
+  if (input instanceof URL) return input.href
+  return input.url
+}
+
+function hangUntilAbort(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  if (urlOf(input).startsWith(CACHE_API_URL)) {
+    return Promise.reject(new TypeError('Failed to fetch'))
+  }
   return new Promise((_resolve, reject) => {
     const signal = init?.signal
     if (!signal) return
@@ -34,6 +44,7 @@ test('adminList waits for the longer list timeout', async () => {
         settled = reason
       },
     )
+    await flushMicrotasks()
     mock.timers.tick(SCRIPT_TIMEOUT_MS)
     await flushMicrotasks()
     assert.equal(settled, undefined)
@@ -60,6 +71,7 @@ test('pipeline mutations still use the shorter default timeout', async () => {
         settled = reason
       },
     )
+    await flushMicrotasks()
     mock.timers.tick(SCRIPT_TIMEOUT_MS - 1)
     await flushMicrotasks()
     assert.equal(settled, undefined)
