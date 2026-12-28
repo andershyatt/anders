@@ -3777,6 +3777,69 @@ function brochureLeadStage_(token, coupleStage) {
   return stage;
 }
 
+function brochureFeeBlank_(sh, row, col) {
+  return !String(sh.getRange(row, col + 1).getDisplayValue() || '').trim();
+}
+
+function putBrochureFeeIfBlank_(sh, headers, row, name, amount) {
+  if (amount === null || amount === undefined || !isFinite(amount)) return;
+  var col = headers.indexOf(name);
+  if (col < 0) return;
+  if (!brochureFeeBlank_(sh, row, col)) return;
+  sh.getRange(row, col + 1).setValue(Math.round(amount));
+}
+
+/**
+ * Write Total fee / Retainer / Balance from the same amounts as the contract draft.
+ * Blank cells only, so a later Pipeline edit stays put. Paid flags are left alone.
+ * Balance due date is filled only when that column already exists and is blank;
+ * /pay/ charges from Retainer and Balance, and the planner shows the due date when present.
+ */
+function applyContractPaymentFields_(sh, row, input) {
+  input = input || {};
+  ensureHeaders_(sh, ['Total fee', 'Retainer', 'Balance']);
+  var headers = headerRow_(sh);
+  var amounts = contractPaymentAmounts_(input);
+  putBrochureFeeIfBlank_(sh, headers, row, 'Total fee', amounts.total);
+  putBrochureFeeIfBlank_(sh, headers, row, 'Retainer', amounts.retainer);
+  putBrochureFeeIfBlank_(sh, headers, row, 'Balance', amounts.balance);
+
+  var dueCol = headers.indexOf('Balance due date');
+  if (dueCol < 0 || !brochureFeeBlank_(sh, row, dueCol)) return;
+  var eventIso = contractIso_(input.eventDate);
+  var eventType = contractText_(input.eventType);
+  if (!eventType) {
+    var typeCol = headers.indexOf('Event Type');
+    if (typeCol >= 0) eventType = String(sh.getRange(row, typeCol + 1).getDisplayValue() || '').trim();
+    if (!eventType) {
+      var gigCol = headers.indexOf('Gig type');
+      if (gigCol >= 0) eventType = String(sh.getRange(row, gigCol + 1).getDisplayValue() || '').trim();
+    }
+  }
+  var due = contractText_(input.finalBalanceDueDate) || contractDefaultBalanceDue_(eventIso, eventType);
+  if (!due) return;
+  sh.getRange(row, dueCol + 1).setNumberFormat('@');
+  sh.getRange(row, dueCol + 1).setValue(due);
+}
+
+/** Find the Couples row for a contract draft and copy its payment amounts onto blank fee cells. */
+function applyContractPaymentFieldsForDraft_(input, plan) {
+  input = input || {};
+  if (input.lookup === false) return;
+  var couple = null;
+  var token = String(input.token || '').trim();
+  if (token) couple = findCouple_(token);
+  if (!couple && plan && plan.names && plan.eventIso) {
+    couple = findCoupleByNameAndDate_(plan.names, plan.eventIso);
+  }
+  if (!couple) return;
+  var payload = {};
+  for (var k in input) if (Object.prototype.hasOwnProperty.call(input, k)) payload[k] = input[k];
+  if (!payload.eventType && plan && plan.eventType) payload.eventType = plan.eventType;
+  if (!payload.eventDate && plan && plan.eventIso) payload.eventDate = plan.eventIso;
+  applyContractPaymentFields_(couple.sheet, couple.row, payload);
+}
+
 /**
  * After a tokenized brochure submit, copy edited Basic details onto the Couples row
  * and advance Inquiry / Follow up / Brochure sent cards to Brochure submitted.
@@ -3788,7 +3851,7 @@ function applyBrochurePipeline_(body) {
   if (!couple) return;
 
   var sh = couplesSheet_();
-  ensureHeaders_(sh, ['Client email', 'Client full name', 'Partner full name', 'Partner name', 'Stage date', 'Venue Address', 'Guest Count', 'Total fee']);
+  ensureHeaders_(sh, ['Client email', 'Client full name', 'Partner full name', 'Partner name', 'Stage date', 'Venue Address', 'Guest Count', 'Total fee', 'Retainer', 'Balance']);
   var headers = headerRow_(sh);
   var row = couple.row;
 
@@ -3832,14 +3895,8 @@ function applyBrochurePipeline_(body) {
     brochurePut_(sh, headers, row, 'Partner name', partner2);
   }
 
-  var feeCol = headers.indexOf('Total fee');
-  if (feeCol >= 0) {
-    var currentFee = String(sh.getRange(row, feeCol + 1).getDisplayValue() || '').trim();
-    var total = Number(body.estimateTotal);
-    if (!currentFee && body.estimateTotal != null && body.estimateTotal !== '' && isFinite(total)) {
-      sh.getRange(row, feeCol + 1).setValue(Math.round(total));
-    }
-  }
+  applyContractPaymentFields_(sh, row, body);
+  headers = headerRow_(sh);
 
   var stage = brochureLeadStage_(token, couple.bookingStatus);
   if (stage === 'Inquiry' || stage === 'Follow up' || stage === 'Brochure sent') {
@@ -4496,6 +4553,16 @@ function contractNum_(value) {
   return isFinite(n) ? n : null;
 }
 
+/** Same total / retainer / remaining balance that contractValues_ puts on the draft. */
+function contractPaymentAmounts_(input) {
+  input = input || {};
+  var total = contractNum_(input.estimateTotal != null && input.estimateTotal !== '' ? input.estimateTotal : input.totalAmount);
+  var retainer = contractNum_(input.retainer != null && input.retainer !== '' ? input.retainer : input.retainerAmount);
+  var balance = contractNum_(input.balanceAmount);
+  if (balance === null && total !== null && retainer !== null) balance = total - retainer;
+  return { total: total, retainer: retainer, balance: balance };
+}
+
 // 4000 -> "4,000"; 5750.5 -> "5,750.50". Never includes "$" (templates already print it).
 function contractAmount_(value) {
   var n = contractNum_(value);
@@ -4726,10 +4793,10 @@ function contractValues_(input, options) {
     if (contractNum_(input.pbAmount) !== null) pbAmount = contractAmount_(input.pbAmount);
   }
 
-  var total = contractNum_(input.estimateTotal != null && input.estimateTotal !== '' ? input.estimateTotal : input.totalAmount);
-  var retainer = contractNum_(input.retainer != null && input.retainer !== '' ? input.retainer : input.retainerAmount);
-  var balance = contractNum_(input.balanceAmount);
-  if (balance === null && total !== null && retainer !== null) balance = total - retainer;
+  var amounts = contractPaymentAmounts_(input);
+  var total = amounts.total;
+  var retainer = amounts.retainer;
+  var balance = amounts.balance;
 
   // Final balance due: an explicit input wins. Otherwise weddings (and an
   // unspecified event type, which defaults to Wedding) are due one month before
@@ -5073,6 +5140,8 @@ function contractScanLeftovers_(doc) {
  *   setupMinutes, strikeMinutes, retainerDueDate, finalBalanceDueDate, bookingDate,
  *   agreementDate, overtimeRate, pbHours, pbAmount, pbPackageName,
  *   bookingFolderName, fileName, lookup (false skips the Couples sheet lookup).
+ * After the draft is created, blank Couples Retainer / Balance cells are filled
+ * from the same amounts written into the contract.
  * Returns { ok, url, docId, fileName, folderName, folderUrl, template, packageId,
  *           photoBoothSection, client2Removed, stillToFill, readyForSignature }.
  */
@@ -5111,6 +5180,11 @@ function generateContractDraft_(input) {
   }
   var proposalServicesFilled = contractFillProposalServices_(body, plan.proposalServices || []);
   doc.saveAndClose();
+
+  try { applyContractPaymentFieldsForDraft_(input, plan); }
+  catch (payErr) {
+    try { Logger.log('generateContractDraft_: Couples payment fields were not updated: ' + (payErr && payErr.message ? payErr.message : payErr)); } catch (ignorePay) {}
+  }
 
   var stillToFill = contractScanLeftovers_(doc);
   return {
