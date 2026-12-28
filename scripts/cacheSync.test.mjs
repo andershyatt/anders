@@ -251,6 +251,8 @@ test('pushCoupleToCache_ sends Bearer secret and { token, couple, fields } on up
   assert.equal(typeof body.couple.fields, 'object')
   assert.equal(body.fields.Names, 'Ada & Ben')
   assert.equal(body.fields.Venue, 'The Barn')
+  assert.equal(typeof body.payment, 'object')
+  assert.equal(body.payment.retainerPaid, false)
   assert.equal(body.deleted, undefined)
 })
 

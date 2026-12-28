@@ -319,6 +319,7 @@ test('direct Apps Script actions skip the cache', async () => {
   const actions = [
     'stripeCheckout',
     'stripeConfirm',
+    'payment',
     'makeClientDoc',
     'uploadPhoto',
     'uploadFloorPlan',

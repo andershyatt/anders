@@ -17,6 +17,7 @@ function loadContractApi() {
     Utilities: {
       formatDate(date, _tz, pattern) {
         if (pattern === 'yyyy-MM-dd') {
+          if (Math.abs(date.getTime() - Date.now()) < 5000) return '2026-12-28'
           return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate())
         }
         if (pattern === 'EEEE, MMMM d, yyyy') {
@@ -54,25 +55,35 @@ function draftValues(input) {
   )
 }
 
+const TODAY = '2026-12-01'
+
 test('wedding balance due is one month before the event, including month-end clamp', () => {
-  assert.equal(api.contractDefaultBalanceDue_('2027-06-12', 'Wedding'), '2027-05-12')
-  assert.equal(api.contractDefaultBalanceDue_('2027-03-31', 'Wedding'), '2027-02-28')
-  assert.equal(api.contractDefaultBalanceDue_('2028-03-31', 'Wedding'), '2028-02-29')
-  assert.equal(api.contractDefaultBalanceDue_('2027-05-31', 'Wedding'), '2027-04-30')
-  assert.equal(api.contractDefaultBalanceDue_('2027-01-15', 'Wedding'), '2026-12-15')
+  assert.equal(api.contractDefaultBalanceDue_('2027-06-12', 'Wedding', TODAY), '2027-05-12')
+  assert.equal(api.contractDefaultBalanceDue_('2027-03-31', 'Wedding', TODAY), '2027-02-28')
+  assert.equal(api.contractDefaultBalanceDue_('2028-03-31', 'Wedding', TODAY), '2028-02-29')
+  assert.equal(api.contractDefaultBalanceDue_('2027-05-31', 'Wedding', TODAY), '2027-04-30')
+  assert.equal(api.contractDefaultBalanceDue_('2027-01-15', 'Wedding', TODAY), '2026-12-15')
 })
 
 test('unspecified event type uses the wedding one-month default', () => {
-  assert.equal(api.contractDefaultBalanceDue_('2027-06-12', ''), '2027-05-12')
-  assert.equal(api.contractDefaultBalanceDue_('2027-06-12', null), '2027-05-12')
+  assert.equal(api.contractDefaultBalanceDue_('2027-06-12', '', TODAY), '2027-05-12')
+  assert.equal(api.contractDefaultBalanceDue_('2027-06-12', null, TODAY), '2027-05-12')
 })
 
 test('party and corporate events are due 14 days before the event', () => {
-  assert.equal(api.contractDefaultBalanceDue_('2027-06-12', 'Party'), '2027-05-29')
-  assert.equal(api.contractDefaultBalanceDue_('2027-06-12', 'Corporate Event'), '2027-05-29')
-  assert.equal(api.contractDefaultBalanceDue_('2027-03-10', 'Party'), '2027-02-24')
-  assert.equal(api.contractDefaultBalanceDue_('2028-03-10', 'Corporate Event'), '2028-02-25')
-  assert.equal(api.contractDefaultBalanceDue_('2027-01-10', 'Corporate'), '2026-12-27')
+  assert.equal(api.contractDefaultBalanceDue_('2027-06-12', 'Party', TODAY), '2027-05-29')
+  assert.equal(api.contractDefaultBalanceDue_('2027-06-12', 'Corporate Event', TODAY), '2027-05-29')
+  assert.equal(api.contractDefaultBalanceDue_('2027-03-10', 'Party', TODAY), '2027-02-24')
+  assert.equal(api.contractDefaultBalanceDue_('2028-03-10', 'Corporate Event', TODAY), '2028-02-25')
+  assert.equal(api.contractDefaultBalanceDue_('2027-01-10', 'Corporate', TODAY), '2026-12-27')
+})
+
+test('short-notice weddings use two weeks before, then Upon signing', () => {
+  assert.equal(api.contractDefaultBalanceDue_('2027-01-15', 'Wedding', '2026-12-15'), '2027-01-01')
+  assert.equal(api.contractDefaultBalanceDue_('2027-01-15', 'Wedding', '2026-12-20'), '2027-01-01')
+  assert.equal(api.contractDefaultBalanceDue_('2027-01-11', 'Wedding', '2026-12-28'), 'Upon signing')
+  assert.equal(api.contractDefaultBalanceDue_('2027-01-10', 'Party', '2026-12-27'), 'Upon signing')
+  assert.equal(api.contractDefaultBalanceDue_('2027-01-20', 'Corporate Event', '2027-01-06'), 'Upon signing')
 })
 
 test('missing or unparseable event dates do not invent a balance due date', () => {
@@ -116,13 +127,41 @@ test('an explicit finalBalanceDueDate is preserved', () => {
   assert.equal(text.values.FINAL_BALANCE_DUE_DATE, 'Upon signing')
 })
 
-test('short-notice weddings still get the one-month default', () => {
+test('short-notice weddings still get the one-month default when that date is still ahead', () => {
   const plan = draftValues({
     eventDate: '2027-06-12',
     eventType: 'Wedding',
     bookingDate: '2027-05-20',
   })
   assert.equal(plan.values.FINAL_BALANCE_DUE_DATE, 'May 12, 2027')
+})
+
+test('a drafted short-notice wedding writes the fallback due date onto the proposal cover', () => {
+  const twoWeeks = api.contractValues_(
+    {
+      packageId: 'ben',
+      coupleNames: 'Jack Prine & Sally Pine',
+      eventDate: '2027-01-15',
+      eventType: 'Wedding',
+      lookup: false,
+    },
+    { lookup: false },
+  )
+  const uponSigning = api.contractValues_(
+    {
+      packageId: 'ben',
+      coupleNames: 'Jack Prine & Sally Pine',
+      eventDate: '2027-01-11',
+      eventType: 'Wedding',
+      lookup: false,
+    },
+    { lookup: false },
+  )
+  assert.equal(api.contractTodayIso_(), '2026-12-28')
+  assert.equal(twoWeeks.values.FINAL_BALANCE_DUE_DATE, 'January 1, 2027')
+  assert.equal(twoWeeks.values.PROPOSAL_BALANCE_DUE, 'January 1, 2027, 2 weeks before your wedding')
+  assert.equal(uponSigning.values.FINAL_BALANCE_DUE_DATE, 'Upon signing')
+  assert.equal(uponSigning.values.PROPOSAL_BALANCE_DUE, 'Upon signing')
 })
 
 test('unparseable event dates leave the balance due placeholder empty', () => {

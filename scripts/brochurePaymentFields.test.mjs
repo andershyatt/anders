@@ -251,6 +251,41 @@ test('photo-booth-only brochure submit writes retainer and remaining balance', (
   assert.equal(mock.get('Balance'), 0)
 })
 
+test('short-notice brochure submits write the fallback balance due date', () => {
+  const api = loadApi()
+  const twoWeeks = mockCouplesSheet({
+    Token: 'short-notice',
+    'Couple Names': 'Jack Prine & Sally Pine',
+    'Event Date': '2027-01-15',
+    'Event Type': 'Wedding',
+    'Booking status': 'Brochure sent',
+  })
+  bindPipeline(api, twoWeeks)
+  api.applyBrochurePipeline_({
+    ...weddingBody,
+    token: 'short-notice',
+    coupleNames: 'Jack Prine & Sally Pine',
+    eventDate: '2027-01-15',
+  })
+  assert.equal(twoWeeks.get('Balance due date'), '2027-01-01')
+
+  const uponSigning = mockCouplesSheet({
+    Token: 'very-soon',
+    'Couple Names': 'Jack Prine & Sally Pine',
+    'Event Date': '2027-01-11',
+    'Event Type': 'Wedding',
+    'Booking status': 'Brochure sent',
+  })
+  bindPipeline(api, uponSigning)
+  api.applyBrochurePipeline_({
+    ...weddingBody,
+    token: 'very-soon',
+    coupleNames: 'Jack Prine & Sally Pine',
+    eventDate: '2027-01-11',
+  })
+  assert.equal(uponSigning.get('Balance due date'), 'Upon signing')
+})
+
 test('existing Pipeline fee edits and paid flags are left unchanged', () => {
   const api = loadApi()
   const mock = mockCouplesSheet({

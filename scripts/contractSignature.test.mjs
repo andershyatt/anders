@@ -59,6 +59,21 @@ function makeParagraph(text) {
     editAsText() {
       return edit
     },
+    setSpacingBefore() {
+      return paragraph
+    },
+    setSpacingAfter() {
+      return paragraph
+    },
+    setLineSpacing() {
+      return paragraph
+    },
+    setIndentStart() {
+      return paragraph
+    },
+    setIndentFirstLine() {
+      return paragraph
+    },
   }
   return paragraph
 }

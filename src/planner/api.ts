@@ -1,4 +1,4 @@
-import { fetchScript, LOAD_TIMEOUT_MS } from './scriptFetch'
+import { fetchScript, LOAD_TIMEOUT_MS, SCRIPT_URL } from './scriptFetch'
 import { normalizePlannerTime } from './format'
 import { ALL_SERVICES, type BookedServices, type PlannerBasics } from './fields'
 import { gigTypeOf, resolvedLockDays, type GigType } from './gigType'
@@ -258,12 +258,38 @@ function delay(ms: number): Promise<void> {
  * load is sent as a plain POST { action: 'load', c }, which the web app
  * accepts and which avoids a CORS preflight.
  */
+async function fetchScriptDirect(body: unknown): Promise<unknown | null> {
+  const response = await fetch(SCRIPT_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body),
+  })
+  return readJson(response)
+}
+
+/** Payment flags always come from Apps Script. Cache-first planner loads can lag a card payment. */
+export async function loadPlannerPayment(token: string): Promise<PlannerPayment | null> {
+  try {
+    const direct = asRecord(await fetchScriptDirect({ action: 'payment', c: token, token }))
+    if (direct?.ok === true) return parsePayment(direct.payment)
+    if (direct?.error === 'unknown_action' || direct == null) {
+      const loaded = parseLoad(await fetchScriptDirect({ action: 'load', c: token }))
+      return loaded?.ok ? loaded.payment : null
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
 export async function loadPlanner(token: string): Promise<PlannerLoadResult> {
   try {
     const response = await fetchScript({ action: 'load', c: token }, { timeoutMs: LOAD_TIMEOUT_MS })
     const parsed = parseLoad(await readJson(response))
-    if (parsed) return parsed
-    return { ok: false, error: 'server_error' }
+    if (!parsed) return { ok: false, error: 'server_error' }
+    if (!parsed.ok) return parsed
+    const livePayment = await loadPlannerPayment(token)
+    return livePayment ? { ...parsed, payment: livePayment } : parsed
   } catch {
     return { ok: false, error: 'server_error' }
   }
