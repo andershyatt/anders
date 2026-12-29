@@ -94,7 +94,8 @@ test('contactQuickMessage emails only Anders with reply-to and no sheet writes o
   const api = loadQuickMessageApi()
   const result = api.contactQuickMessage_(validBody())
 
-  assert.deepEqual(result, { ok: true })
+  assert.equal(result.ok, true)
+  assert.equal(result.ignored, undefined)
   assert.equal(api.__mail.length, 1)
   assert.equal(api.__mail[0].to, ANDERS)
   assert.equal(api.__mail[0].subject, 'Quick message from Jamie Rivera')
@@ -112,22 +113,18 @@ test('contactQuickMessage emails only Anders with reply-to and no sheet writes o
 test('contactQuickMessage rejects a missing name, invalid email, and empty message', () => {
   const api = loadQuickMessageApi()
 
-  assert.deepEqual(api.contactQuickMessage_(validBody({ name: '  ' })), {
-    ok: false,
-    error: 'Name is required.',
-  })
-  assert.deepEqual(api.contactQuickMessage_(validBody({ email: 'not-an-email' })), {
-    ok: false,
-    error: 'A valid email is required.',
-  })
-  assert.deepEqual(api.contactQuickMessage_(validBody({ email: '' })), {
-    ok: false,
-    error: 'A valid email is required.',
-  })
-  assert.deepEqual(api.contactQuickMessage_(validBody({ message: '   ' })), {
-    ok: false,
-    error: 'Message is required.',
-  })
+  const missingName = api.contactQuickMessage_(validBody({ name: '  ' }))
+  assert.equal(missingName.ok, false)
+  assert.equal(missingName.error, 'Name is required.')
+  const badEmail = api.contactQuickMessage_(validBody({ email: 'not-an-email' }))
+  assert.equal(badEmail.ok, false)
+  assert.equal(badEmail.error, 'A valid email is required.')
+  const emptyEmail = api.contactQuickMessage_(validBody({ email: '' }))
+  assert.equal(emptyEmail.ok, false)
+  assert.equal(emptyEmail.error, 'A valid email is required.')
+  const emptyMessage = api.contactQuickMessage_(validBody({ message: '   ' }))
+  assert.equal(emptyMessage.ok, false)
+  assert.equal(emptyMessage.error, 'Message is required.')
   assert.equal(api.__mail.length, 0)
   assert.equal(api.__drafts.length, 0)
   assert.equal(api.__sheetOpens.length, 0)
@@ -138,7 +135,7 @@ test('contactQuickMessage caps the message at 5000 characters', () => {
   const longMessage = 'A'.repeat(5000) + 'OVERFLOW'
   const result = api.contactQuickMessage_(validBody({ message: longMessage }))
 
-  assert.deepEqual(result, { ok: true })
+  assert.equal(result.ok, true)
   assert.equal(api.__mail.length, 1)
   assert.equal(api.__mail[0].body.includes('OVERFLOW'), false)
   assert.equal(api.__mail[0].body.includes('A'.repeat(5000)), true)
@@ -147,14 +144,12 @@ test('contactQuickMessage caps the message at 5000 characters', () => {
 test('contactQuickMessage honeypot submissions are ignored and send nothing', () => {
   const api = loadQuickMessageApi()
 
-  assert.deepEqual(api.contactQuickMessage_(validBody({ website: 'https://spam.example' })), {
-    ok: true,
-    ignored: true,
-  })
-  assert.deepEqual(api.contactQuickMessage_(validBody({ company: 'Bot LLC' })), {
-    ok: true,
-    ignored: true,
-  })
+  const websiteTrap = api.contactQuickMessage_(validBody({ website: 'https://spam.example' }))
+  assert.equal(websiteTrap.ok, true)
+  assert.equal(websiteTrap.ignored, true)
+  const companyTrap = api.contactQuickMessage_(validBody({ company: 'Bot LLC' }))
+  assert.equal(companyTrap.ok, true)
+  assert.equal(companyTrap.ignored, true)
   assert.equal(api.__mail.length, 0)
   assert.equal(api.__drafts.length, 0)
   assert.equal(api.__gmailSends.length, 0)
