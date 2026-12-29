@@ -43,3 +43,8 @@ test('photo booth field keys stay the same after the reorder', () => {
     ].sort(),
   )
 })
+
+test('photo booth schedule-a-call link uses the Google Calendar planning URL', () => {
+  const note = PHOTO_BOOTH_ITEMS.find((item) => item.kind === 'note' && item.href)
+  assert.equal(note && note.kind === 'note' ? note.href : '', 'https://calendar.app.google/eDaNw6DmHQ8dWAWdA')
+})
