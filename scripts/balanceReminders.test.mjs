@@ -92,9 +92,10 @@ function mockCouplesSheet(rows) {
   return sheet
 }
 
-function loadApi({ today = '2027-01-04', rows, enabled, gmailSearch } = {}) {
+function loadApi({ today = '2027-01-04', rows, enabled, gmailSearch, triggerError } = {}) {
   const drafts = []
   const headsUp = []
+  const triggerState = { listed: 0, created: [], deleted: 0 }
   const sheet = mockCouplesSheet(
     rows || [
       {
@@ -196,9 +197,15 @@ function loadApi({ today = '2027-01-04', rows, enabled, gmailSearch } = {}) {
     },
     ScriptApp: {
       getProjectTriggers() {
-        return []
+        triggerState.listed++
+        if (triggerError) throw new Error(triggerError)
+        return triggerState.created.map((handler) => ({
+          getHandlerFunction() {
+            return handler
+          },
+        }))
       },
-      newTrigger() {
+      newTrigger(handler) {
         return {
           timeBased() {
             return this
@@ -213,16 +220,19 @@ function loadApi({ today = '2027-01-04', rows, enabled, gmailSearch } = {}) {
             return this
           },
           create() {
+            triggerState.created.push(handler)
             return {}
           },
         }
       },
-      deleteTrigger() {},
+      deleteTrigger() {
+        triggerState.deleted++
+      },
     },
   }
   vm.createContext(context)
   vm.runInContext(source, context)
-  return { api: context, sheet, drafts, headsUp }
+  return { api: context, sheet, drafts, headsUp, props, triggerState }
 }
 
 function weddingRow(overrides = {}) {
@@ -435,4 +445,30 @@ test('paid, pending, and disabled rows do not create drafts', () => {
   const result = disabled.api.processBalanceReminders_('2027-01-04')
   assert.equal(result.disabled, true)
   assert.equal(disabled.drafts.length, 0)
+})
+
+test('the 1-minute contract trigger installs the balance reminder clock once', () => {
+  const env = loadApi()
+  env.api.syncSentContracts_ = () => ({ ok: true })
+  env.api.syncSignedContracts_ = () => ({ ok: true })
+
+  env.api.syncSignedContracts()
+  assert.deepEqual(env.triggerState.created, ['sendBalanceReminders'])
+  assert.equal(env.props.balanceReminderTriggerSpec, 'v1-daily-8-america-new-york')
+  assert.equal(env.triggerState.listed, 1)
+
+  env.api.syncSignedContracts()
+  assert.deepEqual(env.triggerState.created, ['sendBalanceReminders'])
+  assert.equal(env.triggerState.listed, 1)
+})
+
+test('a failed balance reminder trigger install stores the error and still syncs contracts', () => {
+  const env = loadApi({ triggerError: 'triggers unavailable' })
+  env.api.syncSentContracts_ = () => ({ ok: true, moved: 0 })
+  env.api.syncSignedContracts_ = () => ({ ok: true, saved: 0 })
+
+  const result = env.api.syncSignedContracts()
+  assert.equal(result.ok, true)
+  assert.match(String(env.props.balanceReminderTriggerError), /triggers unavailable/)
+  assert.deepEqual(env.triggerState.created, [])
 })

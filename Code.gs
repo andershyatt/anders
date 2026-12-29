@@ -7725,6 +7725,7 @@ function syncSignedContractsUnlocked_() {
  * as a backup.
  */
 function syncSignedContracts() {
+  try { ensureBalanceReminderTrigger_(); } catch (err) { rememberBalanceReminderTriggerError_(err); }
   var result = { ok: true, sentContracts: null, signedContracts: null };
   try {
     result.sentContracts = syncSentContracts_();
@@ -9503,22 +9504,21 @@ function balanceRemindersEnabled_() {
 }
 
 function installBalanceReminderTrigger() {
-  try { ensureBalanceReminderTrigger_(); }
-  catch (err) {
-    try { PropertiesService.getScriptProperties().setProperty('balanceReminderTriggerError', String(err)); } catch (ignore) {}
-  }
+  try { ensureBalanceReminderTrigger_(); } catch (err) { rememberBalanceReminderTriggerError_(err); }
+}
+
+function rememberBalanceReminderTriggerError_(err) {
+  try { PropertiesService.getScriptProperties().setProperty('balanceReminderTriggerError', String(err)); } catch (ignore) {}
 }
 
 function ensureBalanceReminderTrigger_() {
   var props = PropertiesService.getScriptProperties();
+  if (props.getProperty(BALANCE_REMINDER_TRIGGER_SPEC_PROP) === BALANCE_REMINDER_TRIGGER_SPEC) return;
   var triggers = ScriptApp.getProjectTriggers();
-  var found = false;
   for (var i = 0; i < triggers.length; i++) {
     if (triggers[i].getHandlerFunction() !== 'sendBalanceReminders') continue;
-    if (props.getProperty(BALANCE_REMINDER_TRIGGER_SPEC_PROP) === BALANCE_REMINDER_TRIGGER_SPEC) found = true;
-    else ScriptApp.deleteTrigger(triggers[i]);
+    ScriptApp.deleteTrigger(triggers[i]);
   }
-  if (found) return;
   ScriptApp.newTrigger('sendBalanceReminders')
     .timeBased()
     .everyDays(1)
@@ -9531,9 +9531,7 @@ function ensureBalanceReminderTrigger_() {
 
 /** Daily clock handler. Creates unsent Gmail drafts only; never emails clients. */
 function sendBalanceReminders() {
-  try { ensureBalanceReminderTrigger_(); } catch (err) {
-    try { PropertiesService.getScriptProperties().setProperty('balanceReminderTriggerError', String(err)); } catch (ignore) {}
-  }
+  try { ensureBalanceReminderTrigger_(); } catch (err) { rememberBalanceReminderTriggerError_(err); }
   return processBalanceReminders_(todayIso_());
 }
 
