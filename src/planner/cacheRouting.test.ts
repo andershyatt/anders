@@ -313,6 +313,22 @@ test('mutation does not fall back after a cache timeout', async () => {
   }
 })
 
+test('skipCache reads adminList from Apps Script even when the cache would answer', async () => {
+  const original = globalThis.fetch
+  const urls: string[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    urls.push(urlOf(input))
+    return jsonResponse({ ok: true, couples: [] })
+  }) as typeof fetch
+
+  try {
+    await fetchScript({ action: 'adminList', key: 'secret' }, { timeoutMs: LIST_TIMEOUT_MS, skipCache: true })
+    assert.deepEqual(urls, [SCRIPT_URL])
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
 test('direct Apps Script actions skip the cache', async () => {
   const original = globalThis.fetch
   const urls: string[] = []

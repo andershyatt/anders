@@ -35,6 +35,8 @@ export interface ScriptFetchOptions {
   timeoutMs?: number
   signal?: AbortSignal
   method?: 'GET' | 'POST'
+  /** Skip the Postgres cache and read Google Sheets through Apps Script. */
+  skipCache?: boolean
 }
 
 interface TimedFetchOptions {
@@ -226,13 +228,13 @@ export async function fetchScript(body: unknown, options: ScriptFetchOptions = {
     method,
   }
 
-  if (CACHE_READ_ACTIONS.has(action) || (method === 'GET' && action === 'load')) {
+  if (!options.skipCache && (CACHE_READ_ACTIONS.has(action) || (method === 'GET' && action === 'load'))) {
     const cached = await fetchCacheRead(body, timed)
     if (cached) return cached
     return timedFetch(SCRIPT_URL, body, { ...timed, method: 'POST', timeoutMs: scriptTimeout })
   }
 
-  if (CACHE_MUTATION_ACTIONS.has(action)) {
+  if (!options.skipCache && CACHE_MUTATION_ACTIONS.has(action)) {
     const mutationTimeout = options.timeoutMs ?? CACHE_MUTATION_TIMEOUT_MS
     const cached = await fetchCacheMutation(body, { ...timed, method: 'POST', timeoutMs: mutationTimeout })
     if (cached) return cached

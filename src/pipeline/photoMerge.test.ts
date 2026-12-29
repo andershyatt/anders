@@ -44,11 +44,32 @@ function couple(token: string, photo: string): PipelineCouple {
   }
 }
 
+function jpegDataUrl(width: number, height: number): string {
+  const bytes = Buffer.from([
+    0xff, 0xd8,
+    0xff, 0xc0, 0x00, 0x11, 0x08,
+    (height >> 8) & 0xff, height & 0xff,
+    (width >> 8) & 0xff, width & 0xff,
+    0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+    0xff, 0xd9,
+  ])
+  return `data:image/jpeg;base64,${bytes.toString('base64')}`
+}
+
+const SHARP = jpegDataUrl(1600, 1200)
+const TINY = jpegDataUrl(160, 120)
+
 test('list refresh keeps a cached thumbnail when the server omitted photos', () => {
   const cached = 'data:image/jpeg;base64,abc'
   assert.equal(keepCachedPhoto('', cached), cached)
   const merged = mergeCouplePhotos([couple('a', '')], [couple('a', cached)])
   assert.equal(merged[0]?.photo, cached)
+})
+
+test('list refresh does not replace a sharp card photo with a tiny cache thumbnail', () => {
+  assert.equal(keepCachedPhoto(TINY, SHARP), SHARP)
+  const merged = mergeCouplePhotos([couple('a', TINY)], [couple('a', SHARP)])
+  assert.equal(merged[0]?.photo, SHARP)
 })
 
 test('list refresh drops a cached thumbnail when the photo key changed', () => {
