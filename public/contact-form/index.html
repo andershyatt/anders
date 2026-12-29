@@ -202,8 +202,6 @@
   <section class="result" id="result" aria-live="polite">
     <h2>Thanks!</h2>
     <p>Your inquiry was saved. We’ll be in touch.</p>
-    <p class="status" id="saved-token"></p>
-    <button type="button" id="again">Fill it out again</button>
   </section>
 </main>
 <footer>Anders Hyatt Music</footer>
@@ -479,9 +477,6 @@
         var parsed = {};
         try { parsed = JSON.parse(text); } catch (err) { parsed = { ok: false }; }
         if (!parsed.ok) throw new Error(parsed.error || parsed.message || 'The inquiry was not saved.');
-        document.getElementById('saved-token').textContent = parsed.token
-          ? 'Pipeline token: ' + parsed.token + '. Open the Pipeline card to review the saved fields.'
-          : '';
         form.style.display = 'none';
         result.style.display = 'block';
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -494,22 +489,6 @@
       });
   });
 
-  document.getElementById('again').addEventListener('click', function () {
-    form.reset();
-    pickedVenueName = '';
-    hideVenueList();
-    setVenueStatus('');
-    venueCredit.hidden = true;
-    applyPrivateResidence();
-    showAddressField(false, false);
-    form.querySelectorAll('.invalid').forEach(function (f) { f.classList.remove('invalid'); });
-    formError.classList.add('hidden');
-    send.textContent = 'Send';
-    adapt();
-    refresh();
-    result.style.display = 'none';
-    form.style.display = 'block';
-  });
   applyPrivateResidence();
   adapt();
   refresh();

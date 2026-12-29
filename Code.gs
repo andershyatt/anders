@@ -7725,6 +7725,7 @@ function syncSignedContractsUnlocked_() {
  * as a backup.
  */
 function syncSignedContracts() {
+  try { ensureBalanceReminderTrigger_(); } catch (err) { rememberBalanceReminderTriggerError_(err); }
   var result = { ok: true, sentContracts: null, signedContracts: null };
   try {
     result.sentContracts = syncSentContracts_();
@@ -8466,7 +8467,6 @@ function installCacheSyncTriggers() {
   }
   cacheLog_('Installed onSheetEditSyncCache for Planner, Lead sources, and Lead tracking.');
 }
-
 
 /* ---------- Post-booking admin (CRM eSignature + Stripe) ---------- */
 
@@ -9486,3 +9486,363 @@ function postBookingAdminAction_(body) {
   if (!token) return json_({ ok: false, error: 'invalid_token' });
   return json_(runPostBookingAdmin_(token, mode));
 }
+
+/* ---------- Final balance reminder drafts (never sent to clients) ---------- */
+
+var BALANCE_REMINDERS_HEADER = 'Balance reminders';
+var BALANCE_REMINDERS_ENABLED_PROP = 'BALANCE_REMINDERS_ENABLED';
+var BALANCE_REMINDER_TRIGGER_SPEC = 'v1-daily-8-america-new-york';
+var BALANCE_REMINDER_TRIGGER_SPEC_PROP = 'balanceReminderTriggerSpec';
+
+function balanceRemindersEnabled_() {
+  var raw = '';
+  try { raw = String(PropertiesService.getScriptProperties().getProperty(BALANCE_REMINDERS_ENABLED_PROP) || '').trim(); }
+  catch (err) { raw = ''; }
+  if (!raw) return true;
+  var text = raw.toLowerCase();
+  return !(text === 'false' || text === '0' || text === 'no' || text === 'off');
+}
+
+function installBalanceReminderTrigger() {
+  try { ensureBalanceReminderTrigger_(); } catch (err) { rememberBalanceReminderTriggerError_(err); }
+}
+
+function rememberBalanceReminderTriggerError_(err) {
+  try { PropertiesService.getScriptProperties().setProperty('balanceReminderTriggerError', String(err)); } catch (ignore) {}
+}
+
+function ensureBalanceReminderTrigger_() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty(BALANCE_REMINDER_TRIGGER_SPEC_PROP) === BALANCE_REMINDER_TRIGGER_SPEC) return;
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() !== 'sendBalanceReminders') continue;
+    ScriptApp.deleteTrigger(triggers[i]);
+  }
+  ScriptApp.newTrigger('sendBalanceReminders')
+    .timeBased()
+    .everyDays(1)
+    .atHour(8)
+    .inTimezone('America/New_York')
+    .create();
+  props.setProperty(BALANCE_REMINDER_TRIGGER_SPEC_PROP, BALANCE_REMINDER_TRIGGER_SPEC);
+  props.deleteProperty('balanceReminderTriggerError');
+}
+
+/** Daily clock handler. Creates unsent Gmail drafts only; never emails clients. */
+function sendBalanceReminders() {
+  try { ensureBalanceReminderTrigger_(); } catch (err) { rememberBalanceReminderTriggerError_(err); }
+  return processBalanceReminders_(todayIso_());
+}
+
+function balanceReminderMonthDay_(iso) {
+  var value = contractIso_(iso);
+  if (!contractValidIso_(value)) return '';
+  var months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var parts = value.split('-');
+  return months[Number(parts[1]) - 1] + ' ' + Number(parts[2]);
+}
+
+function balanceReminderIsWedding_(eventType, gigType) {
+  var type = String(eventType || gigType || '').trim();
+  if (!type) return true;
+  return gigTypeOf_(type) === 'Wedding' || /^wedding/i.test(type);
+}
+
+function balanceReminderDueValue_(fields, todayIso) {
+  var stored = String(fields.txt('Balance due date') || fields.get('Balance due date') || '').trim();
+  if (/^upon signing$/i.test(stored)) return 'Upon signing';
+  var storedIso = contractIso_(stored);
+  if (contractValidIso_(storedIso)) return storedIso;
+  var eventIso = dayOf_(fields.get('Event Date'), fields.txt('Event Date'));
+  if (!contractValidIso_(eventIso)) eventIso = contractIso_(fields.txt('Event Date') || fields.get('Event Date'));
+  var eventType = fields.txt('Event Type') || fields.txt('Gig type') || 'Wedding';
+  var bookedIso = dayOf_(fields.get('Date booked'), fields.txt('Date booked'));
+  if (!contractValidIso_(bookedIso)) bookedIso = contractIso_(fields.txt('Date booked') || fields.get('Date booked'));
+  if (!contractValidIso_(bookedIso)) bookedIso = todayIso;
+  return contractDefaultBalanceDue_(eventIso, eventType, bookedIso);
+}
+
+function balanceReminderRecordHas_(recorded, kind) {
+  var text = String(recorded || '');
+  var re = new RegExp('(?:^|;\\s*)' + kind + ':');
+  return re.test(text);
+}
+
+function balanceReminderRecordAdd_(recorded, kind, stamp) {
+  var next = kind + ':' + stamp;
+  var current = String(recorded || '').trim();
+  return current ? current + '; ' + next : next;
+}
+
+/**
+ * Decide which reminder drafts to create for one Couples row.
+ * Pure scheduling: no Gmail or sheet writes.
+ */
+function balanceReminderPlan_(row, todayIso) {
+  var today = contractValidIso_(todayIso) ? todayIso : todayIso_();
+  var plan = { skip: true, reason: '', due: '', create7d: false, createDue: false, mark7dSkipped: false };
+  if (!row) {
+    plan.reason = 'missing';
+    return plan;
+  }
+  if (leadStage_(row.bookingStatus) !== 'Booked') {
+    plan.reason = 'not_booked';
+    return plan;
+  }
+  if (!(row.balance > 0)) {
+    plan.reason = 'no_balance';
+    return plan;
+  }
+  if (row.balancePaid) {
+    plan.reason = 'paid';
+    return plan;
+  }
+  if (row.balancePending) {
+    plan.reason = 'pending';
+    return plan;
+  }
+  var eventIso = contractIso_(row.eventDate) || String(row.eventDate || '').trim();
+  if (!contractValidIso_(eventIso) || eventIso < today) {
+    plan.reason = 'past_event';
+    return plan;
+  }
+  var due = String(row.due || '').trim();
+  plan.due = due;
+  if (!due) {
+    plan.reason = 'no_due';
+    return plan;
+  }
+  var recorded = String(row.reminders || '');
+  var firstSeen = !recorded;
+  var uponSigning = /^upon signing$/i.test(due);
+  var dueIso = uponSigning ? '' : (contractIso_(due) || due);
+  if (!uponSigning && !contractValidIso_(dueIso)) {
+    plan.reason = 'bad_due';
+    return plan;
+  }
+
+  var dueAlreadyPast = uponSigning || dueIso < today;
+  if (firstSeen && dueAlreadyPast) plan.mark7dSkipped = !balanceReminderRecordHas_(recorded, '7d');
+
+  if (!balanceReminderRecordHas_(recorded, '7d') && !plan.mark7dSkipped && !uponSigning) {
+    var weekBefore = contractAddDays_(dueIso, -7);
+    if (today >= weekBefore && today < dueIso) plan.create7d = true;
+  }
+
+  if (!balanceReminderRecordHas_(recorded, 'due')) {
+    if (uponSigning) plan.createDue = true;
+    else if (today >= dueIso) plan.createDue = true;
+  }
+
+  plan.skip = !plan.create7d && !plan.createDue && !plan.mark7dSkipped;
+  if (plan.skip) plan.reason = 'idle';
+  return plan;
+}
+
+function balanceReminderGreeting_(names, wedding) {
+  if (wedding) {
+    var firsts = coupleFirstNames_(names);
+    return firsts ? 'Hi ' + firsts + ',' : 'Hi,';
+  }
+  var first = firstNameOf_(names) || String(names || '').trim();
+  return first ? 'Hi ' + first + ',' : 'Hi,';
+}
+
+function balanceReminderAmount_(value) {
+  var amount = contractAmount_(value);
+  if (amount) return amount;
+  var n = paymentAmountDollars_(value);
+  return n ? contractAmount_(n) : String(value || '').replace(/^\$/, '');
+}
+
+function balanceReminderDraftBodies_(row, kind) {
+  var wedding = balanceReminderIsWedding_(row.eventType, row.gigType);
+  var greeting = balanceReminderGreeting_(row.names, wedding);
+  var amount = balanceReminderAmount_(row.balance);
+  var eventDay = balanceReminderMonthDay_(row.eventDate);
+  var dueDay = /^upon signing$/i.test(row.due) ? 'upon signing' : balanceReminderMonthDay_(row.due);
+  var occasion = wedding ? 'wedding' : 'event';
+  var link = couplePayLink_(row.token);
+  var payText = 'You can pay it HERE (' + link + ') by bank transfer (ACH) to save 1%, or by card or Apple Pay.';
+  var payHtml = 'You can pay it <a href="' + htmlEscape_(link) + '">HERE</a> by bank transfer (ACH) to save 1%, or by card or Apple Pay.';
+  var line;
+  if (kind === 'due') {
+    line = greeting.replace(/,$/, '') + ', just checking in on the final balance of $' + amount +
+      ' for your ' + occasion + ' on ' + eventDay + ', which was due today. ' + payText;
+  } else {
+    line = 'Just a friendly reminder that the final balance of $' + amount +
+      ' for your ' + occasion + ' on ' + eventDay + ' is due ' + dueDay + '. ' + payText;
+  }
+  var text = kind === 'due'
+    ? [line, '', 'Let me know if you have any questions!', '', 'Best,', 'Anders'].join('\n')
+    : [greeting, '', line, '', 'Let me know if you have any questions!', '', 'Best,', 'Anders'].join('\n');
+  var htmlLine;
+  if (kind === 'due') {
+    htmlLine = htmlEscape_(greeting.replace(/,$/, '')) + ', just checking in on the final balance of $' + htmlEscape_(amount) +
+      ' for your ' + occasion + ' on ' + htmlEscape_(eventDay) + ', which was due today. ' + payHtml;
+  } else {
+    htmlLine = 'Just a friendly reminder that the final balance of $' + htmlEscape_(amount) +
+      ' for your ' + occasion + ' on ' + htmlEscape_(eventDay) + ' is due ' + htmlEscape_(dueDay) + '. ' + payHtml;
+  }
+  var html = kind === 'due'
+    ? [htmlLine, '', 'Let me know if you have any questions!', '', 'Best,', 'Anders'].join('<br>')
+    : [htmlEscape_(greeting), '', htmlLine, '', 'Let me know if you have any questions!', '', 'Best,', 'Anders'].join('<br>');
+  var subject = wedding ? 'Final balance reminder' : 'Final balance reminder for your event';
+  return { text: text, html: html, subject: subject };
+}
+
+function createBalanceReminderDraft_(emails, bodies) {
+  var list = emails || [];
+  var primary = String(list[0] || '').trim();
+  var to = list.join(', ');
+  if (!primary) return { created: false };
+  try {
+    var thread = null;
+    try { thread = findCoupleConversationThread_(primary); }
+    catch (searchErr) {
+      Logger.log('balanceReminders_: Gmail thread search failed: ' + (searchErr && searchErr.message ? searchErr.message : searchErr));
+    }
+    var draft;
+    var options = bodies.html ? { htmlBody: bodies.html } : null;
+    if (thread) {
+      var last = lastNonDraftGmailMessage_(thread);
+      var threadEmails = [primary.toLowerCase()];
+      if (last && messageFromCouple_(last, threadEmails)) draft = options ? thread.createDraftReply(bodies.text, options) : thread.createDraftReply(bodies.text);
+      else draft = options ? thread.createDraftReplyAll(bodies.text, options) : thread.createDraftReplyAll(bodies.text);
+      draft = addressCoupleDraft_(draft, to, bodies.subject, bodies.text, bodies.html);
+    } else {
+      draft = options ? GmailApp.createDraft(to, bodies.subject, bodies.text, options) : GmailApp.createDraft(to, bodies.subject, bodies.text);
+    }
+    return { created: true, threaded: !!thread, url: gmailDraftOpenUrl_(draft) };
+  } catch (err) {
+    Logger.log('balanceReminders_: Gmail draft failed: ' + (err && err.message ? err.message : err));
+    return { created: false };
+  }
+}
+
+function notifyBalanceReminderDraft_(names, kind) {
+  var who = String(names || '').trim() || 'Couple';
+  var label = kind === 'due' ? 'due-date' : '7-day';
+  var line = who + ': a ' + label + ' final balance reminder draft is waiting.';
+  MailApp.sendEmail({
+    to: NOTIFY_EMAIL,
+    subject: 'Balance reminder draft: ' + who,
+    body: line
+  });
+}
+
+function processBalanceReminders_(todayIso) {
+  var today = contractValidIso_(todayIso) ? todayIso : todayIso_();
+  var result = { ok: true, checked: 0, drafted: 0, skipped: 0, errors: 0, disabled: false };
+  if (!balanceRemindersEnabled_()) {
+    result.disabled = true;
+    return result;
+  }
+  var lock = null;
+  try {
+    lock = LockService.getScriptLock();
+    if (lock && !lock.tryLock(5000)) {
+      Logger.log('balanceReminders_: skipped because another run holds the lock.');
+      result.locked = true;
+      return result;
+    }
+  } catch (lockErr) { lock = null; }
+
+  try {
+    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    var sh = ss.getSheetByName(COUPLES_SHEET);
+    if (!sh || sh.getLastRow() < 2) return result;
+    ensureHeaders_(sh, [BALANCE_REMINDERS_HEADER]);
+    var headers = headerRow_(sh);
+    var count = sh.getLastRow() - 1;
+    var values = sh.getRange(2, 1, count, headers.length).getValues();
+    var display = sh.getRange(2, 1, count, headers.length).getDisplayValues();
+    var reminderCol = headers.indexOf(BALANCE_REMINDERS_HEADER);
+
+    for (var i = 0; i < values.length; i++) {
+      result.checked++;
+      try {
+        var fields = {
+          headers: headers,
+          get: function (name) {
+            var col = headers.indexOf(name);
+            return col === -1 ? '' : values[i][col];
+          },
+          txt: function (name) {
+            var col = headers.indexOf(name);
+            return col === -1 ? '' : String(display[i][col] == null ? '' : display[i][col]).trim();
+          }
+        };
+        var recorded = fields.txt(BALANCE_REMINDERS_HEADER);
+        var row = {
+          token: fields.txt('Token'),
+          names: fields.txt('Couple Names'),
+          eventDate: dayOf_(fields.get('Event Date'), fields.txt('Event Date')) || fields.txt('Event Date'),
+          eventType: fields.txt('Event Type'),
+          gigType: fields.txt('Gig type'),
+          bookingStatus: fields.txt('Booking status'),
+          balance: paymentAmountDollars_(fields.txt('Balance') || fields.get('Balance')),
+          balancePaid: yesFlag_(fields.get('Balance paid')) || yesFlag_(fields.txt('Balance paid')),
+          balancePending: yesFlag_(fields.get('Balance pending')) || yesFlag_(fields.txt('Balance pending')),
+          reminders: recorded,
+          due: ''
+        };
+        row.due = balanceReminderDueValue_(fields, today);
+        var plan = balanceReminderPlan_(row, today);
+        if (plan.skip) {
+          result.skipped++;
+          continue;
+        }
+        var emails = coupleClientEmails_({ clientEmail: fields.txt('Client email') || fields.txt('Email') });
+        var nextRecord = recorded;
+        if (plan.mark7dSkipped && !balanceReminderRecordHas_(nextRecord, '7d')) {
+          nextRecord = balanceReminderRecordAdd_(nextRecord, '7d', 'skipped');
+        }
+        if (plan.create7d) {
+          if (!emails.length) {
+            result.errors++;
+            Logger.log('balanceReminders_: no client email for ' + row.names);
+          } else {
+            var bodies7 = balanceReminderDraftBodies_(row, '7d');
+            var draft7 = createBalanceReminderDraft_(emails, bodies7);
+            if (draft7 && draft7.created) {
+              nextRecord = balanceReminderRecordAdd_(nextRecord, '7d', today);
+              result.drafted++;
+              try { notifyBalanceReminderDraft_(row.names, '7d'); } catch (mailErr) {
+                Logger.log('balanceReminders_: heads-up failed: ' + (mailErr && mailErr.message ? mailErr.message : mailErr));
+              }
+            } else result.errors++;
+          }
+        }
+        if (plan.createDue) {
+          if (!emails.length) {
+            result.errors++;
+            Logger.log('balanceReminders_: no client email for ' + row.names);
+          } else {
+            var bodiesDue = balanceReminderDraftBodies_(row, 'due');
+            var draftDue = createBalanceReminderDraft_(emails, bodiesDue);
+            if (draftDue && draftDue.created) {
+              nextRecord = balanceReminderRecordAdd_(nextRecord, 'due', today);
+              result.drafted++;
+              try { notifyBalanceReminderDraft_(row.names, 'due'); } catch (dueMailErr) {
+                Logger.log('balanceReminders_: heads-up failed: ' + (dueMailErr && dueMailErr.message ? dueMailErr.message : dueMailErr));
+              }
+            } else result.errors++;
+          }
+        }
+        if (nextRecord !== recorded && reminderCol >= 0) {
+          sh.getRange(i + 2, reminderCol + 1).setValue(nextRecord);
+        }
+      } catch (rowErr) {
+        result.errors++;
+        Logger.log('balanceReminders_: row ' + (i + 2) + ' failed: ' + (rowErr && rowErr.message ? rowErr.message : rowErr));
+      }
+    }
+    if (result.errors) result.ok = false;
+    return result;
+  } finally {
+    try { if (lock) lock.releaseLock(); } catch (releaseErr) {}
+  }
+}
+

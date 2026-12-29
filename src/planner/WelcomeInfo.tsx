@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-export const PLANNING_CALL_URL = 'https://andershyattmusic.hbportal.co/schedule/5f7224dbc62f230597f7c446'
+export const PLANNING_CALL_URL = 'https://calendar.app.google/eDaNw6DmHQ8dWAWdA'
 export const SONGLIST_URL = 'https://andershyatt.com/songlist'
 
 const EMAIL = 'anders@andershyattmusic.com'
