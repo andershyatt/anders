@@ -69,6 +69,36 @@
   .private-toggle { margin: 14px 0 0; }
   .private-toggle label { margin: 0; }
   #address-field { margin-top: -10px; }
+  .event-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .event-choice { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 112px; padding: 16px 8px; border: 2px solid #607234; background: #EDE8DA; color: #243746; text-align: center; cursor: pointer; font-family: "Josefin Sans", "Avenir Next", sans-serif; font-size: 24px; font-weight: 500; line-height: 1.15; -webkit-tap-highlight-color: transparent; }
+  .event-choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .event-choice svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .event-choice:hover { background: #e2dcc9; }
+  .event-choice:has(input:checked) { background: #243746; border-color: #243746; color: #fff; }
+  .event-choice::after { display: none; content: "✓"; position: absolute; top: 7px; right: 8px; width: 21px; height: 21px; border-radius: 50%; background: #EDE8DA; color: #243746; font: 700 13px/21px Roboto, Arial, sans-serif; }
+  .event-choice:has(input:checked)::after { display: block; }
+  .event-choice:has(input:focus-visible), .quick-choice:focus-visible { outline: 3px solid #4E5D2A; outline-offset: 3px; }
+  .quick-row { margin-top: 18px; text-align: center; font-size: 15px; line-height: 1.6; color: #555; }
+  button.quick-choice { display: inline; border: 0; background: none; padding: 6px 2px; margin: 0; color: #4E5D2A; font: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+  button.quick-choice:hover { color: #243746; }
+  .quick-row.is-selected { background: #EDE8DA; padding: 10px 8px; border-bottom: 2px solid #243746; color: #243746; }
+  .quick-row.is-selected .quick-choice { color: #243746; font-weight: 700; text-decoration: none; }
+  @media (max-width: 640px) {
+    .event-choices { grid-template-columns: 1fr; gap: 10px; }
+    .event-choice { flex-direction: row; justify-content: flex-start; gap: 16px; min-height: 64px; padding: 12px 18px; text-align: left; }
+    .mobile-break { display: inline; }
+  .event-choice svg { width: 28px; height: 28px; flex: none; }
+    .event-choice:has(input:checked)::after { top: 50%; right: 16px; width: 24px; height: 24px; line-height: 24px; transform: translateY(-50%); }
+    .quick-row { margin-top: 20px; }
+  }
+  @media (min-width: 641px) {
+    .mobile-break { display: none; }
+    .event-choice { font-size: 19px; padding-left: 6px; padding-right: 6px; white-space: normal; text-wrap: balance; }
+  }
+  @media (max-width: 640px) {
+    button.quick-choice { display: inline-block; padding: 5px 8px; }
+    .quick-question { display: inline-block; text-wrap: balance; }
+  }
 </style>
 </head>
 <body>
@@ -78,17 +108,48 @@
 
   <form class="card" id="inquiry" novalidate>
     <div class="field" data-name="event_type">
-      <label class="lbl" for="event_type">What type of event are you planning? <span class="req">*</span></label>
-      <select id="event_type" name="event_type" required>
-        <option value="">Select an option</option>
-        <option>Wedding</option>
-        <option>Party</option>
-        <option>Corporate Event</option>
-      </select>
+      <label class="lbl" id="event-type-label">What type of event are you planning? <span class="req">*</span></label>
+      <input type="hidden" id="event_type" name="event_type" value="" />
+      <div class="event-choices" role="radiogroup" aria-labelledby="event-type-label" aria-required="true">
+        <label class="event-choice">
+          <input type="radio" name="event_choice" value="Wedding" required />
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5S3.5 15 3.5 8.8A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 8.5 1.8C20.5 15 12 20.5 12 20.5Z"/></svg>
+          <span>Wedding</span>
+        </label>
+        <label class="event-choice">
+          <input type="radio" name="event_choice" value="Party" />
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 9l11-2"/><ellipse cx="6.5" cy="18" rx="2.5" ry="2"/><ellipse cx="17.5" cy="16" rx="2.5" ry="2"/></svg>
+          <span>Party</span>
+        </label>
+        <label class="event-choice">
+          <input type="radio" name="event_choice" value="Corporate Event" />
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="1"/><path d="M9 7V4h6v3M3 12h18M11 12v2h2v-2"/></svg>
+          <span>Corporate event</span>
+        </label>
+      </div>
       <div class="error">Please choose an event type.</div>
+      <div class="quick-row" id="quick-row"><span class="quick-question">Not planning a wedding, party, or corporate event?</span> <br class="mobile-break" /><button type="button" class="quick-choice" id="quick-choice" aria-pressed="false" aria-controls="quick-message">Send a quick message.</button></div>
     </div>
 
     <p class="adapt-hint" id="adapt-hint">Choose your event type to continue.</p>
+
+    <div id="quick-message" class="hidden">
+      <div class="field" data-name="quick_name">
+        <label class="lbl" for="quick_name">Name <span class="req">*</span></label>
+        <input id="quick_name" type="text" maxlength="200" placeholder="First and last name" autocomplete="name" required />
+        <div class="error">Please enter your name.</div>
+      </div>
+      <div class="field" data-name="quick_email">
+        <label class="lbl" for="quick_email">Email address <span class="req">*</span></label>
+        <input id="quick_email" type="email" maxlength="200" placeholder="me@email.com" autocomplete="email" required />
+        <div class="error">Please enter a valid email address.</div>
+      </div>
+      <div class="field" data-name="quick_message">
+        <label class="lbl" for="quick_message_text">Message <span class="req">*</span></label>
+        <textarea id="quick_message_text" maxlength="2000" required></textarea>
+        <div class="error">Please enter your message.</div>
+      </div>
+    </div>
 
     <div id="rest" class="hidden">
     <div class="field" data-name="partner1_full_name" data-for="wedding">
@@ -192,6 +253,9 @@
       <div class="error">Please choose how you heard about Anders Hyatt Music.</div>
     </div>
 
+    </div>
+
+    <div id="submit-area" class="hidden">
     <div class="hp" aria-hidden="true"><label>Leave this empty <input id="website" type="text" name="website" tabindex="-1" autocomplete="off" /></label></div>
 
     <p class="status err hidden" id="form-error" role="alert"></p>
@@ -242,17 +306,45 @@
   function isWedding() { return type() === 'Wedding'; }
   function isSingle() { return type() === 'Party' || type() === 'Corporate Event'; }
   function isPrivateResidence() { return privateBox.checked; }
+  var quick = false;
+  var quickChoice = document.getElementById('quick-choice');
+
+  form.querySelectorAll('input[name=event_choice]').forEach(function (choice) {
+    choice.addEventListener('click', function () {
+      var eventType = document.getElementById('event_type');
+      if (!quick && eventType.value === choice.value) return;
+      quick = false;
+      eventType.value = choice.value;
+      formError.classList.add('hidden');
+      eventType.dispatchEvent(new Event('input', { bubbles: true }));
+      eventType.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
+  quickChoice.addEventListener('click', function () {
+    quick = true;
+    document.getElementById('event_type').value = '';
+    form.querySelectorAll('input[name=event_choice]').forEach(function (choice) { choice.checked = false; });
+    form.querySelectorAll('.field.invalid').forEach(function (f) { f.classList.remove('invalid'); });
+    formError.classList.add('hidden');
+    adapt();
+    refresh();
+  });
 
   function adapt() {
     var chosen = type() !== '';
-    rest.classList.toggle('hidden', !chosen);
-    hint.classList.toggle('hidden', chosen);
+    rest.classList.toggle('hidden', !chosen || quick);
+    document.getElementById('quick-message').classList.toggle('hidden', !quick);
+    document.getElementById('submit-area').classList.toggle('hidden', !chosen && !quick);
+    quickChoice.setAttribute('aria-pressed', quick ? 'true' : 'false');
+    document.getElementById('quick-row').classList.toggle('is-selected', quick);
+    hint.classList.toggle('hidden', chosen || quick);
     form.querySelectorAll('[data-for]').forEach(function (f) {
       var show = (f.dataset.for === 'wedding' && isWedding()) || (f.dataset.for === 'single' && isSingle());
       f.classList.toggle('hidden', !show);
     });
   }
   function requiredFields() {
+    if (quick) return ['quick_name', 'quick_email', 'quick_message_text'];
     if (!type()) return ['event_type'];
     var names = isWedding() ? ['partner1_full_name', 'partner2_full_name'] : ['full_name'];
     var fields = ['event_type'].concat(names, ['email', 'event_date', 'event_location']);
@@ -261,12 +353,15 @@
     return fields;
   }
   function emailOk(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
-  function ready() { return type() !== '' && requiredFields().every(function (n) { return val(n) !== ''; }) && emailOk(val('email')); }
+  function ready() { return (quick || type() !== '') && requiredFields().every(function (n) { return val(n) !== ''; }) && emailOk(val(quick ? 'quick_email' : 'email')); }
   function refresh() { var ok = ready(); send.disabled = !ok; send.classList.toggle('ready', ok); }
+  function fieldFor(n) {
+    return form.querySelector('[data-name="' + (n === 'quick_message_text' ? 'quick_message' : n) + '"]');
+  }
   function clearFixed() {
     requiredFields().forEach(function (n) {
-      var f = form.querySelector('[data-name="' + n + '"]');
-      if (f && f.classList.contains('invalid') && val(n) !== '' && (n !== 'email' || emailOk(val(n)))) f.classList.remove('invalid');
+      var f = fieldFor(n);
+      if (f && f.classList.contains('invalid') && val(n) !== '' && ((n !== 'email' && n !== 'quick_email') || emailOk(val(n)))) f.classList.remove('invalid');
     });
   }
   function showAddressField(show, required) {
@@ -303,8 +398,8 @@
   function check() {
     var ok = true;
     requiredFields().forEach(function (n) {
-      var bad = val(n) === '' || (n === 'email' && !emailOk(val(n)));
-      var field = form.querySelector('[data-name="' + n + '"]');
+      var bad = val(n) === '' || ((n === 'email' || n === 'quick_email') && !emailOk(val(n)));
+      var field = fieldFor(n);
       if (field) field.classList.toggle('invalid', bad);
       if (bad) ok = false;
     });
@@ -431,6 +526,16 @@
   });
 
   function payload() {
+    if (quick) {
+      // Proposed action: needs a matching backend handler before this preview can go live.
+      return {
+        action: 'contactQuickMessage',
+        name: val('quick_name'),
+        email: val('quick_email'),
+        message: val('quick_message_text'),
+        website: val('website')
+      };
+    }
     var services = Array.prototype.map.call(form.querySelectorAll('input[name=services]:checked'), function (c) { return c.value; });
     var wedding = isWedding();
     var partner1 = wedding ? val('partner1_full_name') : val('full_name');
@@ -477,6 +582,7 @@
         var parsed = {};
         try { parsed = JSON.parse(text); } catch (err) { parsed = { ok: false }; }
         if (!parsed.ok) throw new Error(parsed.error || parsed.message || 'The inquiry was not saved.');
+        if (quick) result.querySelector('p').textContent = 'Your message was sent. We’ll be in touch.';
         form.style.display = 'none';
         result.style.display = 'block';
         window.scrollTo({ top: 0, behavior: 'smooth' });

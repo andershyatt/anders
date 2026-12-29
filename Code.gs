@@ -578,6 +578,10 @@ function doPost(e) {
       try { return json_(contactInquiry_(body)); }
       catch (err) { return json_({ ok: false, error: 'send_failed', message: String(err) }); }
     }
+    if (body.action === 'contactQuickMessage') {
+      try { return json_(contactQuickMessage_(body)); }
+      catch (err) { return json_({ ok: false, error: 'send_failed', message: String(err) }); }
+    }
     if (body.action === 'leadSources') {
       // Public, read-only list for the unlisted contact form. Sends no email.
       try { return json_({ ok: true, options: leadSources_() }); }
@@ -5755,6 +5759,36 @@ function appendLeadRow_(sh, headers, couple, stage) {
 function cleanInquiry_(value, max) {
   var text = String(value == null ? '' : value).trim().slice(0, max || 200);
   return /^[=+\-@]/.test(text) ? "'" + text : text;
+}
+
+/**
+ * Public quick-message intake from the contact form. Emails Anders only.
+ * Does not create Pipeline/Couples rows, Lead tracking rows, or Gmail drafts,
+ * and never emails the visitor. Honeypot submissions are ignored and send nothing.
+ */
+function contactQuickMessage_(body) {
+  body = body || {};
+  if (cleanInquiry_(body.company || body.website, 200)) return { ok: true, ignored: true };
+  var name = cleanInquiry_(body.name, 200);
+  var email = cleanInquiry_(body.email, 200);
+  var message = cleanInquiry_(body.message, 5000);
+  if (!name) return { ok: false, error: 'Name is required.' };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'A valid email is required.' };
+  if (!message) return { ok: false, error: 'Message is required.' };
+
+  try {
+    MailApp.sendEmail({
+      to: NOTIFY_EMAIL,
+      subject: 'Quick message from ' + name,
+      body: ['Name: ' + name, 'Email: ' + email, '', 'Message:', message].join('\n'),
+      replyTo: email
+    });
+  } catch (err) {
+    Logger.log('contactQuickMessage_: notification email failed: ' + (err && err.message ? err.message : err));
+    return { ok: false, error: 'send_failed', message: String(err && err.message ? err.message : err) };
+  }
+
+  return { ok: true };
 }
 
 function writePrivateNotes_(token, notes) {
