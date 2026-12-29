@@ -131,7 +131,7 @@ function couplesSheet_() {
     COUPLES_HEADERS.concat(GIG_HEADERS).concat([
       'Partner name', 'Stage date', 'Archive reason', 'Client full name', 'Partner full name',
       'Retainer pending', 'Balance pending',
-      'Team', SHORT_LINK_HEADER, LAST_SECTIONS_HEADER
+      'Team', SHORT_LINK_HEADER, LAST_SECTIONS_HEADER, 'Admin done'
     ])
   );
 }
@@ -597,7 +597,7 @@ function doPost(e) {
     if (body.action === 'loadPhoto') return loadPhoto_(body.c);
     if (body.action === 'importPlaylist') return importPlaylist_(body);
     if (body.action === 'searchSongs') return searchSongs_(body);
-    if (body.action === 'adminList' || body.action === 'adminCouple' || body.action === 'adminAddCouple' || body.action === 'adminSetStatus' || body.action === 'adminDeleteCouple' || body.action === 'makeClientDoc' || body.action === 'plannersBatch' || body.action === 'adminPhotos') {
+    if (body.action === 'adminList' || body.action === 'adminCouple' || body.action === 'adminAddCouple' || body.action === 'adminSetStatus' || body.action === 'adminDeleteCouple' || body.action === 'makeClientDoc' || body.action === 'plannersBatch' || body.action === 'adminPhotos' || body.action === 'postBookingAdmin') {
       return adminDispatch_(body);
     }
 
@@ -2209,6 +2209,7 @@ function adminDispatch_(body) {
   if (body.action === 'makeClientDoc') return makeClientDoc_(body);
   if (body.action === 'plannersBatch') return plannersBatch_(body);
   if (body.action === 'adminPhotos') return adminPhotos_(body);
+  if (body.action === 'postBookingAdmin') return postBookingAdminAction_(body);
   return json_({ ok: false, error: 'unknown_action' });
 }
 
@@ -7968,7 +7969,7 @@ function stripeCheckout_(body) {
   return { ok: true, url: result.body.url, sessionId: result.body.id };
 }
 
-function applyPaidRetainer_(record) {
+function applyPaidRetainer_(record, method) {
   var sh = record.couple.sheet;
   var row = record.couple.row;
   putCoupleField_(sh, row, 'Retainer paid', 'Yes');
@@ -7986,6 +7987,11 @@ function applyPaidRetainer_(record) {
   }
   if (record.email) draftCoupleReply_(record.email, retainerReceivedDraftBodies_(record.names, record.token, record));
   if (record.token) pushCoupleToCache_(record.token);
+  if (record.token) {
+    try { runPostBookingAdmin_(record.token, null, method); } catch (adminErr) {
+      Logger.log('applyPaidRetainer_: post-booking admin failed: ' + (adminErr && adminErr.message ? adminErr.message : adminErr));
+    }
+  }
 }
 
 function applyPaidBalance_(record) {
@@ -8076,7 +8082,7 @@ function applyStripeCheckoutSession_(session) {
     return state;
   }
   if (state === 'paid') {
-    if (kind === 'retainer' && !record.retainerPaid) applyPaidRetainer_(record);
+    if (kind === 'retainer' && !record.retainerPaid) applyPaidRetainer_(record, method);
     else if (kind === 'retainer') {
       setCouplePendingFlag_(record, 'retainer', false);
       clearPendingPayment_(token, 'retainer');
@@ -8461,3 +8467,1022 @@ function installCacheSyncTriggers() {
   cacheLog_('Installed onSheetEditSyncCache for Planner, Lead sources, and Lead tracking.');
 }
 
+
+/* ---------- Post-booking admin (CRM eSignature + Stripe) ---------- */
+
+var POST_BOOKING_ADMIN_MODE_PROP = 'POST_BOOKING_ADMIN_MODE';
+var POST_BOOKING_CONTRACTS_FOLDER_ID = '1r3UelD0xth9Y_NxtQBBjg2x68SCeO7Aa';
+var POST_BOOKING_GIG_LOG_ID = '1xVGy4blSkHOTzR5WSrlSDK3cIGsowviX1F8xmmqGHN8';
+var POST_BOOKING_GIG_LOG_TAB = 'Master';
+var POST_BOOKING_BEN_GIGS_ID = '1WRoAtcoS2a7svt9khRrJrjlYSD3PZxBFYQG8T1Kckgk';
+var POST_BOOKING_BEN_GIGS_TAB = 'Gigs';
+var POST_BOOKING_ANGELLA_GIGS_ID = '1L3cgJ5dzKxYLkaiosyUOyfZoE_MdIKHfsmmfDdq0d98';
+var POST_BOOKING_ANGELLA_GIGS_TAB = 'Sheet1';
+var POST_BOOKING_BOOTH_BOOKINGS_ID = '1e66QBhDa5dUUqEUHOrPKY7hwiOwPNKpN7NwsN_mPa9w';
+var POST_BOOKING_BOOTH_GIGS_ID = '1MeYJ4Pj7rzlZL3cBFEQvJ1D_Nhy1b734sSKvU3IKgwU';
+var POST_BOOKING_LEADS_CAL_ID = 'c_f7d901f40c8213cc28198d18084193a8ea23d804813e087477a9efa823d277ad@group.calendar.google.com';
+var POST_BOOKING_BEN_CAL_ID = 'c_a7a4f768ed00fae03559167a1027006b5f5e597b3dd5c50ef38e435f7bae9c59@group.calendar.google.com';
+var POST_BOOKING_REMINDERS_CAL_ID = 'c_d37a6c84710d394ca54e8378c42e0f6b2e4fa4463e14e6e6cc225a442862015a@group.calendar.google.com';
+var POST_BOOKING_ADMIN_DONE_HEADER = 'Admin done';
+var POST_BOOKING_PLANNER_ORIGIN = 'https://andershyattmusic.com/';
+
+function postBookingAdminMode_(override) {
+  var raw = override != null && String(override).trim() !== ''
+    ? String(override).trim()
+    : '';
+  if (!raw) {
+    try {
+      raw = String(PropertiesService.getScriptProperties().getProperty(POST_BOOKING_ADMIN_MODE_PROP) || '').trim();
+    } catch (err) {
+      raw = '';
+    }
+  }
+  var mode = raw.toLowerCase();
+  if (mode === 'off' || mode === 'live' || mode === 'dryrun') return mode;
+  return 'dryrun';
+}
+
+function postBookingAdminStamp_() {
+  try {
+    return Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd HH:mm');
+  } catch (err) {
+    return todayIso_();
+  }
+}
+
+function postBookingAdminDoneState_(value) {
+  var text = String(value == null ? '' : value).trim();
+  if (!text) return { kind: 'none', raw: '' };
+  if (/^dryrun\b/i.test(text)) return { kind: 'dryrun', raw: text };
+  return { kind: 'live', raw: text };
+}
+
+function isoParts_(iso) {
+  var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '').trim());
+  if (!match) return null;
+  return { y: Number(match[1]), m: Number(match[2]), d: Number(match[3]) };
+}
+
+function isoFromUtc_(date) {
+  return date.getUTCFullYear() + '-' + ('0' + (date.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + date.getUTCDate()).slice(-2);
+}
+
+function isoAddDays_(iso, days) {
+  var parts = isoParts_(iso);
+  if (!parts) return '';
+  return isoFromUtc_(new Date(Date.UTC(parts.y, parts.m - 1, parts.d + Number(days || 0))));
+}
+
+function isoAddMonths_(iso, months) {
+  var parts = isoParts_(iso);
+  if (!parts) return '';
+  var first = new Date(Date.UTC(parts.y, parts.m - 1 + Number(months || 0), 1));
+  var last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  var day = Math.min(parts.d, last);
+  return isoFromUtc_(new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), day)));
+}
+
+function isoWeekdayName_(iso) {
+  var parts = isoParts_(iso);
+  if (!parts) return '';
+  var names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  return names[new Date(Date.UTC(parts.y, parts.m - 1, parts.d)).getUTCDay()];
+}
+
+function isoLongDate_(iso) {
+  var parts = isoParts_(iso);
+  if (!parts) return '';
+  var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return isoWeekdayName_(iso) + ' ' + months[parts.m - 1] + ' ' + parts.d + ', ' + parts.y;
+}
+
+function isoMdY_(iso) {
+  var parts = isoParts_(iso);
+  if (!parts) return '';
+  return ('0' + parts.m).slice(-2) + '/' + ('0' + parts.d).slice(-2);
+}
+
+function reminderIsPast_(iso, todayIso) {
+  return !iso || !todayIso || iso < todayIso;
+}
+
+function postBookingReminderPlan_(gig, todayIso) {
+  var eventIso = String((gig && gig.date) || '').trim();
+  var wedding = !gig || gig.gigType === 'Wedding';
+  var items = [];
+  function addCheckin(iso, label) {
+    items.push({
+      kind: 'checkin',
+      date: iso,
+      title: gig.checkinTitle,
+      label: label,
+      past: reminderIsPast_(iso, todayIso)
+    });
+  }
+  if (wedding) {
+    addCheckin(isoAddMonths_(eventIso, -3), '3 months out');
+    addCheckin(isoAddMonths_(eventIso, -1), '1 month out');
+    addCheckin(isoAddDays_(eventIso, -14), '2 weeks out');
+  } else {
+    addCheckin(isoAddDays_(eventIso, -21), '3-week check-in');
+    addCheckin(isoAddDays_(eventIso, -7), '1-week check-in');
+  }
+  if (gig && gig.photobooth && !gig.attendantName) {
+    var monthIso = isoAddMonths_(eventIso, -3);
+    var oneMonthIso = isoAddMonths_(eventIso, -1);
+    items.push({
+      kind: 'attendant',
+      date: monthIso,
+      title: gig.attendantTitle,
+      label: '3 months out',
+      past: reminderIsPast_(monthIso, todayIso)
+    });
+    items.push({
+      kind: 'attendant',
+      date: oneMonthIso,
+      title: gig.attendantTitle,
+      label: '1 month out',
+      past: reminderIsPast_(oneMonthIso, todayIso)
+    });
+    var weeklyStart = isoAddDays_(oneMonthIso, 7);
+    var weeklyEnd = isoAddDays_(eventIso, -1);
+    var firstFuture = weeklyStart;
+    while (firstFuture && todayIso && firstFuture < todayIso && firstFuture <= weeklyEnd) {
+      firstFuture = isoAddDays_(firstFuture, 7);
+    }
+    items.push({
+      kind: 'attendant-weekly',
+      date: firstFuture,
+      until: weeklyEnd,
+      title: gig.attendantTitle,
+      label: 'weekly until the day before the gig',
+      past: !firstFuture || !weeklyEnd || firstFuture > weeklyEnd || reminderIsPast_(weeklyEnd, todayIso)
+    });
+  }
+  return items;
+}
+
+function gigLogInsertIndex_(dates, eventIso) {
+  var want = String(eventIso || '').trim();
+  var list = dates || [];
+  for (var i = 0; i < list.length; i++) {
+    var iso = String(list[i] || '').trim();
+    if (iso && want && iso < want) return i;
+  }
+  return list.length;
+}
+
+function oldestFirstInsertIndex_(dates, eventIso) {
+  var want = String(eventIso || '').trim();
+  var list = dates || [];
+  for (var i = 0; i < list.length; i++) {
+    var iso = String(list[i] || '').trim();
+    if (iso && want && iso > want) return i;
+  }
+  return list.length;
+}
+
+function driveFileIdFromUrl_(url) {
+  var text = String(url || '').trim();
+  var match = /\/d\/([a-zA-Z0-9_-]+)/.exec(text) || /[?&]id=([a-zA-Z0-9_-]+)/.exec(text);
+  return match ? match[1] : '';
+}
+
+function cityStateFromAddress_(address) {
+  var text = String(address || '').replace(/,?\s*USA\s*$/i, '').replace(/,?\s*United States\s*$/i, '').trim();
+  if (!text) return '';
+  var parts = text.split(',').map(function (part) { return String(part || '').trim(); }).filter(Boolean);
+  if (parts.length >= 2) {
+    var stateZip = parts[parts.length - 1];
+    var city = parts[parts.length - 2];
+    var state = (/\b([A-Z]{2})\b/.exec(stateZip) || [])[1] || stateZip.replace(/\s+\d{5}(-\d{4})?$/, '').trim();
+    if (city && state) return city + ', ' + state;
+  }
+  return text;
+}
+
+function lengthHours_(value) {
+  var text = String(value == null ? '' : value).trim();
+  var match = /(\d+(?:\.\d+)?)/.exec(text);
+  if (!match) return 0;
+  var n = Number(match[1]);
+  return isFinite(n) && n > 0 ? n : 0;
+}
+
+function clockMinutes_(label) {
+  return signedContractMinutes_(plannerTime_(label) || label);
+}
+
+function addMinutesToClock_(label, minutes) {
+  var start = clockMinutes_(label);
+  if (start == null) return '';
+  var next = start + Number(minutes || 0);
+  while (next < 0) next += 24 * 60;
+  next = next % (24 * 60);
+  return timeLabel_(Math.floor(next / 60), next % 60);
+}
+
+function combineIsoClock_(iso, clock) {
+  var parts = isoParts_(iso);
+  var mins = clockMinutes_(clock);
+  if (!parts || mins == null) return null;
+  return new Date(parts.y, parts.m - 1, parts.d, Math.floor(mins / 60), mins % 60, 0);
+}
+
+function teamHasName_(team, needle) {
+  return String(team || '').toLowerCase().indexOf(String(needle || '').toLowerCase()) !== -1;
+}
+
+function payAmountFor_(teamPay, names) {
+  var map = canonicalPayObject_(teamPay);
+  var keys = Object.keys(map);
+  for (var n = 0; n < names.length; n++) {
+    var want = payKey_(names[n]);
+    for (var i = 0; i < keys.length; i++) {
+      if (payKey_(keys[i]) === want && String(map[keys[i]].pay || '').trim()) {
+        return String(map[keys[i]].pay).replace(/[$,\s]/g, '');
+      }
+    }
+  }
+  return '';
+}
+
+function otherTeamPayTotal_(teamPay) {
+  var map = canonicalPayObject_(teamPay);
+  var total = 0;
+  var notes = [];
+  Object.keys(map).forEach(function (name) {
+    var key = payKey_(name);
+    if (!key || key.indexOf('anders') === 0 || key.indexOf('ben') === 0 || key.indexOf('angella') === 0) return;
+    if (key.indexOf('ryan cook') === 0 || key === 'teryn' || key.indexOf('teryn ') === 0) return;
+    var pay = Number(String(map[name].pay || '').replace(/[$,\s]/g, ''));
+    if (isFinite(pay) && pay) {
+      total += pay;
+      notes.push(barePayName_(name));
+    }
+  });
+  return { total: total, notes: notes };
+}
+
+function postBookingClientFullNames_(fields) {
+  var client = String(fields.txt('Client full name') || '').trim();
+  var partner = String(fields.txt('Partner full name') || fields.txt('Partner name') || '').trim();
+  if (client && partner) return client + ' & ' + partner;
+  if (client) return client;
+  return String(fields.txt('Couple Names') || '').trim();
+}
+
+function postBookingClient1FullName_(fields) {
+  var client = String(fields.txt('Client full name') || '').trim();
+  if (client) return client;
+  var names = String(fields.txt('Couple Names') || '').trim();
+  var parts = names.split(/\s*(?:&|\band\b|\+)\s*/i);
+  return String(parts[0] || names).trim();
+}
+
+function postBookingPlannerUrl_(fields, token) {
+  var slug = String(fields.txt(SHORT_LINK_HEADER) || fields.get(SHORT_LINK_HEADER) || '').trim();
+  if (slug) return POST_BOOKING_PLANNER_ORIGIN + slug;
+  return couplePlannerLink_(token);
+}
+
+function postBookingEnsureShortLink_(couple, fields, live) {
+  var slug = String(fields.txt(SHORT_LINK_HEADER) || fields.get(SHORT_LINK_HEADER) || '').trim();
+  if (slug) return slug;
+  var generated = uniqueShortLink_(couple.sheet, fields.txt('Couple Names'), fields.get('Event Date') || fields.txt('Event Date'), couple.row);
+  if (generated && live) putCoupleField_(couple.sheet, couple.row, SHORT_LINK_HEADER, generated);
+  return generated;
+}
+
+function crmFlowBooked_(fields) {
+  if (leadStage_(fields.get('Booking status')) !== 'Booked') return false;
+  if (!yesFlag_(fields.get('Retainer paid'))) return false;
+  var tasks = normalizedTasks_(jsonObject_(fields.get('Booking tasks')));
+  if (tasks['Contract signed & linked to card'] !== true) return false;
+  if (!plannerContractUrl_(fields.txt('Contract link') || fields.get('Contract link'))) return false;
+  if (tasks['Booking processed'] === true) return false;
+  var notes = String(fields.get(PRIVATE_NOTES_HEADER) == null ? '' : fields.get(PRIVATE_NOTES_HEADER));
+  if (/honeybook/i.test(notes)) return false;
+  return true;
+}
+
+function stripePaidViaLabel_(method) {
+  if (method === 'card') return 'Stripe card';
+  if (method === 'ach') return 'Stripe ACH';
+  return '';
+}
+
+function lookupRetainerStripeMethod_(token) {
+  var secret = '';
+  try { secret = stripeSecretKey_(); } catch (err) { secret = ''; }
+  if (!secret || !token) return '';
+  try {
+    var list = stripeApi_('get', '/v1/checkout/sessions?limit=50', secret);
+    var sessions = list && list.body && Array.isArray(list.body.data) ? list.body.data : [];
+    for (var i = 0; i < sessions.length; i++) {
+      var session = sessions[i] || {};
+      if (stripeSessionToken_(session) !== token) continue;
+      if (String((session.metadata && session.metadata.kind) || '') !== 'retainer') continue;
+      if (stripeSessionPaymentState_(session) !== 'paid') continue;
+      var method = String((session.metadata && session.metadata.method) || '').trim();
+      if (method === 'card' || method === 'ach') return method;
+    }
+  } catch (err) {
+    Logger.log('lookupRetainerStripeMethod_: ' + (err && err.message ? err.message : err));
+  }
+  return '';
+}
+
+function postBookingGigFromFields_(couple, fields, method) {
+  var names = String(fields.txt('Couple Names') || couple.names || '').trim();
+  var gigType = gigTypeOf_(fields.get('Gig type') || fields.txt('Event Type'));
+  var date = dayOf_(fields.get('Event Date'), fields.txt('Event Date'));
+  var start = plannerTime_(fields.txt('Start Time') || fields.get('Start Time'));
+  var hours = lengthHours_(fields.txt('Length of Service') || fields.get('Length of Service'));
+  var end = hours ? addMinutesToClock_(start, Math.round(hours * 60)) : '';
+  var team = teamText_(function (name) { return fields.get(name); });
+  var live = booked_(fields.get('Live music'));
+  var dj = booked_(fields.get('DJ'));
+  var photobooth = yesFlag_(fields.get('Photo booth'));
+  var attendant = jsonObject_(fields.get('Photo booth attendant'));
+  var firsts = coupleFirstNames_(names);
+  var client1 = postBookingClient1FullName_(fields);
+  var clientFull = postBookingClientFullNames_(fields);
+  var venue = String(fields.txt('Venue') || '').trim();
+  var address = String(fields.txt('Venue Address') || '').trim();
+  var setup = gigType === 'Wedding' ? 120 : 60;
+  var slug = String(fields.txt(SHORT_LINK_HEADER) || '').trim();
+  var services = [];
+  if (live) services.push('live');
+  if (dj) services.push('DJ');
+  if (photobooth) services.push('photo booth');
+  return {
+    token: couple.token,
+    names: names,
+    firsts: firsts,
+    client1: client1,
+    clientFull: clientFull,
+    gigLogClient: String(fields.txt('Client full name') || '').trim() || client1,
+    date: date,
+    dateBooked: dayOf_(fields.get('Date booked'), fields.txt('Date booked')) || todayIso_(),
+    venue: venue,
+    address: address,
+    cityState: cityStateFromAddress_(address),
+    start: start,
+    end: end,
+    hours: hours,
+    setupMinutes: setup,
+    calendarStart: addMinutesToClock_(start, -setup),
+    gigType: gigType,
+    eventType: String(fields.txt('Event Type') || gigType).trim(),
+    team: team,
+    live: live,
+    dj: dj,
+    photobooth: photobooth,
+    boothStart: plannerTime_(fields.txt('Photo booth start') || fields.get('Photo booth start')),
+    boothEnd: plannerTime_(fields.txt('Photo booth end') || fields.get('Photo booth end')),
+    attendantName: String(attendant.name || '').trim(),
+    hasBen: teamHasName_(team, 'ben'),
+    hasAngella: teamHasName_(team, 'angella'),
+    teamPay: fields.get('Team pay'),
+    totalFee: paymentAmountDollars_(fields.txt('Total fee') || fields.get('Total fee')),
+    retainer: paymentAmountDollars_(fields.txt('Retainer') || fields.get('Retainer')),
+    leadSource: String(fields.txt('Lead source') || '').trim(),
+    slug: slug,
+    plannerUrl: slug ? POST_BOOKING_PLANNER_ORIGIN + slug : couplePlannerLink_(couple.token),
+    paidVia: stripePaidViaLabel_(method),
+    contractLink: plannerContractUrl_(fields.txt('Contract link') || fields.get('Contract link')),
+    checkinTitle: 'Check in with ' + (firsts || names) + ': planner',
+    attendantTitle: 'Find photo booth attendant: ' + (firsts || names) + ' ' + isoMdY_(date),
+    servicesText: services.join(', ')
+  };
+}
+
+function postBookingMainTitle_(gig) {
+  if (gig.gigType === 'Wedding') return gig.client1 + ' Wedding';
+  if (gig.gigType === 'Party') return (gig.client1 || gig.names) + ' Party';
+  return (gig.client1 || gig.names) + ' Event';
+}
+
+function postBookingBenTitle_(gig) {
+  if (gig.gigType === 'Wedding') return (gig.firsts || gig.names) + "'s Wedding";
+  if (gig.gigType === 'Party') return (gig.firsts || gig.names) + ' Party';
+  return (gig.client1 || gig.names) + ' Event';
+}
+
+function postBookingServiceSummary_(gig) {
+  var people = retainerPerformerFirstNames_(gig.team, gig.attendantName);
+  var liveBit = '';
+  if (gig.live && people.length === 1) liveBit = 'live solo (' + people[0] + ')';
+  else if (gig.live && people.length === 2) liveBit = 'live duo (' + people[0] + ' + ' + people[1] + ')';
+  else if (gig.live && people.length > 2) liveBit = 'live ' + people.join(' + ');
+  else if (gig.live) liveBit = 'live music';
+  var bits = [];
+  if (liveBit) bits.push(liveBit);
+  if (gig.dj) bits.push('DJ');
+  if (gig.photobooth) bits.push('photo booth');
+  return bits.join(' + ') || gig.servicesText || 'Booked services';
+}
+
+function postBookingMainDescription_(gig) {
+  return postBookingServiceSummary_(gig) + '\nTeam: ' + (gig.team || 'Anders') + '\nPlanner: ' + gig.plannerUrl;
+}
+
+function postBookingReminderDescription_(gig, label) {
+  var occasion = gig.gigType === 'Wedding' ? ((gig.firsts || gig.names) + "'s wedding") : ((gig.client1 || gig.names) + ' event');
+  var when = isoLongDate_(gig.date);
+  var place = gig.venue + (gig.address ? ' (' + gig.address.replace(/,?\s*USA\s*$/i, '').replace(/,?\s*United States\s*$/i, '') + ')' : '');
+  var hours = gig.start && gig.end ? (gig.start.replace(':00', '') + '-' + gig.end.replace(':00', '')) : '';
+  hours = hours.replace(/:00 /g, ' ');
+  var line = label + '. ' + occasion + ', ' + when + ', ' + place;
+  if (hours) line += ', ' + gig.start + '-' + gig.end;
+  line += ', ' + postBookingServiceSummary_(gig) + '.';
+  return line + '\nPlanner: ' + gig.plannerUrl;
+}
+
+function boothBookingType_(gig) {
+  if (gig.photobooth && !gig.live && !gig.dj) return 'Booth-only';
+  if (gig.dj && !gig.live) return 'DJ-only';
+  if (gig.hasBen && gig.hasAngella) return 'Trio';
+  if (gig.hasBen) return 'Ben';
+  if (gig.hasAngella) return 'Angella';
+  if (gig.live && !gig.dj) return 'Live solo';
+  return 'Solo';
+}
+
+function sheetHeaderIndex_(headers, name) {
+  var want = String(name || '').trim().toLowerCase();
+  for (var i = 0; i < headers.length; i++) {
+    if (String(headers[i] || '').trim().toLowerCase() === want) return i;
+  }
+  return -1;
+}
+
+function sheetHeaderLastIndex_(headers, name) {
+  var want = String(name || '').trim().toLowerCase();
+  var found = -1;
+  for (var i = 0; i < headers.length; i++) {
+    if (String(headers[i] || '').trim().toLowerCase() === want) found = i;
+  }
+  return found;
+}
+
+function openSheetById_(spreadsheetId, tab) {
+  var book = SpreadsheetApp.openById(spreadsheetId);
+  var sh = book.getSheetByName(tab);
+  if (!sh) throw new Error('Missing tab ' + tab);
+  return sh;
+}
+
+function sheetDatesIso_(sh, col, startRow) {
+  var last = sh.getLastRow();
+  if (last < startRow) return [];
+  var values = sh.getRange(startRow, col, last - startRow + 1, 1).getValues();
+  var display = sh.getRange(startRow, col, last - startRow + 1, 1).getDisplayValues();
+  var out = [];
+  for (var i = 0; i < values.length; i++) out.push(dayOf_(values[i][0], display[i][0]));
+  return out;
+}
+
+function copyNeighborFormats_(sh, fromRow, toRow, width) {
+  if (fromRow < 1 || toRow < 1 || fromRow === toRow) return;
+  try {
+    sh.getRange(fromRow, 1, 1, width).copyTo(sh.getRange(toRow, 1, 1, width), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  } catch (err) {
+    Logger.log('copyNeighborFormats_: ' + (err && err.message ? err.message : err));
+  }
+}
+
+function neighborSample_(sh, row, col) {
+  if (row < 2) return '';
+  try { return sh.getRange(row, col).getValue(); } catch (err) { return ''; }
+}
+
+function valueLikeNeighbor_(neighbor, kind, raw) {
+  if (kind === 'date') {
+    var iso = String(raw || '').trim();
+    var parts = isoParts_(iso);
+    if (!parts) return raw || '';
+    if (neighbor instanceof Date || typeof neighbor === 'number') return new Date(parts.y, parts.m - 1, parts.d);
+    return iso;
+  }
+  if (kind === 'flag') {
+    if (!raw) {
+      if (neighbor === true || neighbor === false) return false;
+      return '';
+    }
+    if (neighbor === true || neighbor === false) return true;
+    var text = String(neighbor == null ? '' : neighbor).trim();
+    if (/^(true|false)$/i.test(text)) return true;
+    return 'Yes';
+  }
+  return raw;
+}
+
+function findRowByDateAndClient_(sh, dateCol, clientCol, startRow, dateIso, client) {
+  var last = sh.getLastRow();
+  if (last < startRow) return 0;
+  var width = Math.max(dateCol, clientCol);
+  var values = sh.getRange(startRow, 1, last - startRow + 1, width).getValues();
+  var display = sh.getRange(startRow, 1, last - startRow + 1, width).getDisplayValues();
+  var wantClient = norm_(client);
+  for (var i = 0; i < values.length; i++) {
+    var iso = dayOf_(values[i][dateCol - 1], display[i][dateCol - 1]);
+    var name = norm_(display[i][clientCol - 1] || values[i][clientCol - 1]);
+    if (iso === dateIso && name && wantClient && (name === wantClient || name.indexOf(wantClient) !== -1 || wantClient.indexOf(name) !== -1)) {
+      return startRow + i;
+    }
+  }
+  return 0;
+}
+
+function calendarEventsOnDate_(cal, iso) {
+  var parts = isoParts_(iso);
+  if (!parts || !cal) return [];
+  var start = new Date(parts.y, parts.m - 1, parts.d, 0, 0, 0);
+  var end = new Date(parts.y, parts.m - 1, parts.d + 1, 0, 0, 0);
+  try { return cal.getEvents(start, end) || []; } catch (err) { return []; }
+}
+
+function findCalendarEventByTitle_(cal, iso, title) {
+  var events = calendarEventsOnDate_(cal, iso);
+  var want = String(title || '').trim().toLowerCase();
+  for (var i = 0; i < events.length; i++) {
+    if (String(events[i].getTitle() || '').trim().toLowerCase() === want) return events[i];
+  }
+  return null;
+}
+
+function leadNameTokens_(gig) {
+  var tokens = [];
+  function add(value) {
+    String(value || '').split(/\s*(?:&|\band\b|\+)\s*/i).forEach(function (part) {
+      var first = firstNameOf_(part).toLowerCase();
+      if (first && tokens.indexOf(first) === -1) tokens.push(first);
+      var full = String(part || '').trim().toLowerCase();
+      if (full && tokens.indexOf(full) === -1) tokens.push(full);
+    });
+  }
+  add(gig.names);
+  add(gig.clientFull);
+  add(gig.client1);
+  return tokens;
+}
+
+function findLeadEvents_(gig) {
+  var cal = CalendarApp.getCalendarById(POST_BOOKING_LEADS_CAL_ID);
+  if (!cal) return [];
+  var hits = [];
+  var tokens = leadNameTokens_(gig);
+  for (var delta = -2; delta <= 2; delta++) {
+    var iso = isoAddDays_(gig.date, delta);
+    var events = calendarEventsOnDate_(cal, iso);
+    for (var i = 0; i < events.length; i++) {
+      var title = String(events[i].getTitle() || '');
+      var hay = title.toLowerCase();
+      var matched = tokens.some(function (token) { return token && hay.indexOf(token) !== -1; });
+      if (matched) hits.push({ event: events[i], title: title, date: iso });
+    }
+  }
+  return hits;
+}
+
+function postBookingNote_(report, line) {
+  report.lines.push(line);
+}
+
+function postBookingSkip_(report, line) {
+  report.skipped.push(line);
+  report.lines.push('SKIP: ' + line);
+}
+
+function postBookingFail_(report, step, err) {
+  var message = step + ': ' + (err && err.message ? err.message : err);
+  report.failed.push(message);
+  report.lines.push('FAIL: ' + message);
+  Logger.log('runPostBookingAdmin_: ' + message);
+}
+
+function runPostBookingContractStep_(gig, live, report) {
+  var folder = DriveApp.getFolderById(POST_BOOKING_CONTRACTS_FOLDER_ID);
+  var fileName = gig.date.replace(/-/g, '') + ' ' + gig.clientFull + '.pdf';
+  var existing = [];
+  try { existing = folder.getFilesByName(fileName); } catch (err) { existing = []; }
+  if (existing && existing.hasNext && existing.hasNext()) {
+    postBookingSkip_(report, 'Contract PDF already in Contracts folder as ' + fileName);
+    return;
+  }
+  var fileId = driveFileIdFromUrl_(gig.contractLink);
+  if (!fileId) throw new Error('Contract link is missing a Drive file id');
+  postBookingNote_(report, (live ? 'Copied' : 'Would copy') + ' contract PDF to Contracts/' + fileName);
+  if (!live) return;
+  var file = DriveApp.getFileById(fileId);
+  file.makeCopy(fileName, folder);
+}
+
+function runPostBookingMainCalendarStep_(gig, live, report) {
+  var cal = CalendarApp.getDefaultCalendar();
+  var title = postBookingMainTitle_(gig);
+  if (findCalendarEventByTitle_(cal, gig.date, title)) {
+    postBookingSkip_(report, 'Main calendar already has "' + title + '" on ' + gig.date);
+    return;
+  }
+  var start = combineIsoClock_(gig.date, gig.calendarStart);
+  var end = combineIsoClock_(gig.date, gig.end);
+  if (!start || !end) throw new Error('Main calendar is missing start or end time');
+  var location = gig.venue + (gig.address ? '\n' + gig.address : '');
+  postBookingNote_(report, (live ? 'Created' : 'Would create') + ' main calendar event "' + title + '" ' + gig.calendarStart + '-' + gig.end + ' at ' + gig.venue);
+  if (!live) return;
+  cal.createEvent(title, start, end, {
+    location: location,
+    description: postBookingMainDescription_(gig)
+  });
+}
+
+function runPostBookingLeadCalendarStep_(gig, live, report) {
+  var hits = findLeadEvents_(gig);
+  if (!hits.length) {
+    postBookingSkip_(report, 'No matching Leads calendar event found on/near ' + gig.date);
+    return;
+  }
+  hits.forEach(function (hit) {
+    postBookingNote_(report, (live ? 'Deleted' : 'Would delete') + ' Leads event "' + hit.title + '" on ' + hit.date);
+    if (live) hit.event.deleteEvent();
+  });
+}
+
+function runPostBookingBenCalendarStep_(gig, live, report) {
+  if (!gig.hasBen) {
+    postBookingSkip_(report, 'Ben is not on the team; Ben Gigs calendar skipped');
+    return false;
+  }
+  var cal = CalendarApp.getCalendarById(POST_BOOKING_BEN_CAL_ID);
+  if (!cal) throw new Error('Ben Gigs calendar is missing');
+  var title = postBookingBenTitle_(gig);
+  if (findCalendarEventByTitle_(cal, gig.date, title)) {
+    postBookingSkip_(report, 'Ben Gigs calendar already has "' + title + '" on ' + gig.date);
+    return true;
+  }
+  var start = combineIsoClock_(gig.date, gig.start);
+  var end = combineIsoClock_(gig.date, gig.end);
+  if (!start || !end) throw new Error('Ben calendar is missing start or end time');
+  var location = [gig.venue, gig.address.replace(/,?\s*USA\s*$/i, '')].filter(Boolean).join(', ');
+  postBookingNote_(report, (live ? 'Created' : 'Would create') + ' Ben Gigs event "' + title + '" ' + gig.start + '-' + gig.end);
+  if (live) cal.createEvent(title, start, end, { location: location });
+  return true;
+}
+
+function gigLogRowValues_(gig, headers, rowNumber, neighborRow, sh) {
+  var values = headers.map(function () { return ''; });
+  function put(name, value) {
+    var i = sheetHeaderIndex_(headers, name);
+    if (i >= 0) values[i] = value;
+  }
+  function neighbor(name) {
+    var i = sheetHeaderIndex_(headers, name);
+    return i >= 0 && neighborRow ? neighborSample_(sh, neighborRow, i + 1) : '';
+  }
+  put('Event Date', valueLikeNeighbor_(neighbor('Event Date'), 'date', gig.date));
+  put('Date booked', valueLikeNeighbor_(neighbor('Date booked'), 'date', gig.dateBooked));
+  put('Client', gig.gigLogClient);
+  put('Type', gig.gigType === 'Corporate' ? 'Corporate Event' : gig.gigType);
+  put('Venue', gig.venue);
+  put('Location', gig.cityState);
+  put('Time', gig.hours || '');
+  put('Total Fee', gig.totalFee || '');
+  put('Retainer', gig.retainer || '');
+  put('Paid via', gig.paidVia || '');
+  put('Contacted Via', 'Website');
+  put('Source', gig.leadSource || '');
+  put('Contract', 'Google Docs');
+  put('DJ', gig.dj ? valueLikeNeighbor_(neighbor('DJ'), 'flag', true) : '');
+  put('PhotoBooth', gig.photobooth ? valueLikeNeighbor_(neighbor('PhotoBooth'), 'flag', true) : '');
+  var benPay = gig.hasBen ? payAmountFor_(gig.teamPay, ['Ben', 'Ben Rogers']) : '';
+  var angellaPay = gig.hasAngella ? payAmountFor_(gig.teamPay, ['Angella', 'Angella Irwin']) : '';
+  var ryanPay = payAmountFor_(gig.teamPay, ['Ryan Cook']);
+  var terynnPay = payAmountFor_(gig.teamPay, ['Teryn']);
+  var others = otherTeamPayTotal_(gig.teamPay);
+  if (gig.hasBen) put('Ben', benPay);
+  if (gig.hasAngella) put('Angella', angellaPay);
+  if (ryanPay) put('Ryan Cook', ryanPay);
+  if (terynnPay) put('Teryn', terynnPay);
+  var extraOthersCol = sheetHeaderLastIndex_(headers, 'Others');
+  var payOthersCol = sheetHeaderIndex_(headers, 'Others');
+  if (others.total && extraOthersCol >= 0 && extraOthersCol !== payOthersCol) values[extraOthersCol] = others.total;
+  else if (others.notes.length) put('Note', others.notes.join(', '));
+  var takeCol = sheetHeaderIndex_(headers, 'Total Take');
+  var dueCol = sheetHeaderIndex_(headers, 'Bal Due');
+  if (takeCol >= 0) values[takeCol] = '=H' + rowNumber + '-O' + rowNumber + '+J' + rowNumber;
+  if (dueCol >= 0) values[dueCol] = '=H' + rowNumber + '-K' + rowNumber;
+  if (payOthersCol >= 0) values[payOthersCol] = '=SUM(W' + rowNumber + ':AA' + rowNumber + ')';
+  return { values: values, benPay: benPay, angellaPay: angellaPay, others: others };
+}
+
+function runPostBookingGigLogStep_(gig, live, report) {
+  var sh = openSheetById_(POST_BOOKING_GIG_LOG_ID, POST_BOOKING_GIG_LOG_TAB);
+  var headers = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0];
+  var dateCol = sheetHeaderIndex_(headers, 'Event Date') + 1;
+  var clientCol = sheetHeaderIndex_(headers, 'Client') + 1;
+  if (dateCol < 1 || clientCol < 1) throw new Error('Gig log is missing Event Date or Client');
+  var existing = findRowByDateAndClient_(sh, dateCol, clientCol, 2, gig.date, gig.gigLogClient);
+  if (existing) {
+    postBookingSkip_(report, 'Gig log already has ' + gig.gigLogClient + ' on ' + gig.date);
+    return;
+  }
+  var dates = sheetDatesIso_(sh, dateCol, 2);
+  var index = gigLogInsertIndex_(dates, gig.date);
+  var rowNumber = index + 2;
+  var neighborRow = rowNumber <= sh.getLastRow() ? rowNumber : Math.max(sh.getLastRow(), 2);
+  var built = gigLogRowValues_(gig, headers, rowNumber, neighborRow, sh);
+  if (gig.hasBen && !built.benPay) report.flags.push('Ben pay is unknown; Gig log Ben cell left blank');
+  if (gig.hasAngella && !built.angellaPay) report.flags.push('Angella pay is unknown; Gig log Angella cell left blank');
+  if (!gig.paidVia) report.flags.push('Stripe payment method is unknown; Gig log Paid via left blank');
+  postBookingNote_(report, (live ? 'Inserted' : 'Would insert') + ' Gig log row ' + rowNumber + ' for ' + gig.gigLogClient + ' on ' + gig.date);
+  if (!live) return;
+  if (rowNumber <= sh.getLastRow()) sh.insertRowsBefore(rowNumber, 1);
+  else rowNumber = sh.getLastRow() + 1;
+  copyNeighborFormats_(sh, neighborRow >= rowNumber ? neighborRow + 1 : neighborRow, rowNumber, headers.length);
+  built = gigLogRowValues_(gig, headers, rowNumber, neighborRow >= rowNumber ? neighborRow + 1 : neighborRow, sh);
+  sh.getRange(rowNumber, 1, 1, headers.length).setValues([built.values]);
+}
+
+function musicianSheetRow_(gig, headers, who) {
+  var values = headers.map(function () { return ''; });
+  function put(name, value) {
+    var i = sheetHeaderIndex_(headers, name);
+    if (i >= 0) values[i] = value;
+  }
+  put('Date', gig.date);
+  put('Date booked', gig.dateBooked);
+  put('Event', gig.gigType === 'Corporate' ? 'Corporate Event' : gig.gigType);
+  put('Names', gig.gigType === 'Wedding' ? (gig.firsts || gig.names) : (gig.client1 || gig.names));
+  put('Venue', gig.venue);
+  put('Location', gig.cityState);
+  put('Start', gig.start);
+  put('End', gig.end);
+  if (gig.hasBen && gig.hasAngella) put('Trio?', 'Yes');
+  var pay = who === 'Ben'
+    ? payAmountFor_(gig.teamPay, ['Ben', 'Ben Rogers'])
+    : payAmountFor_(gig.teamPay, ['Angella', 'Angella Irwin']);
+  put('Pay', pay);
+  return { values: values, pay: pay };
+}
+
+function runPostBookingMusicianSheetStep_(gig, live, report, who) {
+  var booked = who === 'Ben' ? gig.hasBen : gig.hasAngella;
+  if (!booked) {
+    postBookingSkip_(report, who + ' is not on the team; ' + who + ' gigs sheet skipped');
+    return;
+  }
+  var id = who === 'Ben' ? POST_BOOKING_BEN_GIGS_ID : POST_BOOKING_ANGELLA_GIGS_ID;
+  var tab = who === 'Ben' ? POST_BOOKING_BEN_GIGS_TAB : POST_BOOKING_ANGELLA_GIGS_TAB;
+  var sh = openSheetById_(id, tab);
+  var headers = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0];
+  var dateCol = sheetHeaderIndex_(headers, 'Date') + 1;
+  var namesCol = sheetHeaderIndex_(headers, 'Names') + 1;
+  var existing = findRowByDateAndClient_(sh, dateCol, namesCol, 2, gig.date, gig.firsts || gig.names);
+  if (existing) {
+    postBookingSkip_(report, who + ' gigs already has ' + (gig.firsts || gig.names) + ' on ' + gig.date);
+    if (who === 'Ben' && live) {
+      var calCol = sheetHeaderIndex_(headers, 'Cal?');
+      if (calCol >= 0) sh.getRange(existing, calCol + 1).setValue(true);
+    }
+    return;
+  }
+  var dates = sheetDatesIso_(sh, dateCol, 2);
+  var index = oldestFirstInsertIndex_(dates, gig.date);
+  var rowNumber = index + 2;
+  var neighborRow = sh.getLastRow() >= 2 ? Math.min(Math.max(rowNumber - 1, 2), sh.getLastRow()) : 2;
+  var built = musicianSheetRow_(gig, headers, who);
+  if (!built.pay) report.flags.push(who + ' pay is unknown; ' + who + ' gigs Pay left blank');
+  postBookingNote_(report, (live ? 'Inserted' : 'Would insert') + ' ' + who + ' gigs row ' + rowNumber + ' for ' + gig.date);
+  if (!live) return;
+  if (rowNumber <= sh.getLastRow()) sh.insertRowsBefore(rowNumber, 1);
+  else rowNumber = sh.getLastRow() + 1;
+  copyNeighborFormats_(sh, neighborRow, rowNumber, headers.length);
+  var dateIdx = sheetHeaderIndex_(headers, 'Date');
+  var bookedIdx = sheetHeaderIndex_(headers, 'Date booked');
+  if (dateIdx >= 0) built.values[dateIdx] = valueLikeNeighbor_(neighborSample_(sh, neighborRow, dateIdx + 1), 'date', gig.date);
+  if (bookedIdx >= 0) built.values[bookedIdx] = valueLikeNeighbor_(neighborSample_(sh, neighborRow, bookedIdx + 1), 'date', gig.dateBooked);
+  if (who === 'Ben') {
+    var calIdx = sheetHeaderIndex_(headers, 'Cal?');
+    if (calIdx >= 0) built.values[calIdx] = true;
+  }
+  sh.getRange(rowNumber, 1, 1, headers.length).setValues([built.values]);
+}
+
+function markTeamPayAdded_(couple, gig, live, report) {
+  var map = canonicalPayObject_(gig.teamPay);
+  var changed = false;
+  Object.keys(map).forEach(function (name) {
+    var key = payKey_(name);
+    if ((gig.hasBen && key.indexOf('ben') === 0) || (gig.hasAngella && key.indexOf('angella') === 0)) {
+      if (!map[name].added) {
+        map[name].added = true;
+        changed = true;
+      }
+    }
+  });
+  if (!changed) return;
+  postBookingNote_(report, (live ? 'Updated' : 'Would update') + ' Team pay added flags for booked musicians');
+  if (live) putCoupleField_(couple.sheet, couple.row, 'Team pay', JSON.stringify(map));
+}
+
+function runPostBookingBoothSteps_(gig, live, report) {
+  if (!gig.photobooth) {
+    postBookingSkip_(report, 'Photo booth is not booked');
+    return;
+  }
+  var bookings = openSheetById_(POST_BOOKING_BOOTH_BOOKINGS_ID, 'log');
+  var bHeaders = bookings.getRange(1, 1, 1, Math.max(bookings.getLastColumn(), 1)).getValues()[0];
+  var existingBooking = findRowByDateAndClient_(bookings, sheetHeaderIndex_(bHeaders, 'Event date') + 1, sheetHeaderIndex_(bHeaders, 'Client name') + 1, 2, gig.date, gig.gigLogClient);
+  if (existingBooking) {
+    postBookingSkip_(report, 'Photo Booth bookings already has ' + gig.gigLogClient + ' on ' + gig.date);
+  } else {
+    postBookingNote_(report, (live ? 'Inserted' : 'Would insert') + ' Photo Booth bookings row 2 for ' + gig.date);
+    report.flags.push('Photo booth price is unknown; Price left blank');
+    if (live) {
+      bookings.insertRowsBefore(2, 1);
+      copyNeighborFormats_(bookings, 3, 2, bHeaders.length);
+      var row = bHeaders.map(function () { return ''; });
+      function putB(name, value) {
+        var i = sheetHeaderIndex_(bHeaders, name);
+        if (i >= 0) row[i] = value;
+      }
+      putB('Event date', valueLikeNeighbor_(neighborSample_(bookings, 3, sheetHeaderIndex_(bHeaders, 'Event date') + 1), 'date', gig.date));
+      putB('Client name', gig.gigLogClient);
+      putB('Venue', gig.venue);
+      putB('Start', gig.boothStart || gig.start);
+      putB('End', gig.boothEnd || gig.end);
+      putB('Booking', boothBookingType_(gig));
+      bookings.getRange(2, 1, 1, bHeaders.length).setValues([row]);
+    }
+  }
+
+  var gigs = openSheetById_(POST_BOOKING_BOOTH_GIGS_ID, 'log');
+  var gHeaders = gigs.getRange(2, 1, 1, Math.max(gigs.getLastColumn(), 1)).getValues()[0];
+  var existingGig = findRowByDateAndClient_(gigs, sheetHeaderIndex_(gHeaders, 'Date') + 1, sheetHeaderIndex_(gHeaders, 'Venue') + 1, 3, gig.date, gig.venue);
+  if (existingGig) {
+    postBookingSkip_(report, 'Photo Booth gigs already has ' + gig.venue + ' on ' + gig.date);
+  } else {
+    postBookingNote_(report, (live ? 'Inserted' : 'Would insert') + ' Photo Booth gigs row 3 for ' + gig.date);
+    if (live) {
+      gigs.insertRowsBefore(3, 1);
+      copyNeighborFormats_(gigs, 4, 3, gHeaders.length);
+      var grow = gHeaders.map(function () { return ''; });
+      function putG(name, value) {
+        var i = sheetHeaderIndex_(gHeaders, name);
+        if (i >= 0) grow[i] = value;
+      }
+      putG('Date', valueLikeNeighbor_(neighborSample_(gigs, 4, sheetHeaderIndex_(gHeaders, 'Date') + 1), 'date', gig.date));
+      putG('Venue', gig.venue);
+      putG('Start', gig.boothStart || gig.start);
+      putG('End', gig.boothEnd || gig.end);
+      var attIdx = sheetHeaderIndex_(gHeaders, 'Attendant?');
+      if (attIdx >= 0) grow[attIdx] = false;
+      gigs.getRange(3, 1, 1, gHeaders.length).setValues([grow]);
+    }
+  }
+}
+
+function reminderExists_(cal, iso, title) {
+  return !!findCalendarEventByTitle_(cal, iso, title);
+}
+
+function runPostBookingRemindersStep_(gig, live, report) {
+  var cal = CalendarApp.getCalendarById(POST_BOOKING_REMINDERS_CAL_ID);
+  if (!cal) throw new Error('AHM Reminders calendar is missing');
+  var today = todayIso_();
+  var plan = postBookingReminderPlan_(gig, today);
+  plan.forEach(function (item) {
+    if (item.past) {
+      postBookingSkip_(report, 'Reminder "' + item.title + '" on ' + item.date + ' is in the past');
+      return;
+    }
+    if (item.kind !== 'attendant-weekly' && reminderExists_(cal, item.date, item.title)) {
+      postBookingSkip_(report, 'Reminder already exists: ' + item.title + ' on ' + item.date);
+      return;
+    }
+    var description = postBookingReminderDescription_(gig, item.label);
+    if (item.kind === 'attendant-weekly') {
+      postBookingNote_(report, (live ? 'Created' : 'Would create') + ' weekly reminder "' + item.title + '" from ' + item.date + ' through ' + item.until);
+      if (!live) return;
+      var startParts = isoParts_(item.date);
+      var untilParts = isoParts_(item.until);
+      var startDate = new Date(startParts.y, startParts.m - 1, startParts.d);
+      var untilDate = new Date(untilParts.y, untilParts.m - 1, untilParts.d);
+      var recurrence = CalendarApp.newRecurrence().addWeeklyRule().until(untilDate);
+      cal.createAllDayEventSeries(item.title, startDate, recurrence, { description: description });
+      return;
+    }
+    postBookingNote_(report, (live ? 'Created' : 'Would create') + ' reminder "' + item.title + '" on ' + item.date);
+    if (!live) return;
+    var parts = isoParts_(item.date);
+    cal.createAllDayEvent(item.title, new Date(parts.y, parts.m - 1, parts.d), { description: description });
+  });
+}
+
+function sendPostBookingAdminEmail_(gig, mode, report) {
+  var subject = mode === 'live'
+    ? 'Post-booking admin: ' + gig.names
+    : 'Post-booking admin preview: ' + gig.names;
+  var body = [
+    mode === 'live' ? 'Post-booking admin ran in live mode.' : 'Post-booking admin preview (dryrun). Nothing was written.',
+    'Couple: ' + gig.names,
+    'Event: ' + gig.date + ' · ' + gig.venue,
+    '',
+    report.lines.join('\n')
+  ];
+  if (report.skipped.length) body.push('', 'Skipped:', report.skipped.join('\n'));
+  if (report.failed.length) body.push('', 'Failed:', report.failed.join('\n'));
+  if (report.flags.length) body.push('', 'Notes:', report.flags.join('\n'));
+  GmailApp.sendEmail(NOTIFY_EMAIL, subject, body.join('\n'));
+}
+
+function runPostBookingAdmin_(token, modeOverride, methodHint) {
+  var mode = postBookingAdminMode_(modeOverride);
+  var result = { ok: true, mode: mode, skipped: false, reason: '' };
+  if (mode === 'off') {
+    result.skipped = true;
+    result.reason = 'off';
+    return result;
+  }
+  var couple = findCouple_(token);
+  if (!couple) {
+    result.ok = false;
+    result.reason = 'invalid_token';
+    return result;
+  }
+  if (postBookingAdminMode_(modeOverride) === 'live') ensureHeaders_(couple.sheet, [POST_BOOKING_ADMIN_DONE_HEADER]);
+  var fields = coupleRowFields_(couple.sheet, couple.row);
+  if (!crmFlowBooked_(fields)) {
+    result.skipped = true;
+    result.reason = 'not_crm_booking';
+    return result;
+  }
+  var done = postBookingAdminDoneState_(fields.get(POST_BOOKING_ADMIN_DONE_HEADER) || fields.txt(POST_BOOKING_ADMIN_DONE_HEADER));
+  if (mode === 'live' && done.kind === 'live') {
+    result.skipped = true;
+    result.reason = 'already_done';
+    return result;
+  }
+  if (mode === 'dryrun' && (done.kind === 'dryrun' || done.kind === 'live')) {
+    result.skipped = true;
+    result.reason = 'already_previewed';
+    return result;
+  }
+
+  var method = methodHint === 'card' || methodHint === 'ach' ? methodHint : lookupRetainerStripeMethod_(couple.token);
+  var live = mode === 'live';
+  var slug = postBookingEnsureShortLink_(couple, fields, live);
+  fields = coupleRowFields_(couple.sheet, couple.row);
+  var gig = postBookingGigFromFields_(couple, fields, method);
+  if (slug) {
+    gig.slug = slug;
+    gig.plannerUrl = POST_BOOKING_PLANNER_ORIGIN + slug;
+  }
+  var report = { lines: [], skipped: [], failed: [], flags: [] };
+  var steps = [
+    ['contract', function () { runPostBookingContractStep_(gig, live, report); }],
+    ['main calendar', function () { runPostBookingMainCalendarStep_(gig, live, report); }],
+    ['leads calendar', function () { runPostBookingLeadCalendarStep_(gig, live, report); }],
+    ['ben calendar', function () { runPostBookingBenCalendarStep_(gig, live, report); }],
+    ['gig log', function () { runPostBookingGigLogStep_(gig, live, report); }],
+    ['ben gigs', function () { runPostBookingMusicianSheetStep_(gig, live, report, 'Ben'); }],
+    ['angella gigs', function () { runPostBookingMusicianSheetStep_(gig, live, report, 'Angella'); }],
+    ['photo booth', function () { runPostBookingBoothSteps_(gig, live, report); }],
+    ['reminders', function () { runPostBookingRemindersStep_(gig, live, report); }]
+  ];
+  for (var i = 0; i < steps.length; i++) {
+    try { steps[i][1](); }
+    catch (err) { postBookingFail_(report, steps[i][0], err); }
+  }
+  try { markTeamPayAdded_(couple, gig, live, report); }
+  catch (payErr) { postBookingFail_(report, 'team pay', payErr); }
+
+  try { sendPostBookingAdminEmail_(gig, mode, report); }
+  catch (mailErr) { Logger.log('runPostBookingAdmin_: email failed: ' + (mailErr && mailErr.message ? mailErr.message : mailErr)); }
+
+  if (live && !report.failed.length) {
+    putCoupleField_(couple.sheet, couple.row, POST_BOOKING_ADMIN_DONE_HEADER, postBookingAdminStamp_());
+  } else if (!live) {
+    putCoupleField_(couple.sheet, couple.row, POST_BOOKING_ADMIN_DONE_HEADER, 'dryrun ' + postBookingAdminStamp_());
+  }
+  SpreadsheetApp.flush();
+  result.ok = report.failed.length === 0;
+  result.report = report;
+  result.reason = report.failed.length ? 'partial' : 'done';
+  return result;
+}
+
+/** Manual Apps Script entry point. mode may be off, dryrun, or live. */
+function runPostBookingAdminFor(token, mode) {
+  return runPostBookingAdmin_(token, mode);
+}
+
+function postBookingAdminAction_(body) {
+  var token = String((body && (body.token || body.c)) || '').trim();
+  var mode = body && body.mode != null ? body.mode : 'dryrun';
+  if (!token) return json_({ ok: false, error: 'invalid_token' });
+  return json_(runPostBookingAdmin_(token, mode));
+}
