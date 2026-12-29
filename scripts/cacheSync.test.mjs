@@ -136,11 +136,23 @@ function sampleSheets() {
   }
 }
 
+function mockTrigger(handler, extra = {}) {
+  return {
+    getHandlerFunction: () => handler,
+    getTriggerSourceId: () => extra.sourceId ?? '',
+    ...extra,
+  }
+}
+
 function loadCacheApi(options = {}) {
   const sheets = options.sheets ?? sampleSheets()
   const fetches = []
   const logs = []
   const props = { ...(options.props ?? { SYNC_WEBHOOK_SECRET: SECRET }) }
+  const cacheStore = options.cacheStore ?? new Map()
+  const triggers = options.triggers ?? []
+  const createdTriggers = options.createdTriggers ?? []
+  const triggerLookups = { count: 0 }
   const spreadsheet = {
     getSheetByName: (name) => sheets[name] ?? null,
     insertSheet: (name) => {
@@ -171,9 +183,29 @@ function loadCacheApi(options = {}) {
     },
     CacheService: {
       getScriptCache: () => ({
-        get: () => null,
-        put() {},
-        remove() {},
+        get: (key) => cacheStore.get(key) ?? null,
+        put: (key, value) => {
+          cacheStore.set(key, value)
+        },
+        remove: (key) => {
+          cacheStore.delete(key)
+        },
+      }),
+    },
+    LockService: {
+      getScriptLock: () => ({
+        tryLock: () => options.lockAcquired !== false,
+        waitLock() {},
+        releaseLock() {},
+      }),
+    },
+    ContentService: {
+      MimeType: { JSON: 'application/json' },
+      createTextOutput: (text) => ({
+        text,
+        setMimeType: () => ({
+          getContent: () => text,
+        }),
       }),
     },
     UrlFetchApp: {
@@ -194,12 +226,30 @@ function loadCacheApi(options = {}) {
     },
     DriveApp: {},
     ScriptApp: {
-      getProjectTriggers: () => options.triggers ?? [],
+      getProjectTriggers: () => {
+        triggerLookups.count += 1
+        return triggers
+      },
+      deleteTrigger: (trigger) => {
+        const index = triggers.indexOf(trigger)
+        if (index >= 0) triggers.splice(index, 1)
+      },
       newTrigger: (handler) => ({
         forSpreadsheet: (id) => ({
           onEdit: () => ({
             create: () => {
-              options.createdTriggers?.push({ handler, id })
+              const trigger = mockTrigger(handler, { sourceId: id })
+              triggers.push(trigger)
+              createdTriggers.push({ handler, id, kind: 'edit' })
+            },
+          }),
+        }),
+        timeBased: () => ({
+          everyMinutes: (minutes) => ({
+            create: () => {
+              const trigger = mockTrigger(handler, { minutes })
+              triggers.push(trigger)
+              createdTriggers.push({ handler, minutes, kind: 'clock' })
             },
           }),
         }),
@@ -208,7 +258,7 @@ function loadCacheApi(options = {}) {
   }
   vm.createContext(context)
   vm.runInContext(source, context)
-  return { api: context, fetches, logs, sheets }
+  return { api: context, fetches, logs, sheets, props, cacheStore, triggers, createdTriggers, triggerLookups }
 }
 
 function coupleFetches(fetches) {
@@ -326,4 +376,69 @@ test('onSheetEditSyncCache routes Lead sources edits to /api/sync/pull', () => {
   assert.equal(pulls[0].options.headers.Authorization, `Bearer ${SECRET}`)
   assert.deepEqual(payloadOf(pulls[0]), {})
   assert.equal(coupleFetches(fetches).length, 0)
+})
+
+test('syncCachePull posts a full pull and no-ops when SYNC_WEBHOOK_SECRET is unset', () => {
+  const unset = loadCacheApi({ props: {} })
+  assert.doesNotThrow(() => unset.api.syncCachePull())
+  assert.deepEqual(unset.fetches, [])
+
+  const ready = loadCacheApi()
+  ready.api.syncCachePull()
+  const pulls = pullFetches(ready.fetches)
+  assert.equal(pulls.length, 1)
+  assert.equal(pulls[0].url, 'https://pipeline-cache.apps.grok.bot/api/sync/pull')
+  assert.equal(pulls[0].options.headers.Authorization, `Bearer ${SECRET}`)
+  assert.deepEqual(payloadOf(pulls[0]), {})
+})
+
+test('syncCachePull swallows HTTP 500 and network errors without throwing', () => {
+  const http = loadCacheApi({ status: 500 })
+  assert.doesNotThrow(() => http.api.syncCachePull())
+  assert.equal(pullFetches(http.fetches).length, 1)
+
+  const network = loadCacheApi({ fetchThrows: true })
+  assert.doesNotThrow(() => network.api.syncCachePull())
+})
+
+test('installCacheSyncTriggers installs one 5-minute syncCachePull trigger and stays idempotent', () => {
+  const createdTriggers = []
+  const { api, createdTriggers: created } = loadCacheApi({ createdTriggers })
+  api.installCacheSyncTriggers()
+  api.installCacheSyncTriggers()
+  const clocks = created.filter((item) => item.kind === 'clock')
+  assert.equal(clocks.length, 1)
+  assert.equal(clocks[0].handler, 'syncCachePull')
+  assert.equal(clocks[0].minutes, 5)
+})
+
+test('maybeEnsureCachePullTrigger_ creates the missing 5-minute trigger and then skips for an hour', () => {
+  const loaded = loadCacheApi({ props: { SYNC_WEBHOOK_SECRET: SECRET } })
+  loaded.api.maybeEnsureCachePullTrigger_()
+  assert.equal(loaded.createdTriggers.filter((item) => item.kind === 'clock').length, 1)
+  const lookupsAfterFirst = loaded.triggerLookups.count
+  assert.equal(lookupsAfterFirst > 0, true)
+
+  loaded.api.maybeEnsureCachePullTrigger_()
+  loaded.api.doGet({ parameter: { action: 'unknown' } })
+  loaded.api.doPost({ postData: { contents: '{"action":"unknown"}' } })
+  assert.equal(loaded.triggerLookups.count, lookupsAfterFirst)
+  assert.equal(loaded.createdTriggers.filter((item) => item.kind === 'clock').length, 1)
+})
+
+test('maybeEnsureCachePullTrigger_ does not create a duplicate when the trigger already exists', () => {
+  const triggers = [mockTrigger('syncCachePull', { minutes: 5 })]
+  const loaded = loadCacheApi({ triggers, props: { SYNC_WEBHOOK_SECRET: SECRET } })
+  loaded.api.maybeEnsureCachePullTrigger_()
+  assert.equal(loaded.createdTriggers.filter((item) => item.kind === 'clock').length, 0)
+  assert.equal(loaded.triggers.filter((trigger) => trigger.getHandlerFunction() === 'syncCachePull').length, 1)
+})
+
+test('maybeEnsureCachePullTrigger_ never throws when trigger APIs fail', () => {
+  const loaded = loadCacheApi()
+  loaded.api.ScriptApp.getProjectTriggers = () => {
+    throw new Error('triggers unavailable')
+  }
+  assert.doesNotThrow(() => loaded.api.maybeEnsureCachePullTrigger_())
+  assert.doesNotThrow(() => loaded.api.doGet({ parameter: { action: 'unknown' } }))
 })
