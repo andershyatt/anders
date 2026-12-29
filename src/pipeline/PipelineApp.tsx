@@ -16,6 +16,7 @@ import {
   adminCouple,
   adminDeleteCouple,
   adminList,
+  adminListFromScript,
   adminPhotos,
   adminSetStatus,
   makeClientDoc,
@@ -415,6 +416,19 @@ export default function PipelineApp() {
     throw last
   }
 
+  async function revalidateListFromScript(nextKey: string, epoch: number) {
+    try {
+      const fresh = await adminListFromScript(nextKey)
+      if (epoch !== loadEpoch.current) return
+      applyFresh(fresh.couples)
+      setLeadSources(fresh.leadSources)
+      prefetchBookedPlanners(nextKey, fresh.couples)
+      void fillPhotos(nextKey, epoch)
+    } catch {
+      /* The cache copy stays on screen if Sheets is slow or unreachable. */
+    }
+  }
+
   async function load(nextKey: string) {
     if (!nextKey || nextKey === 'fixture' || loadInFlight.current) return
     const epoch = ++loadEpoch.current
@@ -436,6 +450,7 @@ export default function PipelineApp() {
       refreshQueued.current = false
       prefetchBookedPlanners(nextKey, result.couples)
       void fillPhotos(nextKey, epoch)
+      void revalidateListFromScript(nextKey, epoch)
     } catch (reason) {
       if (epoch !== loadEpoch.current) return
       if (authFailure(reason)) {
@@ -1086,7 +1101,7 @@ export default function PipelineApp() {
                       next.photoKey && previous?.photoKey && next.photoKey !== previous.photoKey
                         ? next.photo
                         : keepCachedPhoto(next.photo, previous?.photo)
-                    const merged = { ...next, photo }
+                    const merged = { ...next, photo, photoKey: next.photoKey || previous?.photoKey }
                     setCouples((current) => current.map((item) => (item.token === merged.token ? merged : item)))
                     serverList.current = serverList.current.map((item) => (item.token === merged.token ? merged : item))
                     if (!serverList.current.some((item) => item.token === merged.token)) serverList.current = [...serverList.current, merged]

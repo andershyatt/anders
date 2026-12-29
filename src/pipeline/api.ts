@@ -2,6 +2,7 @@ import { plannerLink } from '../planner/config'
 import { fetchScript, LIST_TIMEOUT_MS } from '../planner/scriptFetch'
 import { gigTypeOf, type GigType } from '../planner/gigType'
 import { normalizePlannerTime, normalizePlannerTimes } from '../planner/format'
+import { inlinePhotoIsSharp, inlinePhotoLongEdge, photoSizeFromDataUrl } from '../photoCache'
 import { thumbnailDataUrl } from './thumbs'
 import { normalizeBookingTasks } from './gig'
 import { canonicalPayMap } from './payKey'
@@ -68,8 +69,9 @@ export async function postAdmin(
   body: Record<string, unknown>,
   keepalive = false,
   timeoutMs?: number,
+  skipCache = false,
 ): Promise<Record<string, unknown>> {
-  const response = await fetchScript(body, { keepalive, timeoutMs })
+  const response = await fetchScript(body, { keepalive, timeoutMs, skipCache })
   const text = (await response.text()).trim()
   if (!text.startsWith('{')) throw new Error('The planner service did not answer.')
   const data = JSON.parse(text) as Record<string, unknown>
@@ -216,23 +218,28 @@ function fieldsOf(value: unknown): Record<string, string> | undefined {
   return normalizePlannerTimes(fields)
 }
 
-export async function adminList(key: string): Promise<{ couples: PipelineCouple[]; leadSources: string[] }> {
-  const data = await postAdmin({ action: 'adminList', key }, false, LIST_TIMEOUT_MS)
+function listFromAdminPayload(data: Record<string, unknown>): { couples: PipelineCouple[]; leadSources: string[] } {
   const couples = Array.isArray(data.couples) ? data.couples : []
   const parsed = couples.flatMap((item) => {
     const couple = coupleOf(item)
-    return couple ? [couple] : []
+    // List payloads are not a photo source. Cache or legacy rows can carry a tiny Drive thumb.
+    return couple ? [{ ...couple, photo: '' }] : []
   })
   const leadSources = Array.isArray(data.leadSources)
     ? data.leadSources.flatMap((item) => (typeof item === 'string' && item.trim() ? [item.trim()] : []))
     : []
-  const withPhotos = await Promise.all(
-    parsed.map(async (couple) => ({
-      ...couple,
-      photo: couple.photo.startsWith('data:image') ? await thumbnailDataUrl(couple.photo) : couple.photo,
-    })),
-  )
-  return { couples: withPhotos, leadSources }
+  return { couples: parsed, leadSources }
+}
+
+export async function adminList(key: string): Promise<{ couples: PipelineCouple[]; leadSources: string[] }> {
+  const data = await postAdmin({ action: 'adminList', key }, false, LIST_TIMEOUT_MS)
+  return listFromAdminPayload(data)
+}
+
+/** Re-read the list from Apps Script so a stale Postgres mirror cannot pin Pipeline cards. */
+export async function adminListFromScript(key: string): Promise<{ couples: PipelineCouple[]; leadSources: string[] }> {
+  const data = await postAdmin({ action: 'adminList', key }, false, LIST_TIMEOUT_MS, true)
+  return listFromAdminPayload(data)
 }
 
 export const PHOTO_BATCH = 8
@@ -252,13 +259,37 @@ function photoKeysOf(value: unknown): Record<string, string> {
   return keys
 }
 
+async function loadCouplePhoto(token: string): Promise<string> {
+  try {
+    const data = await postAdmin({ action: 'loadPhoto', c: token })
+    const photo = asRecord(data.photo)
+    const dataUrl = text(photo?.dataUrl)
+    return dataUrl.startsWith('data:image') ? dataUrl : ''
+  } catch {
+    return ''
+  }
+}
+
+async function sharperPhoto(token: string, photo: string): Promise<string> {
+  const sized = photo.startsWith('data:image') ? await thumbnailDataUrl(photo) : photo
+  if (!sized.startsWith('data:image')) return sized
+  if (inlinePhotoIsSharp(sized)) return sized
+  // Only spend a second Drive read when the batch thumb is known to be small.
+  if (!photoSizeFromDataUrl(sized)) return sized
+  const full = await loadCouplePhoto(token)
+  if (full && inlinePhotoLongEdge(full) > inlinePhotoLongEdge(sized)) {
+    return full.startsWith('data:image') ? await thumbnailDataUrl(full) : full
+  }
+  return sized
+}
+
 async function photosOf(value: unknown): Promise<Record<string, string>> {
   const record = asRecord(value) ?? {}
   const photos: Record<string, string> = {}
   for (const [token, item] of Object.entries(record)) {
     const photo = text(item)
     if (!token || !photo) continue
-    photos[token] = photo.startsWith('data:image') ? await thumbnailDataUrl(photo) : photo
+    photos[token] = await sharperPhoto(token, photo)
   }
   return photos
 }
@@ -304,7 +335,8 @@ export async function adminCouple(key: string, token: string): Promise<PipelineD
   for (const [name, value] of Object.entries(raw)) {
     if (typeof value === 'string') fields[name] = value
   }
-  return { ...couple, fields: normalizePlannerTimes(fields) }
+  // Cache adminCouple drops photoKey. Keep a blank so callers can fall back to the card already on screen.
+  return { ...couple, photo: '', photoKey: couple.photoKey, fields: normalizePlannerTimes(fields) }
 }
 
 export interface NewCoupleInput {

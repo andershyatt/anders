@@ -50,6 +50,17 @@ export function isSharpPhotoSize(size: PhotoSize | null | undefined): boolean {
   return photoLongEdge(size) >= MIN_SHARP_PHOTO_EDGE
 }
 
+/** True when a data-URL photo is large enough for a Pipeline hero. Unknown sizes are not treated as sharp. */
+export function inlinePhotoIsSharp(photo: string | undefined): boolean {
+  if (!photo || !photo.startsWith('data:image')) return false
+  return isSharpPhotoSize(photoSizeFromDataUrl(photo))
+}
+
+export function inlinePhotoLongEdge(photo: string | undefined): number {
+  if (!photo || !photo.startsWith('data:image')) return 0
+  return photoLongEdge(photoSizeFromDataUrl(photo))
+}
+
 function storedPhotoSize(cached: CachedCouplePhoto | undefined): PhotoSize | null {
   if (!cached?.width || !cached.height) return null
   return { width: cached.width, height: cached.height }
@@ -84,8 +95,8 @@ export function tokensNeedingPhotoFetch(
     if (!couple.token) return []
     const photoKey = couplePhotoKey(couple)
     if (!photoKey) {
-      // Unknown/blank keys are not proof the couple has no photo. Fetch unless a thumbnail is already inline.
-      if (!couplePhotoKeyKnown(couple)) return couple.photo?.startsWith('data:image') ? [] : [couple.token]
+      // Unknown/blank keys are not proof the couple has no photo. A tiny inline thumb is not enough to skip the fetch.
+      if (!couplePhotoKeyKnown(couple)) return inlinePhotoIsSharp(couple.photo) ? [] : [couple.token]
       return []
     }
     if (cachedPhotoIsCurrent(cached[couple.token], photoKey)) return []

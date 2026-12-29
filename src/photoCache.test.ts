@@ -120,6 +120,11 @@ test('unknown photo keys still request a thumbnail instead of treating the coupl
   assert.deepEqual(tokensNeedingPhotoFetch(couples, {}), ['unknown'])
 })
 
+test('unknown photo keys still fetch when the list only included a tiny inline thumbnail', () => {
+  const couples = [{ token: 'unknown-tiny', photo: TINY }]
+  assert.deepEqual(tokensNeedingPhotoFetch(couples, {}), ['unknown-tiny'])
+})
+
 test('hydrate keeps a cached photo when the list omitted the photo key', () => {
   const cached = { token: 'keep', photoKey: 'file-a', dataUrl: SHARP }
   const hydrated = hydrateCouplePhoto({ token: 'keep', photo: '' }, cached)

@@ -1,13 +1,19 @@
+import { inlinePhotoLongEdge } from '../photoCache'
 import type { PipelineCouple } from './types'
 
 export function isInlinePhoto(photo: string | undefined): boolean {
   return Boolean(photo && photo.startsWith('data:image'))
 }
 
-/** Keep a cached thumbnail when the list payload left photos out. */
+/** Keep a cached thumbnail when the list payload left photos out. Prefer the sharper inline copy. */
 export function keepCachedPhoto(fresh: string | undefined, cached: string | undefined): string {
-  if (isInlinePhoto(fresh)) return fresh ?? ''
-  if (isInlinePhoto(cached)) return cached ?? ''
+  const freshInline = isInlinePhoto(fresh)
+  const cachedInline = isInlinePhoto(cached)
+  if (freshInline && cachedInline) {
+    return inlinePhotoLongEdge(fresh) >= inlinePhotoLongEdge(cached) ? (fresh ?? '') : (cached ?? '')
+  }
+  if (freshInline) return fresh ?? ''
+  if (cachedInline) return cached ?? ''
   return fresh || cached || ''
 }
 

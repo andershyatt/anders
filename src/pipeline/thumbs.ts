@@ -1,6 +1,7 @@
 /** Cap a data-URL photo for a pipeline hero. 1600px covers a desktop card on a retina screen. */
 export function thumbnailDataUrl(dataUrl: string, edge = 1600): Promise<string> {
   if (!dataUrl.startsWith('data:image') || dataUrl.length < 12_000) return Promise.resolve(dataUrl)
+  if (typeof Image !== 'function') return Promise.resolve(dataUrl)
   return new Promise((resolve) => {
     const image = new Image()
     image.onload = () => {
