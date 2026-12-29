@@ -380,6 +380,7 @@ function findCouple_(token) {
 /* ---------- GET ---------- */
 
 function doGet(e) {
+  try { maybeEnsureCachePullTrigger_(); } catch (cacheTriggerErr) {}
   try {
     var p = (e && e.parameter) || {};
     if (p.action === 'brochurePrefill') {
@@ -551,6 +552,7 @@ function loadResponse_(token) {
 /* ---------- POST ---------- */
 
 function doPost(e) {
+  try { maybeEnsureCachePullTrigger_(); } catch (cacheTriggerErr) {}
   var lock = LockService.getScriptLock();
   try {
     var body = {};
@@ -576,6 +578,10 @@ function doPost(e) {
     }
     if (body.action === 'contactInquiry') {
       try { return json_(contactInquiry_(body)); }
+      catch (err) { return json_({ ok: false, error: 'send_failed', message: String(err) }); }
+    }
+    if (body.action === 'contactQuickMessage') {
+      try { return json_(contactQuickMessage_(body)); }
       catch (err) { return json_({ ok: false, error: 'send_failed', message: String(err) }); }
     }
     if (body.action === 'leadSources') {
@@ -879,6 +885,7 @@ function runDailyMaintenance_() {
   try { completePastBookings_(); } catch (completeErr) { console.error('complete past bookings failed: ' + completeErr); }
   try { backfillShortLinks_(); } catch (backfillErr) { console.error('short link backfill failed: ' + backfillErr); }
   try { triggerFullCachePull_(); } catch (cacheErr) { console.error('cache pull failed: ' + cacheErr); }
+  try { maybeEnsureCachePullTrigger_(); } catch (cacheTriggerErr) { console.error('cache pull trigger failed: ' + cacheTriggerErr); }
 }
 
 function ensureDailyDigestTrigger_() {
@@ -5757,6 +5764,36 @@ function cleanInquiry_(value, max) {
   return /^[=+\-@]/.test(text) ? "'" + text : text;
 }
 
+/**
+ * Public quick-message intake from the contact form. Emails Anders only.
+ * Does not create Pipeline/Couples rows, Lead tracking rows, or Gmail drafts,
+ * and never emails the visitor. Honeypot submissions are ignored and send nothing.
+ */
+function contactQuickMessage_(body) {
+  body = body || {};
+  if (cleanInquiry_(body.company || body.website, 200)) return { ok: true, ignored: true };
+  var name = cleanInquiry_(body.name, 200);
+  var email = cleanInquiry_(body.email, 200);
+  var message = cleanInquiry_(body.message, 5000);
+  if (!name) return { ok: false, error: 'Name is required.' };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'A valid email is required.' };
+  if (!message) return { ok: false, error: 'Message is required.' };
+
+  try {
+    MailApp.sendEmail({
+      to: NOTIFY_EMAIL,
+      subject: 'Quick message from ' + name,
+      body: ['Name: ' + name, 'Email: ' + email, '', 'Message:', message].join('\n'),
+      replyTo: email
+    });
+  } catch (err) {
+    Logger.log('contactQuickMessage_: notification email failed: ' + (err && err.message ? err.message : err));
+    return { ok: false, error: 'send_failed', message: String(err && err.message ? err.message : err) };
+  }
+
+  return { ok: true };
+}
+
 function writePrivateNotes_(token, notes) {
   var couple = findCouple_(token);
   if (!couple) return;
@@ -8381,6 +8418,82 @@ function triggerFullCachePull_() {
   }
 }
 
+var CACHE_PULL_HANDLER = 'syncCachePull';
+var CACHE_PULL_TRIGGER_CHECK_KEY = 'cachePullTriggerCheck';
+var CACHE_PULL_TRIGGER_CHECK_TTL = 3600;
+
+/**
+ * Time-driven safety net. Sheets API writes do not fire onEdit, so this
+ * pulls the live Sheet into Postgres every 5 minutes. Cheap no-op when
+ * SYNC_WEBHOOK_SECRET is unset. Never throws.
+ */
+function syncCachePull() {
+  try {
+    triggerFullCachePull_();
+  } catch (err) {
+    cacheLog_('syncCachePull failed: ' + (err && err.message ? err.message : err));
+  }
+}
+
+function cachePullTriggers_() {
+  var found = [];
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === CACHE_PULL_HANDLER) found.push(triggers[i]);
+  }
+  return found;
+}
+
+/** Keep a single 5-minute syncCachePull trigger. Safe to call repeatedly. */
+function ensureCachePullTrigger_() {
+  var found = cachePullTriggers_();
+  if (found.length > 1) {
+    for (var i = 1; i < found.length; i++) ScriptApp.deleteTrigger(found[i]);
+    return;
+  }
+  if (found.length === 1) return;
+  ScriptApp.newTrigger(CACHE_PULL_HANDLER).timeBased().everyMinutes(5).create();
+}
+
+function cachePullTriggerCheckFresh_() {
+  try {
+    if (CacheService.getScriptCache().get(CACHE_PULL_TRIGGER_CHECK_KEY)) return true;
+  } catch (cacheErr) {}
+  try {
+    var stamped = Number(PropertiesService.getScriptProperties().getProperty(CACHE_PULL_TRIGGER_CHECK_KEY) || 0);
+    if (stamped && (new Date().getTime() - stamped) < CACHE_PULL_TRIGGER_CHECK_TTL * 1000) return true;
+  } catch (propErr) {}
+  return false;
+}
+
+function rememberCachePullTriggerCheck_() {
+  try { CacheService.getScriptCache().put(CACHE_PULL_TRIGGER_CHECK_KEY, '1', CACHE_PULL_TRIGGER_CHECK_TTL); } catch (cacheErr) {}
+  try { PropertiesService.getScriptProperties().setProperty(CACHE_PULL_TRIGGER_CHECK_KEY, String(new Date().getTime())); } catch (propErr) {}
+}
+
+/**
+ * Cheap hourly self-install for the 5-minute cache pull trigger.
+ * The web app runs as the deployer, so doGet/doPost can create it.
+ */
+function maybeEnsureCachePullTrigger_() {
+  try {
+    if (cachePullTriggerCheckFresh_()) return;
+    var lock = LockService.getScriptLock();
+    var locked = false;
+    try { locked = lock.tryLock(1500); } catch (lockErr) { locked = false; }
+    if (!locked) return;
+    try {
+      if (cachePullTriggerCheckFresh_()) return;
+      ensureCachePullTrigger_();
+      rememberCachePullTriggerCheck_();
+    } finally {
+      try { lock.releaseLock(); } catch (releaseErr) {}
+    }
+  } catch (err) {
+    cacheLog_('maybeEnsureCachePullTrigger_ failed: ' + (err && err.message ? err.message : err));
+  }
+}
+
 function cacheSheetTokens_(sheet, startRow, numRows) {
   var tokens = [];
   var first = Math.max(startRow, 2);
@@ -8465,7 +8578,11 @@ function installCacheSyncTriggers() {
   try { installCacheSyncTriggerFor_(LEAD_TRACKING_ID); } catch (leadTrackingErr) {
     cacheLog_('installCacheSyncTriggers: Lead tracking trigger failed: ' + (leadTrackingErr && leadTrackingErr.message ? leadTrackingErr.message : leadTrackingErr));
   }
+  try { ensureCachePullTrigger_(); } catch (pullErr) {
+    cacheLog_('installCacheSyncTriggers: cache pull trigger failed: ' + (pullErr && pullErr.message ? pullErr.message : pullErr));
+  }
   cacheLog_('Installed onSheetEditSyncCache for Planner, Lead sources, and Lead tracking.');
+  cacheLog_('Installed syncCachePull to run every 5 minutes.');
 }
 
 /* ---------- Post-booking admin (CRM eSignature + Stripe) ---------- */
