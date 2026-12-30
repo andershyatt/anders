@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { shortPlannerUrl } from '../planner/config'
 import { plannerLocked } from '../planner/format'
+import { formatUpdatedStamp } from '../lib/timestamps'
 import '../planner/planner.css'
 import {
   isPrivateResidenceMatch,
@@ -96,21 +97,6 @@ function readStoredStage(): BookingStage {
     return 'Booked'
   }
 }
-const UPDATED_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-/** `yyyy-MM-dd HH:mm` from Apps Script, already in America/New_York, as “Nov 4, 2:31 PM”. */
-function formatUpdatedStamp(raw: string): string {
-  const iso = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(raw.trim())
-  if (!iso) return raw.trim()
-  const month = UPDATED_MONTHS[Number(iso[2]) - 1] ?? iso[2]
-  const day = Number(iso[3])
-  if (!iso[4]) return `${month} ${day}`
-  let hour = Number(iso[4])
-  const suffix = hour >= 12 ? 'PM' : 'AM'
-  hour = hour % 12 || 12
-  return `${month} ${day}, ${hour}:${iso[5]} ${suffix}`
-}
-
 /** Collapsed cards use a short calendar date. Other dates stay as stored. */
 function formatCardDate(value: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim())
@@ -119,8 +105,10 @@ function formatCardDate(value: string): string {
 }
 
 function updatedLineFor(couple: PipelineCouple): string {
-  if (!couple.lastUpdated?.trim()) return ''
-  const when = formatUpdatedStamp(couple.lastUpdated)
+  const raw = couple.lastUpdated == null ? '' : String(couple.lastUpdated).trim()
+  if (!raw) return ''
+  const when = formatUpdatedStamp(raw)
+  if (!when) return ''
   const who = couple.updatedBy === 'Anders' ? 'by Anders' : couple.updatedBy === 'couple' ? 'by couple' : ''
   const sections = couple.lastSections?.trim()
   const base = who ? `Last updated ${when} ${who}` : `Last updated ${when}`

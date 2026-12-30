@@ -253,31 +253,7 @@ export function plannerLocked(eventDate: string, now = new Date(), override = ''
   return todayInNewYork(now) >= lock
 }
 
-export function formatSavedAt(value: string | number | undefined): string {
-  if (value === undefined || value === null || value === '') return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return String(value)
-  return date.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
-}
-
-/** Narrow save bar. The year is left off so the time still fits. */
-export function formatSavedAtShort(value: string | number | undefined): string {
-  if (value === undefined || value === null || value === '') return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return String(value)
-  return date.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
-}
+export { formatSavedAt, formatSavedAtShort } from '../lib/timestamps'
 
 export function fieldsEqual(left: Record<string, string>, right: Record<string, string>): boolean {
   const keys = new Set([...Object.keys(left), ...Object.keys(right)])
