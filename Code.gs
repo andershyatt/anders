@@ -256,6 +256,111 @@ function cellOut_(v) {
   return v == null ? '' : String(v);
 }
 
+function isNumericTimestampText_(value) {
+  return /^[+-]?\d+(?:\.\d+)?$/.test(String(value == null ? '' : value).trim());
+}
+
+function isoFromDate_(date) {
+  if (!date || isNaN(date.getTime())) return '';
+  if (typeof date.toISOString === 'function') return date.toISOString();
+  return Utilities.formatDate(date, 'UTC', "yyyy-MM-dd'T'HH:mm:ss'Z'");
+}
+
+function zoneOffsetMs_(date, tz) {
+  var utc = Utilities.formatDate(date, 'UTC', "yyyy-MM-dd'T'HH:mm:ss");
+  var local = Utilities.formatDate(date, tz, "yyyy-MM-dd'T'HH:mm:ss");
+  return new Date(local + 'Z').getTime() - new Date(utc + 'Z').getTime();
+}
+
+function wallTimeToDate_(year, month, day, hour, minute, second, tz) {
+  var guess = new Date(Date.UTC(year, month - 1, day, hour, minute, second || 0));
+  if (isNaN(guess.getTime())) return null;
+  var offset = zoneOffsetMs_(guess, tz);
+  var adjusted = new Date(guess.getTime() - offset);
+  var offset2 = zoneOffsetMs_(adjusted, tz);
+  if (offset2 !== offset) adjusted = new Date(guess.getTime() - offset2);
+  return isNaN(adjusted.getTime()) ? null : adjusted;
+}
+
+/** Sheets serials are wall-clock days in the spreadsheet time zone. Serial 0 is 1899-12-30. */
+function sheetSerialToDate_(serial) {
+  var n = Number(serial);
+  if (!isFinite(n) || n < 30000 || n >= 80000) return null;
+  var whole = Math.floor(n);
+  var frac = n - whole;
+  var millis = Math.round(frac * 86400000);
+  var wall = new Date(Date.UTC(1899, 11, 30) + whole * 86400000 + millis);
+  if (isNaN(wall.getTime())) return null;
+  return wallTimeToDate_(
+    wall.getUTCFullYear(),
+    wall.getUTCMonth() + 1,
+    wall.getUTCDate(),
+    wall.getUTCHours(),
+    wall.getUTCMinutes(),
+    wall.getUTCSeconds(),
+    sheetTz_()
+  );
+}
+
+function numericTimestamp_(value) {
+  var n = Number(value);
+  if (!isFinite(n)) return null;
+  if (n >= 1e11) {
+    var millis = new Date(n);
+    return isNaN(millis.getTime()) ? null : millis;
+  }
+  if (n >= 1e9 && n < 1e11) {
+    var seconds = new Date(n * 1000);
+    return isNaN(seconds.getTime()) ? null : seconds;
+  }
+  return sheetSerialToDate_(n);
+}
+
+function parseTimestamp_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) return value;
+  if (typeof value === 'number') return numericTimestamp_(value);
+  var raw = String(value == null ? '' : value).trim();
+  if (!raw) return null;
+  if (isNumericTimestampText_(raw)) return numericTimestamp_(raw);
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw)) {
+    var zoned = new Date(raw);
+    return isNaN(zoned.getTime()) ? null : zoned;
+  }
+  var iso = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/.exec(raw);
+  if (iso) {
+    return wallTimeToDate_(Number(iso[1]), Number(iso[2]), Number(iso[3]), Number(iso[4]), Number(iso[5]), Number(iso[6] || 0), 'UTC');
+  }
+  var stamp = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(raw);
+  if (stamp) {
+    var tz = stamp[4] ? sheetTz_() : 'UTC';
+    return wallTimeToDate_(Number(stamp[1]), Number(stamp[2]), Number(stamp[3]), Number(stamp[4] || 0), Number(stamp[5] || 0), Number(stamp[6] || 0), tz);
+  }
+  var parsed = new Date(raw);
+  return isNaN(parsed.getTime()) ? null : parsed;
+}
+
+/** Normalize Last Updated and similar stamps to ISO-8601 UTC. Never returns a raw serial. */
+function timestampIso_(value) {
+  if (value == null || value === '') return '';
+  var date = parseTimestamp_(value);
+  if (date) return isoFromDate_(date);
+  return isNumericTimestampText_(value) ? '' : String(value).trim();
+}
+
+function writeUpdatedStamp_(range, when) {
+  var stamp = when instanceof Date && !isNaN(when.getTime()) ? when : new Date();
+  range.setNumberFormat('yyyy-mm-dd hh:mm');
+  range.setValue(stamp);
+}
+
+function stampPlannerUpdated_(sheet, row) {
+  if (!sheet || row < 2) return;
+  try {
+    var cell = sheet.getRange(row, 2);
+    if (cell && cell.setNumberFormat) cell.setNumberFormat('yyyy-mm-dd hh:mm');
+  } catch (err) {}
+}
+
 /** Clock fields only. Timeline text contains the word time and must stay as written. */
 function isTimeField_(header) {
   var name = String(header || '').trim();
@@ -510,7 +615,7 @@ function loadResponse_(token) {
         if (fields.hasOwnProperty(h)) fields[h] = fieldOut_(h, hit.values[i]);
       });
       if (fields['Event date']) fields['Event date'] = dayOf_(hit.values[hit.headers.indexOf('Event date')], hit.display[hit.headers.indexOf('Event date')]);
-      lastUpdated = cellOut_(hit.values[1]);
+      lastUpdated = timestampIso_(hit.values[1]);
     } else {
       fields['Names'] = couple.names;
       fields['Event date'] = couple.date;
@@ -671,6 +776,7 @@ function doPost(e) {
       row[i] = plannerTime_(row[i]);
     });
     psh.getRange(targetRow, 1, 1, headers.length).setValues([row]);
+    stampPlannerUpdated_(psh, targetRow);
 
     var editor = editorFrom_(body);
     logChanges_(couple.token, couple.names, editor, diffRows_(headers, hit ? hit.values : [], row, incoming));
@@ -679,7 +785,7 @@ function doPost(e) {
     lock.releaseLock();
     pushCoupleToCache_(couple.token);
 
-    return json_({ ok: true, lastUpdated: cellOut_(now) });
+    return json_({ ok: true, lastUpdated: timestampIso_(now) });
   } catch (err) {
     try { lock.releaseLock(); } catch (x) {}
     return json_({ ok: false, error: 'server_error', message: String(err) });
@@ -795,6 +901,7 @@ function uploadPhoto_(couple, body, lock) {
     row[1] = now;
     if (hit) psh.getRange(hit.row, 1, 1, headers.length).setValues([row]);
     else psh.appendRow(row);
+    stampPlannerUpdated_(psh, hit ? hit.row : psh.getLastRow());
     var editor = editorFrom_(body);
     var previousPhoto = hit && pi !== -1 ? cellOut_(hit.values[pi]) : '';
     if (previousPhoto !== url) logChanges_(couple.token, couple.names, editor, [{ field: PHOTO_FIELD, before: previousPhoto, after: url }]);
@@ -822,9 +929,7 @@ function editorFrom_(body) {
 
 function stampCouple_(couple, editor, now) {
   if (couple.lastUpdatedCol > 0) {
-    var stamp = couple.sheet.getRange(couple.row, couple.lastUpdatedCol);
-    stamp.setNumberFormat('yyyy-mm-dd hh:mm');
-    stamp.setValue(now);
+    writeUpdatedStamp_(couple.sheet.getRange(couple.row, couple.lastUpdatedCol), now);
   }
   var headers = headerRow_(couple.sheet);
   var byCol = headers.indexOf('Updated by');
@@ -1305,6 +1410,7 @@ function uploadPdf_(couple, body, lock, field, folderName, propKey) {
     row[1] = now;
     if (hit) psh.getRange(hit.row, 1, 1, headers.length).setValues([row]);
     else psh.appendRow(row);
+    stampPlannerUpdated_(psh, hit ? hit.row : psh.getLastRow());
     var editor = editorFrom_(body);
     var previousFile = hit && fi !== -1 ? cellOut_(hit.values[fi]) : '';
     if (previousFile !== url) logChanges_(couple.token, couple.names, editor, [{ field: field, before: previousFile, after: url }]);
@@ -2264,7 +2370,7 @@ function plannersBatch_(body) {
   for (var i = 0; i < couples.length; i++) {
     var row = couples[i];
     var hit = plannerRows[row.key];
-    var lastUpdated = hit ? cellOut_(hit.values[1]) : '';
+    var lastUpdated = hit ? timestampIso_(hit.values[1]) : '';
     if (wanted[row.key] && String(wanted[row.key]) === String(lastUpdated)) continue;
     planners.push(batchPlanner_(headers, row, hit, pHeaders, lastUpdated));
   }
@@ -2357,8 +2463,7 @@ function teamText_(get) {
 }
 
 function updatedStamp_(v) {
-  if (v instanceof Date) return Utilities.formatDate(v, 'America/New_York', 'yyyy-MM-dd HH:mm');
-  return v == null ? '' : String(v).trim();
+  return timestampIso_(v);
 }
 
 function coupleSummary_(get, txt, date) {
@@ -2893,9 +2998,7 @@ function adminSetStatus_(body) {
     var updated = headers.indexOf('Last Updated');
     var by = headers.indexOf('Updated by');
     if (updated >= 0) {
-      var stamp = sh.getRange(couple.row, updated + 1);
-      stamp.setNumberFormat('yyyy-mm-dd hh:mm');
-      stamp.setValue(new Date());
+      writeUpdatedStamp_(sh.getRange(couple.row, updated + 1), new Date());
     }
     if (by >= 0) sh.getRange(couple.row, by + 1).setValue('Anders');
     var afterRow = sh.getRange(couple.row, 1, 1, headers.length).getValues()[0];
