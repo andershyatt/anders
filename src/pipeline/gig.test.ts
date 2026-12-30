@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { basicInfoSummary, otherDetailRows, otherDetailSummary } from './gig.ts'
+import { basicInfoSummary, danceRows, otherDetailRows, otherDetailSummary } from './gig.ts'
 import type { PipelineCouple } from './types.ts'
 
 function couple(fields: Record<string, string>): PipelineCouple {
@@ -75,6 +75,28 @@ test('basic info counts wedding full names and does not count a hidden party or 
     moreInfo: '40th birthday',
   }
   assert.equal(basicInfoSummary(party), '9 of 9 filled')
+})
+
+test('pipeline special dances hide last dance length unless the couple said Yes', () => {
+  const declined = couple({
+    'Private last dance wanted': 'No',
+    'Private last dance': 'God Only Knows – The Beach Boys',
+    'Private last dance format': 'Full',
+    'Private last dance notes': 'Photographer stays.',
+  })
+  assert.deepEqual(danceRows(declined), [])
+  assert.deepEqual(
+    otherDetailRows(declined.fields ?? {}, 'Wedding').map((row) => row.label),
+    ['Private last dance wanted'],
+  )
+
+  const accepted = couple({
+    'Private last dance wanted': 'Yes',
+    'Private last dance': 'God Only Knows – The Beach Boys',
+    'Private last dance format': 'Full',
+  })
+  assert.equal(danceRows(accepted)[0]?.moment, 'Private last dance')
+  assert.equal(danceRows(accepted)[0]?.length, 'full')
 })
 
 test('other details keep leftover planner answers and count additional notes', () => {

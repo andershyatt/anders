@@ -390,8 +390,12 @@ export function infoSheetNodes(detail: PipelineDetail): SheetNode[] {
       .filter(Boolean)
       .map(bullet)
     addSection(nodes, 'Last song of the night', last)
-    if (field(detail, 'Private last dance wanted').toLowerCase() === 'yes' || field(detail, 'Private last dance')) {
-      const privateDance = [...songLines(field(detail, 'Private last dance')), field(detail, 'Private last dance notes')]
+    if (field(detail, 'Private last dance wanted').toLowerCase() === 'yes') {
+      const privateDance = [
+        field(detail, 'Private last dance format'),
+        ...songLines(field(detail, 'Private last dance')),
+        field(detail, 'Private last dance notes'),
+      ]
         .filter(Boolean)
         .map(bullet)
       addSection(nodes, 'Private last dance', privateDance)

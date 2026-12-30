@@ -1,3 +1,4 @@
+import { privateLastDanceWanted } from '../planner/fields'
 import { defaultLockDays, gigTypeLabel, gigTypeOf, resolvedLockDays, type GigType } from '../planner/gigType'
 import { ceremonyMomentRows, songTitleArtist, specialDanceRows, type SongMomentRow } from '../planner/songLine'
 import { barePayName, canonicalPayMap, payForName } from './payKey'
@@ -314,6 +315,12 @@ export function otherDetailRows(fields: Record<string, string>, gigType: GigType
   }
   for (const [key, raw] of Object.entries(fields)) {
     if (SKIP_OTHER.has(key) || key.startsWith('Photo Booth:')) continue
+    if (
+      (key === 'Private last dance notes' || key === 'Private last dance format' || key === 'Private last dance') &&
+      !privateLastDanceWanted(fields)
+    ) {
+      continue
+    }
     const value = displayValue(raw)
     if (!value) continue
     rows.push({ label: key, value })
@@ -454,6 +461,12 @@ export function otherDetailSummary(couple: PipelineCouple): string {
   if (displayValue(fields.Notes ?? '')) filled += 1
   for (const [key, raw] of Object.entries(fields)) {
     if (SKIP_OTHER.has(key) || key.startsWith('Photo Booth:')) continue
+    if (
+      (key === 'Private last dance notes' || key === 'Private last dance format' || key === 'Private last dance') &&
+      !privateLastDanceWanted(fields)
+    ) {
+      continue
+    }
     if (displayValue(raw)) filled += 1
   }
   return filled === 0 ? 'Empty' : `${filled} filled`

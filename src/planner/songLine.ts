@@ -1,5 +1,5 @@
 import { parseDanceFormat } from './format'
-import { ceremonyPerformance } from './fields'
+import { ceremonyPerformance, privateLastDanceWanted } from './fields'
 import { parseExtraParentDances } from './parentDances'
 
 /** Stored songs are "Title – Artist". Show them as "Song title - Artist". */
@@ -92,7 +92,9 @@ export function specialDanceRows(
     rows.push(songMomentRow(dance.title.trim() || 'Parent dance', dance.song, dance.format, services))
   }
   push('Last song of the night', 'Last song of the night with guests', 'Last song format')
-  push('Private last dance', 'Private last dance', 'Private last dance format')
+  if (privateLastDanceWanted(fields)) {
+    push('Private last dance', 'Private last dance', 'Private last dance format')
+  }
   return rows
 }
 
@@ -114,7 +116,9 @@ export function collapsedSubsectionSongs(headingKey: string, fields: Record<stri
     ]
   }
   if (headingKey === 'Last song of the night with guests') return one('Last song of the night with guests')
-  if (headingKey === 'Private last dance wanted' || headingKey === 'Private last dance section') return one('Private last dance')
+  if (headingKey === 'Private last dance wanted' || headingKey === 'Private last dance section') {
+    return privateLastDanceWanted(fields) ? one('Private last dance') : []
+  }
   return []
 }
 

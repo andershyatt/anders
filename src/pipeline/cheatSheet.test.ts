@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cheatSheetNodes } from './sheetContent.ts'
+import { cheatSheetNodes, infoSheetNodes } from './sheetContent.ts'
 import { privateLastDanceCheatLines } from './songs.ts'
 import type { PipelineDetail } from './types.ts'
 
@@ -58,8 +58,17 @@ test('private last dance lines include the song, format, and notes', () => {
   assert.deepEqual(lines, ['God Only Knows - The Beach Boys [DJ, Full]', 'Photographer stays.'])
 })
 
-test('private last dance lines stay blank when declined or empty', () => {
+test('private last dance lines stay blank when declined, unanswered, or empty', () => {
   assert.deepEqual(privateLastDanceCheatLines(detail({ 'Private last dance wanted': 'No', 'Private last dance': 'Song' })), [])
+  assert.deepEqual(
+    privateLastDanceCheatLines(
+      detail({
+        'Private last dance': 'God Only Knows – The Beach Boys',
+        'Private last dance format': 'Full',
+      }),
+    ),
+    [],
+  )
   assert.deepEqual(privateLastDanceCheatLines(detail({})), [])
 })
 
@@ -74,6 +83,31 @@ test('cheat sheet builders include a filled private last dance after the last gu
     .map((node) => ('text' in node ? node.text : ''))
     .join('\n')
   assert.match(nodes, /LAST SONG OF THE NIGHT[\s\S]*PRIVATE LAST DANCE[\s\S]*God Only Knows[\s\S]*DO NOT PLAY/)
+})
+
+test('info sheets omit last dance length unless the couple said Yes', () => {
+  const declined = infoSheetNodes(
+    detail({
+      'Private last dance wanted': 'No',
+      'Private last dance': 'God Only Knows – The Beach Boys',
+      'Private last dance format': 'Full',
+    }),
+  )
+    .map((node) => ('text' in node ? node.text : node.kind === 'table' ? node.rows.flat().join(' ') : ''))
+    .join('\n')
+  assert.equal(declined.includes('God Only Knows'), false)
+  assert.equal(/\bFull\b/.test(declined), false)
+
+  const accepted = infoSheetNodes(
+    detail({
+      'Private last dance wanted': 'Yes',
+      'Private last dance': 'God Only Knows – The Beach Boys',
+      'Private last dance format': 'Full',
+    }),
+  )
+    .map((node) => ('text' in node ? node.text : ''))
+    .join('\n')
+  assert.match(accepted, /Private last dance[\s\S]*Full[\s\S]*God Only Knows/)
 })
 
 test('live-only cheat sheets omit the private last dance', () => {
