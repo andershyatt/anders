@@ -61,7 +61,7 @@ import {
   rebaseLocalCard,
 } from './cardEdits'
 import { shouldKeepLocalCard } from './refresh'
-import { createSaveChain, persistCardPatch } from './cardSave'
+import { TASK_SAVE_COALESCE_MS, createSaveChain, createTaskSaveScheduler, isBookingTasksOnlyPatch, persistCardPatch } from './cardSave'
 import { cardHeading } from './gig'
 import { gigTypeLabel, resolvedLockDays } from '../planner/gigType'
 import LeadSourceSelect from './LeadSourceSelect'
@@ -1248,6 +1248,13 @@ function CoupleCard({
   const accepting = useRef(false)
   const persistCount = useRef(0)
   const saveChain = useRef(createSaveChain())
+  const saveRef = useRef<(patch: NotebookPatch) => Promise<void>>(async () => undefined)
+  const taskSaveScheduler = useRef(
+    createTaskSaveScheduler(TASK_SAVE_COALESCE_MS, () => {
+      const bookingTasks = coupleRef.current.bookingTasks
+      void saveRef.current({ bookingTasks }).catch((reason: unknown) => onError(messageFor(reason)))
+    }),
+  )
   if (accepting.current) {
     coupleRef.current = couple
     savedRef.current = couple
@@ -1405,10 +1412,12 @@ function CoupleCard({
       if (persistCount.current === 0) savingRef.current = false
     }
   }
+  saveRef.current = save
 
   async function saveCard(keepalive = false) {
     if (readOnly) return
     window.clearTimeout(saveTimer.current)
+    taskSaveScheduler.current.cancel()
     persistCount.current += 1
     try {
       await saveChain.current(async () => {
@@ -1470,6 +1479,7 @@ function CoupleCard({
   }, [dirty, couple, readOnly, adminKey])
   useEffect(() => {
     const flush = () => {
+      taskSaveScheduler.current.flushNow()
       if (!dirtyRef.current || readOnlyRef.current) return
       void saveCardRef.current(true)
     }
@@ -1776,6 +1786,10 @@ function CoupleCard({
           readOnly={readOnly}
           onChange={edit}
           onSave={(patch) => {
+            if (isBookingTasksOnlyPatch(patch)) {
+              taskSaveScheduler.current.schedule()
+              return
+            }
             void save(patch).catch((reason: unknown) => onError(messageFor(reason)))
           }}
           onVenuePick={(place) => {

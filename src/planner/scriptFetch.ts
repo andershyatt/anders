@@ -15,7 +15,8 @@ export const CACHE_MUTATION_TIMEOUT_MS = 25_000
 
 const CACHE_READ_ACTIONS = new Set(['adminList', 'load', 'adminCouple', 'leadSources', 'plannersBatch'])
 const CACHE_MUTATION_ACTIONS = new Set(['save', 'adminSetStatus', 'adminAddCouple', 'adminDeleteCouple'])
-const MUTATION_FALLBACK_STATUSES = new Set([401, 403, 404, 502, 503, 504])
+/** Cache never accepted the mutation, so Apps Script cannot already have written. */
+const MUTATION_FALLBACK_STATUSES = new Set([401, 403, 404])
 
 export class ScriptTimeoutError extends Error {
   constructor() {
@@ -204,16 +205,15 @@ async function fetchCacheMutation(body: unknown, options: TimedFetchOptions): Pr
     return replayResponse(response, text)
   } catch (reason) {
     if (options.signal?.aborted) throw reason
-    // A timeout may mean Apps Script already wrote. Do not submit the mutation twice.
-    if (isScriptTimeout(reason)) throw reason
-    warnFallback(action, 'network')
-    return null
+    // Once the POST is in flight, Apps Script may already have written. Do not submit twice.
+    throw reason
   }
 }
 
 /**
  * POST JSON to the planner backend with a hard timeout.
- * Cache-first reads and cache-aware mutations fall back to Apps Script when the cache is down.
+ * Cache-first reads fall back to Apps Script when the cache is down.
+ * Mutations fall back only when the cache rejects the request before Apps Script can write.
  * Keepalive flushes skip the timer so a background save is not aborted mid-unload.
  */
 export async function fetchScript(body: unknown, options: ScriptFetchOptions = {}): Promise<Response> {

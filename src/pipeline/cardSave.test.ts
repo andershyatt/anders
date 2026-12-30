@@ -10,7 +10,13 @@ import {
   hasEdits,
   withBase,
 } from './cardEdits.ts'
-import { createSaveChain, persistCardPatch } from './cardSave.ts'
+import {
+  TASK_SAVE_COALESCE_MS,
+  createSaveChain,
+  createTaskSaveScheduler,
+  isBookingTasksOnlyPatch,
+  persistCardPatch,
+} from './cardSave.ts'
 import { BOOKING_TASKS, normalizeBookingTasks, toggleBookingTask } from './gig.ts'
 import { EMPTY_ATTENDANT, type PipelineCouple } from './types.ts'
 import type { NotebookPatch } from './api.ts'
@@ -343,6 +349,26 @@ test('a timed-out booking-task auto-save leaves Save enabled and matching the le
     }),
     true,
   )
+})
+
+test('booking-task patches are recognized so rapid ticks can share one save', () => {
+  assert.equal(isBookingTasksOnlyPatch({ bookingTasks: { [BOOKING_TASKS[0]]: true } }), true)
+  assert.equal(isBookingTasksOnlyPatch({ bookingTasks: { [BOOKING_TASKS[0]]: true }, retainerPaid: true }), false)
+  assert.equal(TASK_SAVE_COALESCE_MS, 300)
+})
+
+test('rapid booking-task ticks coalesce into one flush of the latest checklist', async () => {
+  const flushes: number[] = []
+  const scheduler = createTaskSaveScheduler(20, () => {
+    flushes.push(Date.now())
+  })
+  scheduler.schedule()
+  scheduler.schedule()
+  scheduler.schedule()
+  assert.equal(scheduler.pending(), true)
+  await delay(50)
+  assert.equal(flushes.length, 1)
+  assert.equal(scheduler.pending(), false)
 })
 
 test('an overlapping save that skips the queue can treat this card as an outside change', async () => {

@@ -2718,6 +2718,7 @@ function saveConflict_(body, summary, plannerFields) {
 }
 
 function adminSetStatus_(body) {
+  var started = new Date().getTime();
   var couple = findCouple_(body.token);
   if (!couple) return json_({ ok: false, error: 'missing_couple' });
   var sh = couplesSheet_();
@@ -2900,8 +2901,20 @@ function adminSetStatus_(body) {
     var afterRow = sh.getRange(couple.row, 1, 1, headers.length).getValues()[0];
     logChanges_(couple.token, couple.names, 'Anders', diffRows_(headers, beforeRow, afterRow));
   }
-  try { syncLeadFromCouple_(couple.token); } catch (leadErr) {}
-  pushCoupleToCache_(couple.token);
+  var leadTouched = (body.bookingStatus != null && body.bookingStatus !== '')
+    || body.names != null
+    || (body.date != null && String(body.date).trim() !== '')
+    || body.venue != null
+    || body.clientEmail != null
+    || body.partnerName != null
+    || body.clientFullName != null
+    || body.partnerFullName != null
+    || body.archiveReason != null;
+  if (leadTouched) {
+    try { syncLeadFromCouple_(couple.token); } catch (leadErr) {}
+  }
+  // Cache-proxied card saves refresh Postgres after this response. Skip the blocking webhook.
+  try { cacheLog_('adminSetStatus_ ' + String(couple.token || '') + ' ' + (new Date().getTime() - started) + 'ms'); } catch (logErr) {}
   return json_({ ok: true });
 }
 
@@ -2964,7 +2977,7 @@ function adminDeleteCouple_(body) {
     lock.releaseLock();
   }
   if (missing) return json_({ ok: false, error: 'missing_couple' });
-  if (deletedToken) pushCoupleToCache_(deletedToken, { deleted: true });
+  // Cache-proxied deletes refresh Postgres after this response. Skip the blocking webhook.
   return json_({ ok: true });
 }
 
@@ -8341,9 +8354,16 @@ function cacheCoupleRecord_(token) {
   var date = dayOf_(get('Event Date'), dateCol === -1 ? '' : display[dateCol]);
   var summary = coupleSummary_(get, txt, date);
   summary.photo = '';
-  var maps = plannerListMaps_();
-  summary.fields = maps.fieldsByToken[norm_(summary.token)] || {};
-  summary.photoKey = photoKey_(maps.photoUrlsByToken[norm_(summary.token)] || '');
+  var plannerFields = plannerFieldsFor_(token);
+  var fields = {};
+  Object.keys(plannerFields).forEach(function (name) {
+    if (name === PHOTO_FIELD) return;
+    var text = plannerFields[name];
+    if (!String(text || '').trim()) return;
+    fields[name] = text;
+  });
+  summary.fields = fields;
+  summary.photoKey = photoKey_(plannerFields[PHOTO_FIELD] || '');
   overlayLeadStages_([summary]);
   return summary;
 }
@@ -8370,7 +8390,7 @@ function pushCoupleToCache_(token, options) {
     postCacheWebhook_('/api/sync/couple', {
       token: token,
       couple: couple,
-      fields: plannerFieldsFor_(token),
+      fields: couple.fields || plannerFieldsFor_(token),
       payment: live ? paymentFor_(live) : null
     });
   } catch (err) {
