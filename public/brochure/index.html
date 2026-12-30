@@ -193,7 +193,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .totals dt,.totals dd{margin:0}
 .totals .bal{align-items:baseline}
 .totals .bal dd{white-space:nowrap}
-.totals .bal-note{font-weight:400;font-size:.86em;color:var(--muted);white-space:nowrap}
+.totals .bal-note{font-weight:400;font-size:.86em;color:var(--muted)}
 .totals .ret dd{color:var(--accent);font-weight:600}
 .fine{color:var(--muted);font-size:.84rem;margin:12px 0 0}
 /* Sidebar consultation button: secondary to the brown Send button */
@@ -302,13 +302,16 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
 .review .rv-sec{margin:12px 0 0}
 .review .rv-sec h3{margin:0 0 4px;font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .review .rv-list{list-style:none;margin:0;padding:0}
-.review .rv-list li{display:flex;justify-content:space-between;gap:14px;padding:5px 0;border-top:1px dashed var(--line);font-size:.94rem}
+.review .rv-list li{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:5px 0;border-top:1px dashed var(--line);font-size:.94rem}
 .review .rv-list li:first-child{border-top:0}
-.review .rv-list li span:last-child{font-weight:500;text-align:right;overflow-wrap:anywhere}
+.review .rv-list li > span:first-child{flex:1 1 auto;min-width:0}
+.review .rv-list li > span:last-child{font-weight:500;text-align:right;overflow-wrap:break-word;word-break:normal}
+.review .rv-list li > span.amt,.review .rv-totals dd{white-space:nowrap;flex-shrink:0;flex:none}
 .review .rv-totals{margin:12px 0 0;padding:8px 0 0;border-top:1px solid var(--line)}
-.review .rv-totals div{display:flex;justify-content:space-between;gap:14px;padding:3px 0;font-size:.94rem}
+.review .rv-totals div{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:3px 0;font-size:.94rem}
 .review .rv-totals dt,.review .rv-totals dd{margin:0}
-.review .rv-totals dd{white-space:nowrap;font-weight:500}
+.review .rv-totals dt{flex:1 1 auto;min-width:0}
+.review .rv-totals dd{font-weight:500}
 .review .rv-totals .grand{font-weight:700;font-size:1.05rem}
 .review .rv-notes{margin:0;white-space:pre-wrap;font-size:.94rem}
 .review-actions{display:flex;gap:10px;margin-top:18px}
@@ -539,7 +542,7 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
   <dl class="totals" aria-live="polite">
     <div class="grand"><dt>Estimated total</dt><dd id="tTotal">$0</dd></div>
     <div class="ret"><dt>Retainer to hold your date</dt><dd id="tRet">$0</dd></div>
-    <div class="bal"><dt>Remaining balance <span class="bal-note">(due one month prior to wedding)</span></dt><dd id="tBal">$0</dd></div>
+    <div class="bal"><dt>Remaining balance <span class="bal-note" id="tBalNote">(due one month prior to wedding)</span></dt><dd id="tBal">$0</dd></div>
   </dl>
   <p class="fine">Your date is reserved once the contract is signed and the retainer is paid. This is an estimate; final pricing is confirmed in your proposal, which will include the description of services, the contract and payment terms.</p>
   <button type="button" class="btn" id="sendBtn">
@@ -593,11 +596,13 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
 </footer>
 
 <script src="booth-timing.js"></script>
+<script src="balance-due.js"></script>
 <script>
 (function(){
   "use strict";
   var C = window.AHM_CONFIG;
   var T = window.AHMBoothTiming;
+  var D = window.AHMBalanceDue;
   var q = new URLSearchParams(location.search);
   function num(v, d, min){ var n = Number(String(v == null ? "" : v).replace(/[$,\s]/g,"")); return (v != null && v !== "" && isFinite(n) && n > (min||0)) ? Math.round(n) : d; }
   var standard = num(q.get("standard"), C.defaultStandard, 2000);   // must exceed 2000 so Live Music Only stays positive
@@ -709,7 +714,7 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
     }).then(function(res){ return res.text(); }).then(function(txt){
       var out = null;
       try { out = JSON.parse(String(txt || "").trim()); } catch (x) { out = null; }
-      if (out && out.ok === true && out.prefill) applyBrochurePrefill(out.prefill);
+      if (out && out.ok === true && out.prefill){ applyBrochurePrefill(out.prefill); render(); }
     }).catch(function(){ /* Lookup failed: keep the blank brochure form. */ });
   }
 
@@ -826,8 +831,9 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
 
     var ul = $("lines"); ul.innerHTML = "";
     if (!s.pkg){ var e=document.createElement("li"); e.className="empty"; e.textContent="Choose a package to get started."; ul.appendChild(e); }
-    s.items.forEach(function(i){ var li=document.createElement("li"), a=document.createElement("span"), b=document.createElement("span"); var ci=i.label.indexOf(": "); if (ci>0){ var m1=document.createElement("span"), m2=document.createElement("span"); m1.className="t-main"; m2.className="t-kind"; m1.textContent=i.label.slice(0,ci+1); m2.textContent=i.label.slice(ci+2); a.appendChild(m1); a.appendChild(document.createTextNode(" ")); a.appendChild(m2); } else { a.textContent=i.label; } b.textContent=fmt(i.amt); li.appendChild(a); li.appendChild(b); ul.appendChild(li); });
+    s.items.forEach(function(i){ var li=document.createElement("li"), a=document.createElement("span"), b=document.createElement("span"); var ci=i.label.indexOf(": "); if (ci>0){ var m1=document.createElement("span"), m2=document.createElement("span"); m1.className="t-main"; m2.className="t-kind"; m1.textContent=i.label.slice(0,ci+1); m2.textContent=i.label.slice(ci+2); a.appendChild(m1); a.appendChild(document.createTextNode(" ")); a.appendChild(m2); } else { a.textContent=i.label; } b.className="amt"; b.textContent=fmt(i.amt); li.appendChild(a); li.appendChild(b); ul.appendChild(li); });
     $("tTotal").textContent = fmt(s.total); $("tRet").textContent = fmt(s.ret); $("tBal").textContent = fmt(s.bal);
+    if ($("tBalNote")) $("tBalNote").textContent = balanceDueNote();
     $("bTotal").textContent = s.pkg ? fmt(s.total) + " estimated" : "Choose a package";
     $("bRet").textContent = s.pkg ? "Retainer\u00a0" + fmt(s.ret) + " · Balance\u00a0" + fmt(s.bal) : "Your estimate updates as you pick";
 
@@ -1049,13 +1055,20 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
 
   // ---- Pre-send review modal ----
   var reviewOpener = null;
-  function rvSection(title, rows){
+  function balanceDueNote(){
+    var note = D && D.brochureDueNote ? D.brochureDueNote($("fDate").value, "Wedding") : "";
+    return note || "(due one month prior to wedding)";
+  }
+  function remainingBalanceLabel(){
+    return "Remaining balance " + balanceDueNote();
+  }
+  function rvSection(title, rows, amountValues){
     var sec = document.createElement("div"); sec.className = "rv-sec";
     var h = document.createElement("h3"); h.textContent = title; sec.appendChild(h);
     var ul = document.createElement("ul"); ul.className = "rv-list";
     rows.forEach(function(r){
       var li = document.createElement("li"), a = document.createElement("span"), b = document.createElement("span");
-      a.textContent = r[0]; b.textContent = r[1] || ""; li.appendChild(a); li.appendChild(b); ul.appendChild(li);
+      a.textContent = r[0]; b.textContent = r[1] || ""; if (amountValues) b.className = "amt"; li.appendChild(a); li.appendChild(b); ul.appendChild(li);
     });
     sec.appendChild(ul);
     return sec;
@@ -1072,10 +1085,10 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
     var boothOn = $("addBooth").checked;
     var t = [["Music", to12($("fStart").value) + " \u2013 " + to12($("fEnd").value)]];
     if (boothOn) t.push(["Photo booth", to12($("fBoothStart").value) + " \u2013 " + to12($("fBoothEnd").value)]);
-    body.appendChild(rvSection("Timing", t));
+    body.appendChild(rvSection("Timing", t, true));
 
     var dl = document.createElement("dl"); dl.className = "rv-totals";
-    [["Estimated total", $("tTotal").textContent, "grand"], ["Retainer to hold your date", $("tRet").textContent, ""], ["Remaining balance (due one month prior to wedding)", $("tBal").textContent, ""]].forEach(function(r){
+    [["Estimated total", $("tTotal").textContent, "grand"], ["Retainer to hold your date", $("tRet").textContent, ""], [remainingBalanceLabel(), $("tBal").textContent, ""]].forEach(function(r){
       var d = document.createElement("div"); if (r[2]) d.className = r[2];
       var dt = document.createElement("dt"); dt.textContent = r[0]; var dd = document.createElement("dd"); dd.textContent = r[1];
       d.appendChild(dt); d.appendChild(dd); dl.appendChild(d);
