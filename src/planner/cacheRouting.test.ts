@@ -281,6 +281,41 @@ test('mutation falls back to Apps Script on an HTML private-app redirect', async
   }
 })
 
+test('mutation does not fall back after a cache network error', async () => {
+  const original = globalThis.fetch
+  const urls: string[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    urls.push(urlOf(input))
+    throw new TypeError('Failed to fetch')
+  }) as typeof fetch
+
+  try {
+    await assert.rejects(() => fetchScript({ action: 'adminSetStatus', key: 'secret', token: 'tok-1' }), TypeError)
+    assert.deepEqual(urls, [CACHE_API_URL])
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('mutation does not fall back after HTTP 504 from the cache proxy', async () => {
+  const original = globalThis.fetch
+  const urls: string[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = urlOf(input)
+    urls.push(url)
+    if (url.startsWith(CACHE_API_URL)) return jsonResponse({ ok: false, error: 'server_error' }, 504)
+    return jsonResponse({ ok: true, source: 'script' })
+  }) as typeof fetch
+
+  try {
+    const response = await fetchScript({ action: 'adminSetStatus', key: 'secret', token: 'tok-1' })
+    assert.equal(response.status, 504)
+    assert.deepEqual(urls, [CACHE_API_URL])
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
 test('mutation does not fall back after a cache timeout', async () => {
   const original = globalThis.fetch
   mock.timers.enable({ apis: ['setTimeout'] })

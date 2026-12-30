@@ -434,6 +434,31 @@ test('maybeEnsureCachePullTrigger_ does not create a duplicate when the trigger 
   assert.equal(loaded.triggers.filter((trigger) => trigger.getHandlerFunction() === 'syncCachePull').length, 1)
 })
 
+test('cacheCoupleRecord_ reads one planner row instead of the whole Planner sheet', () => {
+  const { api, sheets } = loadCacheApi()
+  let plannerReads = 0
+  const planner = sheets.Planner
+  const original = planner.getRange
+  planner.getRange = (row, column, numRows = 1, numColumns = 1) => {
+    if (numRows > 1) plannerReads += 1
+    return original(row, column, numRows, numColumns)
+  }
+  const record = api.cacheCoupleRecord_(COUPLE_TOKEN)
+  assert.equal(record.token, COUPLE_TOKEN)
+  assert.equal(record.fields.Names, 'Ada & Ben')
+  assert.equal(plannerReads, 0)
+})
+
+test('Pipeline card mutations leave cache refresh to the proxy instead of a blocking webhook', () => {
+  assert.equal(source.includes('function adminSetStatus_'), true)
+  const setStatus = source.slice(source.indexOf('function adminSetStatus_'), source.indexOf('function writeCoupleTeam_'))
+  const deleted = source.slice(source.indexOf('function adminDeleteCouple_'), source.indexOf('function listThumb_'))
+  assert.equal(setStatus.includes('pushCoupleToCache_'), false)
+  assert.equal(deleted.includes('pushCoupleToCache_'), false)
+  assert.equal(source.includes('function onSheetEditSyncCache'), true)
+  assert.equal(source.includes('function syncCachePull'), true)
+})
+
 test('maybeEnsureCachePullTrigger_ never throws when trigger APIs fail', () => {
   const loaded = loadCacheApi()
   loaded.api.ScriptApp.getProjectTriggers = () => {

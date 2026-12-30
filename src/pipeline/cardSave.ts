@@ -4,6 +4,42 @@ import type { PipelineCouple } from './types'
 
 export type CardSaveReply = { conflict: boolean }
 
+/** Rapid task ticks wait this long so one save can carry the latest checklist. */
+export const TASK_SAVE_COALESCE_MS = 300
+
+export function isBookingTasksOnlyPatch(patch: NotebookPatch): boolean {
+  const keys = Object.keys(patch).filter((key) => key !== 'base')
+  return keys.length === 1 && keys[0] === 'bookingTasks' && patch.bookingTasks != null
+}
+
+/** Collapse a burst of checkbox saves into one flush of the latest local checklist. */
+export function createTaskSaveScheduler(delayMs: number, flush: () => void) {
+  let timer: ReturnType<typeof setTimeout> | 0 = 0
+  return {
+    schedule() {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => {
+        timer = 0
+        flush()
+      }, delayMs)
+    },
+    flushNow() {
+      if (!timer) return
+      clearTimeout(timer)
+      timer = 0
+      flush()
+    },
+    cancel() {
+      if (!timer) return
+      clearTimeout(timer)
+      timer = 0
+    },
+    pending() {
+      return timer !== 0
+    },
+  }
+}
+
 /** Keep same-card saves in order so each one uses the baseline left by the previous save. */
 export function createSaveChain() {
   let chain: Promise<unknown> = Promise.resolve()
