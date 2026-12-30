@@ -14,7 +14,6 @@ import {
   danceSummary,
   contractUrl,
   bookingTaskLabel,
-  isAnders,
   isBenOrAngella,
   learnSongSummary,
   lockDaysFor,
@@ -22,11 +21,13 @@ import {
   toggleBookingTask,
   otherDetailRows,
   otherDetailSummary,
+  attendantPayFor,
   paysForTeam,
   photoBoothRows,
   photoBoothSummary,
   pskFee,
   taskCounts,
+  teamPayPeople,
   teamSummary,
   wholeDollars,
   timelineNote,
@@ -105,13 +106,15 @@ export default function GigNotebook({
     teamPayRef.current = couple.teamPay
     attendantRef.current = couple.attendant
   }, [couple])
-  const performers = paysForTeam(couple.team, couple.teamPay)
-  const otherPerformers = Object.entries(performers).filter(([name]) => !isAnders(name))
+  const attendant = attendantPayFor(couple.attendant, couple.teamPay)
+  const otherPerformers = teamPayPeople(
+    couple.team,
+    couple.teamPay,
+    couple.services.photobooth ? attendant.name : '',
+  )
   const contractHref = contractUrl(couple.contractLink)
-  const payValues = Object.entries(performers)
-    .filter(([name]) => !isAnders(name))
-    .map(([, row]) => row.pay)
-  if (couple.services.photobooth) payValues.push(couple.attendant.pay)
+  const payValues = otherPerformers.map(([, row]) => row.pay)
+  if (couple.services.photobooth) payValues.push(attendant.pay)
   const referral = couple.leadSource === PSK_LEAD_SOURCE ? pskFee(couple.totalFee, payValues) : ''
   const pdfNote = timelineNote(fields)
 
@@ -416,26 +419,34 @@ export default function GigNotebook({
           <div className="pipeline-pay">
             <input
               aria-label="Photo booth attendant"
-              value={couple.attendant.name}
-              placeholder="Attendant name"
+              value={attendant.name}
+              placeholder="Name"
               readOnly={readOnly}
               onChange={(event) =>
-                change({ ...coupleRef.current, attendant: { ...coupleRef.current.attendant, name: event.target.value } })
+                change({
+                  ...coupleRef.current,
+                  attendant: { ...attendantPayFor(coupleRef.current.attendant, coupleRef.current.teamPay), name: event.target.value },
+                })
               }
             />
             <DollarField
               aria-label="Attendant pay"
-              value={couple.attendant.pay}
+              value={attendant.pay}
               placeholder="Pay"
-              onValue={(pay) => change({ ...coupleRef.current, attendant: { ...coupleRef.current.attendant, pay } })}
+              onValue={(pay) =>
+                change({
+                  ...coupleRef.current,
+                  attendant: { ...attendantPayFor(coupleRef.current.attendant, coupleRef.current.teamPay), pay },
+                })
+              }
             />
             <Tick
-              checked={couple.attendant.paid}
+              checked={attendant.paid}
               label="Paid"
               onChange={(paid) => {
-                const attendant = { ...attendantRef.current, paid }
-                attendantRef.current = attendant
-                patch({ attendant }, { attendant })
+                const next = { ...attendantPayFor(attendantRef.current, coupleRef.current.teamPay), paid }
+                attendantRef.current = next
+                patch({ attendant: next }, { attendant: next })
               }}
             />
           </div>
