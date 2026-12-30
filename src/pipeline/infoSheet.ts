@@ -11,6 +11,7 @@ import {
 import {
   displayedWebsitePassword,
   displayedWebsitePasswordProtected,
+  privateLastDanceWanted,
   usesDjOnlyTemplate,
   usesLiveOnlyTemplate,
 } from '../planner/fields'
@@ -190,6 +191,7 @@ const GROUPS: Array<{ title: string; keys: string[] }> = [
       'Last song of the night with guests',
       'Last song of the night notes',
       'Private last dance',
+      'Private last dance format',
       'Private last dance notes',
       'Having parent dances',
       'Parent dances notes',
@@ -248,7 +250,14 @@ function hiddenOnLiveOnlySheet(detail: PipelineDetail, key: string): boolean {
   return usesLiveOnlyTemplate(detail.services) && LIVE_ONLY_SHEET_SKIP.has(key)
 }
 
+const PRIVATE_LAST_DANCE_FOLLOW_UPS = new Set([
+  'Private last dance',
+  'Private last dance format',
+  'Private last dance notes',
+])
+
 function hiddenOnSheet(detail: PipelineDetail, key: string): boolean {
+  if (PRIVATE_LAST_DANCE_FOLLOW_UPS.has(key) && !privateLastDanceWanted(detail.fields)) return true
   return hiddenOnDjOnlySheet(detail, key) || hiddenOnLiveOnlySheet(detail, key)
 }
 

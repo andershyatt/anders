@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   attendantPayFor,
   basicInfoSummary,
+  danceRows,
   otherDetailRows,
   otherDetailSummary,
   paysForTeam,
@@ -135,6 +136,28 @@ test('blank attendant pay still shows a value saved on the old Team pay role key
     { 'Photo booth attendant': { pay: '175', added: false, paid: true } },
   )
   assert.deepEqual(kept, { name: 'Casey', pay: '0', paid: true })
+})
+
+test('pipeline special dances hide last dance length unless the couple said Yes', () => {
+  const declined = couple({
+    'Private last dance wanted': 'No',
+    'Private last dance': 'God Only Knows – The Beach Boys',
+    'Private last dance format': 'Full',
+    'Private last dance notes': 'Photographer stays.',
+  })
+  assert.deepEqual(danceRows(declined), [])
+  assert.deepEqual(
+    otherDetailRows(declined.fields ?? {}, 'Wedding').map((row) => row.label),
+    ['Private last dance wanted'],
+  )
+
+  const accepted = couple({
+    'Private last dance wanted': 'Yes',
+    'Private last dance': 'God Only Knows – The Beach Boys',
+    'Private last dance format': 'Full',
+  })
+  assert.equal(danceRows(accepted)[0]?.moment, 'Private last dance')
+  assert.equal(danceRows(accepted)[0]?.length, 'full')
 })
 
 test('other details keep leftover planner answers and count additional notes', () => {

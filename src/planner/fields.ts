@@ -602,6 +602,17 @@ function answerIsYes(fields: Record<string, string>, key: string): boolean {
   return (fields[key] ?? '').trim().toLowerCase() === 'yes'
 }
 
+/** Last-dance follow-ups appear only after an explicit Yes. Blank and No both hide them. */
+export function privateLastDanceWanted(fields: Record<string, string>): boolean {
+  return answerIsYes(fields, 'Private last dance wanted')
+}
+
+const PRIVATE_LAST_DANCE_FOLLOW_UPS = new Set([
+  'Private last dance',
+  'Private last dance format',
+  'Private last dance notes',
+])
+
 function answerIsNo(fields: Record<string, string>, key: string): boolean {
   return (fields[key] ?? '').trim().toLowerCase() === 'no'
 }
@@ -660,6 +671,7 @@ const HIDE_WHEN_REMOVED: Record<string, string> = {
   'Mother of the groom fade out': 'Mother-son section',
   'Private last dance wanted': 'Private last dance section',
   'Private last dance': 'Private last dance section',
+  'Private last dance format': 'Private last dance section',
   'Private last dance notes': 'Private last dance section',
   'Introductions happening': 'Introductions section',
   'Who is being introduced': 'Introductions section',
@@ -979,9 +991,9 @@ export function fieldAnswerVisible(
   const gate = YES_GATED[key]
   if (gate && !answerIsYes(fields, gate)) return false
   if (
-    key === 'Private last dance' &&
+    PRIVATE_LAST_DANCE_FOLLOW_UPS.has(key) &&
     (services.live && services.dj || usesDjOnlyTemplate(services)) &&
-    !answerIsYes(fields, 'Private last dance wanted')
+    !privateLastDanceWanted(fields)
   ) {
     return false
   }
