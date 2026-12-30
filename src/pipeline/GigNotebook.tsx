@@ -21,8 +21,10 @@ import {
   toggleBookingTask,
   otherDetailRows,
   otherDetailSummary,
+  attendantInformedFor,
   attendantPayFor,
   paysForTeam,
+  teamPayWithAttendantInformed,
   photoBoothRows,
   photoBoothSummary,
   pskFee,
@@ -107,6 +109,7 @@ export default function GigNotebook({
     attendantRef.current = couple.attendant
   }, [couple])
   const attendant = attendantPayFor(couple.attendant, couple.teamPay)
+  const attendantInformed = attendantInformedFor(couple.team, couple.teamPay, attendant.name)
   const otherPerformers = teamPayPeople(
     couple.team,
     couple.teamPay,
@@ -440,6 +443,21 @@ export default function GigNotebook({
                   attendant: { ...attendantPayFor(coupleRef.current.attendant, coupleRef.current.teamPay), pay },
                 })
               }
+            />
+            <Tick
+              checked={attendantInformed}
+              label="Informed"
+              onChange={(added) => {
+                const current = coupleRef.current
+                const teamPay = teamPayWithAttendantInformed(
+                  current.team,
+                  teamPayRef.current,
+                  attendantPayFor(current.attendant, current.teamPay).name,
+                  added,
+                )
+                teamPayRef.current = teamPay
+                patch({ teamPay }, { teamPay })
+              }}
             />
             <Tick
               checked={attendant.paid}

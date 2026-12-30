@@ -288,6 +288,50 @@ export function attendantPayFor(
   return { name: current.name, pay, paid }
 }
 
+/**
+ * Team pay key that held the attendant Informed flag before the duplicate pay row was removed.
+ * Prefer the role line on Your team, then a saved role key, then a named attendant who is also on the team.
+ */
+export function attendantTeamPayKey(
+  team: string,
+  saved: PipelineCouple['teamPay'] | undefined,
+  attendantName = '',
+): string {
+  for (const name of performerNames(team)) {
+    if (isBoothAttendantRole(name)) return barePayName(name)
+  }
+  for (const stored of Object.keys(saved ?? {})) {
+    if (isBoothAttendantRole(stored)) return barePayName(stored)
+  }
+  if (attendantName.trim()) {
+    for (const name of performerNames(team)) {
+      if (isAttendant(name, attendantName)) return barePayName(name)
+    }
+  }
+  return 'Photo booth attendant'
+}
+
+/** Informed lived on Team pay `added` for the attendant role, not on the Photo booth attendant column. */
+export function attendantInformedFor(
+  team: string,
+  saved: PipelineCouple['teamPay'] | undefined,
+  attendantName = '',
+): boolean {
+  return payForName(saved, attendantTeamPayKey(team, saved, attendantName)).added
+}
+
+export function teamPayWithAttendantInformed(
+  team: string,
+  saved: PipelineCouple['teamPay'] | undefined,
+  attendantName: string,
+  added: boolean,
+): PipelineCouple['teamPay'] {
+  const current = paysForTeam(team, saved ?? {})
+  const key = attendantTeamPayKey(team, saved, attendantName)
+  const row = current[key] ?? payForName(saved, key)
+  return { ...current, [key]: { ...row, added } }
+}
+
 const PHOTO_BOOTH_ROWS: Array<{ label: string; keys: string[] }> = [
   { label: 'Backdrop', keys: ['Photo Booth: Backdrop', 'Photo Booth backdrop'] },
   { label: 'Template', keys: ['Photo Booth: Template', 'Photo Booth template'] },
