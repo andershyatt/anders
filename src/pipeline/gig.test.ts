@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { basicInfoSummary, danceRows, otherDetailRows, otherDetailSummary } from './gig.ts'
+import {
+  attendantPayFor,
+  basicInfoSummary,
+  danceRows,
+  otherDetailRows,
+  otherDetailSummary,
+  paysForTeam,
+  teamPayPeople,
+  teamSummary,
+} from './gig.ts'
 import type { PipelineCouple } from './types.ts'
 
 function couple(fields: Record<string, string>): PipelineCouple {
@@ -75,6 +84,58 @@ test('basic info counts wedding full names and does not count a hidden party or 
     moreInfo: '40th birthday',
   }
   assert.equal(basicInfoSummary(party), '9 of 9 filled')
+})
+
+test('photo booth attendant role lines get one pay row, and musicians stay single rows', () => {
+  const team = [
+    'Anders Hyatt (Guitar, vocals, DJ, emcee)',
+    'Ben Rogers (Violin, vocals, DJ)',
+    'Angella Irwin (Percussion, vocals)',
+    'Photo booth attendant:',
+  ].join('\n')
+  const saved = {
+    'Anders Hyatt': { pay: '', added: false, paid: false },
+    'Ben Rogers': { pay: '550', added: true, paid: false },
+    'Angella Irwin': { pay: '500', added: true, paid: false },
+    'Photo booth attendant:': { pay: '150', added: false, paid: true },
+  }
+  const people = teamPayPeople(team, saved, 'Casey')
+  assert.deepEqual(
+    people.map(([name]) => name),
+    ['Ben Rogers', 'Angella Irwin'],
+  )
+  assert.equal(people.filter(([name]) => /booth|attendant/i.test(name)).length, 0)
+  assert.deepEqual(paysForTeam(team, saved)['Ben Rogers'], { pay: '550', added: true, paid: false })
+  assert.equal(teamSummary(team, 'Casey'), 'Anders, Ben, Angella, attendant')
+})
+
+test('a named attendant listed on the team does not also get a musician pay row', () => {
+  const team = 'Anders Hyatt (DJ and emcee)\nBen Solis\nRiley Chen'
+  const saved = {
+    'Ben Solis': { pay: '300', added: false, paid: false },
+    'Riley Chen': { pay: '200', added: true, paid: true },
+  }
+  assert.deepEqual(
+    teamPayPeople(team, saved, 'Riley Chen').map(([name]) => name),
+    ['Ben Solis'],
+  )
+  assert.deepEqual(
+    teamPayPeople(team, saved, '').map(([name]) => name),
+    ['Ben Solis', 'Riley Chen'],
+  )
+})
+
+test('blank attendant pay still shows a value saved on the old Team pay role key', () => {
+  const filled = attendantPayFor(
+    { name: '', pay: '', paid: false },
+    { 'Photo booth attendant:': { pay: '175', added: false, paid: true } },
+  )
+  assert.deepEqual(filled, { name: '', pay: '175', paid: true })
+  const kept = attendantPayFor(
+    { name: 'Casey', pay: '0', paid: false },
+    { 'Photo booth attendant': { pay: '175', added: false, paid: true } },
+  )
+  assert.deepEqual(kept, { name: 'Casey', pay: '0', paid: true })
 })
 
 test('pipeline special dances hide last dance length unless the couple said Yes', () => {

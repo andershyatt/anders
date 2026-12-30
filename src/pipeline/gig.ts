@@ -238,6 +238,56 @@ export function paysForTeam(team: string, saved: PipelineCouple['teamPay']): Pip
   return next
 }
 
+/** Team lines such as "Photo booth attendant" or "Photo booth attendant:" are a role, not a person. */
+export function isBoothAttendantRole(name: string): boolean {
+  const text = barePayName(name).replace(/:+$/, '').trim().toLowerCase()
+  if (!text) return false
+  if (/photo\s*booth/.test(text)) return true
+  return text === 'attendant' || /\battendant$/.test(text)
+}
+
+function isAttendant(performer: string, attendantName: string): boolean {
+  if (isBoothAttendantRole(performer)) return true
+  const person = performer.trim().toLowerCase()
+  const booth = attendantName.trim().toLowerCase()
+  if (!person || !booth) return false
+  return person === booth || person.split(/\s+/)[0] === booth
+}
+
+/**
+ * Booking pay rows for musicians and other named team members.
+ * The photo booth attendant has a separate name/pay/Paid row, so role lines and the named attendant stay off this list.
+ */
+export function teamPayPeople(
+  team: string,
+  saved: PipelineCouple['teamPay'],
+  attendantName = '',
+): Array<[string, PipelineCouple['teamPay'][string]]> {
+  return Object.entries(paysForTeam(team, saved)).filter(([name]) => {
+    if (isAnders(name) || isBoothAttendantRole(name)) return false
+    if (attendantName && isAttendant(name, attendantName)) return false
+    return true
+  })
+}
+
+/** Keep attendant pay and Paid from the Photo booth attendant column, and fill blanks from an older Team pay role key. */
+export function attendantPayFor(
+  attendant: PipelineCouple['attendant'] | undefined,
+  teamPay: PipelineCouple['teamPay'] | undefined,
+): PipelineCouple['attendant'] {
+  const current = { ...EMPTY_ATTENDANT, ...(attendant ?? {}) }
+  let pay = current.pay
+  let paid = current.paid === true
+  for (const [name, row] of Object.entries(teamPay ?? {})) {
+    const matchesRole = isBoothAttendantRole(name)
+    const matchesName = Boolean(current.name.trim()) && isAttendant(name, current.name)
+    if (!matchesRole && !matchesName) continue
+    if (!pay.trim() && String(row?.pay ?? '').trim()) pay = String(row.pay)
+    if (!paid && row?.paid === true) paid = true
+  }
+  return { name: current.name, pay, paid }
+}
+
 const PHOTO_BOOTH_ROWS: Array<{ label: string; keys: string[] }> = [
   { label: 'Backdrop', keys: ['Photo Booth: Backdrop', 'Photo Booth backdrop'] },
   { label: 'Template', keys: ['Photo Booth: Template', 'Photo Booth template'] },
@@ -394,13 +444,6 @@ export function bookingPaySummary(couple: Pick<PipelineCouple, 'retainerPaid' | 
   return 'Unpaid'
 }
 
-function isAttendant(performer: string, attendantName: string): boolean {
-  const person = performer.trim().toLowerCase()
-  const booth = attendantName.trim().toLowerCase()
-  if (!person || !booth) return false
-  return person === booth || person.split(/\s+/)[0] === booth
-}
-
 /** Collapsed team line: first names only. A performer who is the booth attendant is listed as "attendant". */
 export function teamSummary(team: string, attendantName = ''): string {
   const names = performerNames(team)
@@ -492,7 +535,7 @@ export function ensureCouple(couple: PipelineCouple): PipelineCouple {
     teamPay: canonicalPayMap(couple.teamPay),
     boothStart: couple.boothStart ?? '',
     boothEnd: couple.boothEnd ?? '',
-    attendant: couple.attendant ?? { ...EMPTY_ATTENDANT },
+    attendant: attendantPayFor(couple.attendant, couple.teamPay),
     pskPaid: couple.pskPaid === true,
     bookingTasks: normalizeBookingTasks(couple.bookingTasks),
     photoKey: couple.photoKey,

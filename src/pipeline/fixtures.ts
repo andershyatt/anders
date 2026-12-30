@@ -73,7 +73,7 @@ export const FIXTURE_COUPLES: PipelineCouple[] = [
     bookingStatus: 'Booked',
     leadSource: 'PSK (Pat & Sean Kelly)',
     services: { live: true, dj: true, photobooth: true },
-    team: 'Anders Hyatt (DJ and emcee)\nBen Solis\nRiley Chen',
+    team: 'Anders Hyatt (DJ and emcee)\nBen Solis\nRiley Chen\nPhoto booth attendant',
     contractLink: 'https://example.com/contracts/jordan-sam',
     dateBooked: '2026-11-02',
     clientEmail: 'jordan@example.com',
