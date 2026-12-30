@@ -1,4 +1,4 @@
-import { usesLiveOnlyTemplate } from '../planner/fields'
+import { privateLastDanceWanted, usesLiveOnlyTemplate } from '../planner/fields'
 import { isPlannerTimeField, normalizePlannerTime } from '../planner/format'
 import { isLiveOrMixture, isLivePerformance } from '../planner/repertoire'
 import type { PipelineDetail } from './types'
@@ -120,7 +120,9 @@ export function seratoText(detail: PipelineDetail): string {
   }
   if (!liveOnly) {
     groups.push(single('Last song of the night', field(detail, 'Last song of the night with guests')))
-    groups.push(single('Private last dance', field(detail, 'Private last dance')))
+    if (privateLastDanceWanted(detail.fields)) {
+      groups.push(single('Private last dance', field(detail, 'Private last dance')))
+    }
   }
   return groups
     .filter((item): item is SongGroup => item !== null && item.lines.length > 0)
@@ -202,9 +204,9 @@ export function playlistSongCountLabel(count: number): string {
   return count === 1 ? '1 song' : `${count} songs`
 }
 
-/** Day-of cheat sheet lines for a private last dance. Blank when the couple declined or left it empty. */
+/** Day-of cheat sheet lines for a private last dance. Blank unless the couple said Yes. */
 export function privateLastDanceCheatLines(detail: PipelineDetail): string[] {
-  if (field(detail, 'Private last dance wanted').toLowerCase() === 'no') return []
+  if (!privateLastDanceWanted(detail.fields)) return []
   const format = field(detail, 'Private last dance format')
   const songs = parseSongList(field(detail, 'Private last dance'))
   const lines = songs.length

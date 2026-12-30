@@ -3559,8 +3559,9 @@ function infoNodes_(detail) {
     songLines_(sf_(detail, 'Last song of the night with guests')).forEach(function (line) { pushText_(last, 'bullet', 'With guests: ' + line); });
     pushText_(last, 'bullet', sf_(detail, 'Last song of the night notes'));
     addSection_(nodes, 'Last song of the night', last);
-    if (sf_(detail, 'Private last dance wanted').toLowerCase() === 'yes' || sf_(detail, 'Private last dance')) {
+    if (sf_(detail, 'Private last dance wanted').toLowerCase() === 'yes') {
       var priv = [];
+      pushText_(priv, 'bullet', sf_(detail, 'Private last dance format'));
       songLines_(sf_(detail, 'Private last dance')).forEach(function (line) { pushText_(priv, 'bullet', line); });
       pushText_(priv, 'bullet', sf_(detail, 'Private last dance notes'));
       addSection_(nodes, 'Private last dance', priv);
@@ -3743,7 +3744,7 @@ function cheatNodes_(detail) {
     ['SLOW SONGS', [sf_(detail, 'Slow songs preference')].concat(songLines_(sf_(detail, 'Slow dance songs'))).filter(Boolean)],
     ['LAST SONG OF THE NIGHT', songLines_(sf_(detail, 'Last song of the night with guests'))],
     ['PRIVATE LAST DANCE', (function () {
-      if (String(sf_(detail, 'Private last dance wanted')).toLowerCase() === 'no') return [];
+      if (String(sf_(detail, 'Private last dance wanted')).toLowerCase() !== 'yes') return [];
       var format = sf_(detail, 'Private last dance format');
       var lines = songLines_(sf_(detail, 'Private last dance')).map(function (line) {
         return format ? line + ' [' + format + ']' : line;
@@ -4095,11 +4096,129 @@ function applyBrochurePipeline_(body) {
 
 var BROCHURE_QUEUE_PREFIX = 'BROCHURE_QUEUE_';
 var BROCHURE_QUEUE_MAX_BYTES = 9000;
+var BROCHURE_DAY_MINUTES = 1440;
+var BROCHURE_BOOTH_INCLUDED_HOURS = 4;
+var BROCHURE_BOOTH_OVERTIME_RATE = 250;
+var BROCHURE_OVERTIME_MAX_HOURS = 1;
+
+function brochureClockMinutes_(value) {
+  var text = String(value == null ? '' : value).trim();
+  if (!text) return null;
+  var label = clockText_(text);
+  if (!label) {
+    var normalized = plannerTime_(text);
+    label = clockText_(String(normalized || '').trim());
+  }
+  if (!label) return null;
+  var match = /^(\d{1,2}):(\d{2})\s*([AaPp][Mm])$/.exec(label);
+  if (!match) return null;
+  var hour = Number(match[1]);
+  var minute = Number(match[2]);
+  var suffix = match[3].toUpperCase();
+  if (suffix === 'AM') hour = hour === 12 ? 0 : hour;
+  else hour = hour === 12 ? 12 : hour + 12;
+  if (hour > 23 || minute > 59) return null;
+  return hour * 60 + minute;
+}
+
+function brochureSpanMinutes_(startMin, endMin) {
+  if (startMin == null || endMin == null) return null;
+  var mins = endMin - startMin;
+  if (mins <= 0) mins += BROCHURE_DAY_MINUTES;
+  return mins;
+}
+
+function brochureOffsetMinutes_(originMin, valueMin) {
+  if (originMin == null || valueMin == null) return null;
+  var mins = valueMin - originMin;
+  if (mins < 0) mins += BROCHURE_DAY_MINUTES;
+  return mins;
+}
+
+function brochureNearestWindowOffset_(musicStart, musicEnd, value) {
+  var span = brochureSpanMinutes_(musicStart, musicEnd);
+  var off = brochureOffsetMinutes_(musicStart, value);
+  if (span == null || off == null) return null;
+  if (off <= span) return off;
+  var backToStart = (musicStart - value + BROCHURE_DAY_MINUTES) % BROCHURE_DAY_MINUTES;
+  var endMin = (musicStart + span) % BROCHURE_DAY_MINUTES;
+  var forwardFromEnd = (value - endMin + BROCHURE_DAY_MINUTES) % BROCHURE_DAY_MINUTES;
+  return backToStart <= forwardFromEnd ? 0 : span;
+}
+
+function brochureMinutesLabel_(mins) {
+  var t = ((mins % BROCHURE_DAY_MINUTES) + BROCHURE_DAY_MINUTES) % BROCHURE_DAY_MINUTES;
+  return timeLabel_(Math.floor(t / 60), t % 60);
+}
+
+function brochureBoothOvertimeHours_(hours) {
+  if (!hours || hours <= BROCHURE_BOOTH_INCLUDED_HOURS + 0.001) return 0;
+  var overMin = Math.round((hours - BROCHURE_BOOTH_INCLUDED_HOURS) * 60);
+  return Math.min(Math.ceil(overMin / 30) * 0.5, BROCHURE_OVERTIME_MAX_HOURS);
+}
+
+function brochureRetainerFor_(total) {
+  if (!(total > 0)) return 0;
+  if (total <= 2500) return 1000;
+  if (total <= 3500) return 1500;
+  if (total <= 4250) return 1500;
+  if (total <= 5000) return 2000;
+  return Math.round(total * 0.4 / 500) * 500;
+}
+
+/**
+ * Keep photo booth times inside the music window. Missing or unreadable times
+ * are left alone so older brochure submissions still process. Out-of-window
+ * booth times are clamped, and booth overtime follows the resulting hours.
+ */
+function brochureApplyBoothWindow_(body) {
+  if (!body || typeof body !== 'object') return body;
+  if (!(body.photoBooth === true || body.photoBooth === 'true')) return body;
+  var timeline = body.timeline;
+  if (!timeline || typeof timeline !== 'object') return body;
+
+  var musicStart = brochureClockMinutes_(timeline.musicStart);
+  var musicEnd = brochureClockMinutes_(timeline.musicEnd);
+  var boothStart = brochureClockMinutes_(timeline.photoBoothStart);
+  var boothEnd = brochureClockMinutes_(timeline.photoBoothEnd);
+  if (musicStart == null || musicEnd == null || boothStart == null || boothEnd == null) return body;
+
+  var span = brochureSpanMinutes_(musicStart, musicEnd);
+  var startOff = brochureNearestWindowOffset_(musicStart, musicEnd, boothStart);
+  var endOff = brochureNearestWindowOffset_(musicStart, musicEnd, boothEnd);
+  var nextStartOff = Math.max(0, Math.min(startOff, Math.max(0, span - 30)));
+  var nextEndOff = Math.max(0, Math.min(endOff, span));
+  if (nextEndOff <= nextStartOff) nextEndOff = Math.min(span, nextStartOff + 30);
+  if (nextEndOff <= nextStartOff) return body;
+
+  var nextStart = (musicStart + nextStartOff) % BROCHURE_DAY_MINUTES;
+  var nextEnd = (musicStart + nextEndOff) % BROCHURE_DAY_MINUTES;
+  var changed = nextStart !== boothStart || nextEnd !== boothEnd;
+  timeline.photoBoothStart = brochureMinutesLabel_(nextStart);
+  timeline.photoBoothEnd = brochureMinutesLabel_(nextEnd);
+  if (!changed) return body;
+
+  var hours = brochureSpanMinutes_(nextStart, nextEnd) / 60;
+  var extraHours = brochureBoothOvertimeHours_(hours);
+  var prevExtraPrice = Number(body.photoBoothExtraHourPrice);
+  if (!isFinite(prevExtraPrice)) prevExtraPrice = 0;
+  var nextExtraPrice = extraHours * BROCHURE_BOOTH_OVERTIME_RATE;
+  body.photoBoothExtraHours = extraHours;
+  body.photoBoothExtraHour = extraHours > 0;
+  body.photoBoothExtraHourPrice = nextExtraPrice;
+  var total = Number(body.estimateTotal);
+  if (isFinite(total)) {
+    body.estimateTotal = total - prevExtraPrice + nextExtraPrice;
+    if (body.retainer != null && body.retainer !== '') body.retainer = brochureRetainerFor_(body.estimateTotal);
+  }
+  return body;
+}
 
 function brochureSelection_(body) {
   if (!body || typeof body !== 'object') return { ok: false, error: 'bad_request' };
   var email = typeof body.email === 'string' ? body.email.trim() : '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return { ok: false, error: 'invalid_email' };
+  brochureApplyBoothWindow_(body);
 
   var queuedKey = '';
   try {
@@ -4240,6 +4359,7 @@ function runBrochureSelectionWork_(body) {
   if (!body || typeof body !== 'object') return { ok: false, error: 'bad_request' };
   var email = typeof body.email === 'string' ? body.email.trim() : '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return { ok: false, error: 'invalid_email' };
+  brochureApplyBoothWindow_(body);
 
   function textOr_(value, fallback, max) {
     var text = value == null ? '' : String(value).trim();

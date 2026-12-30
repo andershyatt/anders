@@ -4,7 +4,7 @@ import { gigTypeOf, type GigType } from '../planner/gigType'
 import { normalizePlannerTime, normalizePlannerTimes } from '../planner/format'
 import { inlinePhotoIsSharp, inlinePhotoLongEdge, photoSizeFromDataUrl } from '../photoCache'
 import { thumbnailDataUrl } from './thumbs'
-import { normalizeBookingTasks } from './gig'
+import { ensureCouple, normalizeBookingTasks } from './gig'
 import { canonicalPayMap } from './payKey'
 import { EMPTY_ATTENDANT, stageOf, type BookingStage, type BoothAttendant, type PerformerPay, type PipelineCouple, type PipelineDetail } from './types'
 
@@ -155,7 +155,7 @@ function servicesOf(value: unknown): PipelineCouple['services'] {
 function coupleOf(value: unknown): PipelineCouple | null {
   const record = asRecord(value)
   if (!record || typeof record.token !== 'string' || !record.token) return null
-  return {
+  return ensureCouple({
     token: record.token,
     names: text(record.names),
     date: text(record.date),
@@ -204,7 +204,7 @@ function coupleOf(value: unknown): PipelineCouple | null {
     partnerFullName: text(record.partnerFullName),
     stageDate: text(record.stageDate),
     archiveReason: text(record.archiveReason),
-  }
+  })
 }
 
 function fieldsOf(value: unknown): Record<string, string> | undefined {
