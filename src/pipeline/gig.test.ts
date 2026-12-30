@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import {
   attendantPayFor,
   basicInfoSummary,
@@ -136,6 +139,19 @@ test('blank attendant pay still shows a value saved on the old Team pay role key
     { 'Photo booth attendant': { pay: '175', added: false, paid: true } },
   )
   assert.deepEqual(kept, { name: 'Casey', pay: '0', paid: true })
+})
+
+test('attendant pay row keeps the Photo booth attendant label and names the field Name', () => {
+  const notebook = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'GigNotebook.tsx'), 'utf8')
+  const start = notebook.indexOf('{couple.services.photobooth && (\n          <div className="pipeline-pay">')
+  const end = notebook.indexOf('{couple.leadSource === PSK_LEAD_SOURCE && (', start)
+  assert.ok(start >= 0 && end > start)
+  const attendantRow = notebook.slice(start, end)
+  assert.match(attendantRow, /<span>Photo booth attendant<\/span>/)
+  assert.match(attendantRow, /placeholder="Name"/)
+  assert.doesNotMatch(attendantRow, /placeholder="Attendant name"/)
+  assert.equal((attendantRow.match(/aria-label="Attendant pay"/g) ?? []).length, 1)
+  assert.equal((attendantRow.match(/label="Paid"/g) ?? []).length, 1)
 })
 
 test('pipeline special dances hide last dance length unless the couple said Yes', () => {

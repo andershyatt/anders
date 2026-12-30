@@ -417,6 +417,7 @@ export default function GigNotebook({
           ))}
         {couple.services.photobooth && (
           <div className="pipeline-pay">
+            <span>Photo booth attendant</span>
             <input
               aria-label="Photo booth attendant"
               value={attendant.name}
