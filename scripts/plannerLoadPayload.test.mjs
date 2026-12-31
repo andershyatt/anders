@@ -47,7 +47,7 @@ function mockSheet(name, headers, rows) {
   return sheet
 }
 
-function loadApi() {
+function loadApi(props = {}) {
   const coupleHeaders = [
     'Token',
     'Couple Names',
@@ -146,7 +146,7 @@ function loadApi() {
     },
     PropertiesService: {
       getScriptProperties: () => ({
-        getProperty: () => '',
+        getProperty: (key) => props[key] ?? '',
         setProperty() {},
       }),
     },
@@ -223,4 +223,29 @@ test('plannersBatch includes payment, contract, and the shared team', () => {
   assert.equal(planner.payment.retainerPaid, true)
   assert.equal(planner.payment.balanceDueDate, '2027-04-01')
   assert.equal(planner.contract.status, 'signed')
+})
+
+test('planner load keeps Stripe buttons off until PLANNER_PAYMENTS_ENABLED is true', () => {
+  const missing = payloadOf(loadApi().loadResponse_(TOKEN))
+  assert.equal(missing.plannerPaymentsEnabled, false)
+
+  const off = payloadOf(loadApi({ PLANNER_PAYMENTS_ENABLED: 'false' }).loadResponse_(TOKEN))
+  assert.equal(off.plannerPaymentsEnabled, false)
+
+  const on = payloadOf(loadApi({ PLANNER_PAYMENTS_ENABLED: 'true' }).loadResponse_(TOKEN))
+  assert.equal(on.plannerPaymentsEnabled, true)
+
+  const payment = payloadOf(loadApi({ PLANNER_PAYMENTS_ENABLED: 'yes' }).paymentResponse_(TOKEN))
+  assert.equal(payment.ok, true)
+  assert.equal(payment.plannerPaymentsEnabled, true)
+})
+
+test('plannersBatch carries the planner payments switch for prefetch first paint', () => {
+  const hidden = payloadOf(loadApi().plannersBatch_({ planners: [{ token: TOKEN, lastUpdated: 'stale' }] }))
+  assert.equal(hidden.planners[0].plannerPaymentsEnabled, false)
+
+  const shown = payloadOf(
+    loadApi({ PLANNER_PAYMENTS_ENABLED: 'on' }).plannersBatch_({ planners: [{ token: TOKEN, lastUpdated: 'stale' }] }),
+  )
+  assert.equal(shown.planners[0].plannerPaymentsEnabled, true)
 })

@@ -59,6 +59,8 @@ export interface PlannerLoadSuccess {
   gigType: GigType
   lockDays: number
   lastUpdated?: string | number
+  /** Script Property PLANNER_PAYMENTS_ENABLED. Missing or false hides planner pay buttons for real couples. */
+  plannerPaymentsEnabled: boolean
 }
 
 export interface PlannerFailure {
@@ -227,6 +229,7 @@ export function parsePlannerLoad(value: unknown): PlannerLoadResult | null {
     ),
     lastUpdated:
       typeof lastUpdated === 'string' || typeof lastUpdated === 'number' ? lastUpdated : undefined,
+    plannerPaymentsEnabled: record.plannerPaymentsEnabled === true,
   }
 }
 
@@ -270,14 +273,31 @@ async function fetchScriptDirect(body: unknown): Promise<unknown | null> {
   return readJson(response)
 }
 
+interface LivePlannerPayment {
+  payment: PlannerPayment | null
+  plannerPaymentsEnabled?: boolean
+}
+
 /** Payment flags always come from Apps Script. Cache-first planner loads can lag a card payment. */
 export async function loadPlannerPayment(token: string): Promise<PlannerPayment | null> {
+  const live = await loadPlannerPaymentLive(token)
+  return live?.payment ?? null
+}
+
+async function loadPlannerPaymentLive(token: string): Promise<LivePlannerPayment | null> {
   try {
     const direct = asRecord(await fetchScriptDirect({ action: 'payment', c: token, token }))
-    if (direct?.ok === true) return parsePayment(direct.payment)
+    if (direct?.ok === true) {
+      return {
+        payment: parsePayment(direct.payment),
+        plannerPaymentsEnabled: direct.plannerPaymentsEnabled === true,
+      }
+    }
     if (direct?.error === 'unknown_action' || direct == null) {
       const loaded = parseLoad(await fetchScriptDirect({ action: 'load', c: token }))
-      return loaded?.ok ? loaded.payment : null
+      return loaded?.ok
+        ? { payment: loaded.payment, plannerPaymentsEnabled: loaded.plannerPaymentsEnabled === true }
+        : null
     }
     return null
   } catch {
@@ -291,8 +311,11 @@ export async function loadPlanner(token: string): Promise<PlannerLoadResult> {
     const parsed = parseLoad(await readJson(response))
     if (!parsed) return { ok: false, error: 'server_error' }
     if (!parsed.ok) return parsed
-    const livePayment = await loadPlannerPayment(token)
-    let next = livePayment ? { ...parsed, payment: livePayment } : parsed
+    const livePayment = await loadPlannerPaymentLive(token)
+    let next = livePayment?.payment ? { ...parsed, payment: livePayment.payment } : parsed
+    if (livePayment && livePayment.plannerPaymentsEnabled !== undefined) {
+      next = { ...next, plannerPaymentsEnabled: livePayment.plannerPaymentsEnabled === true }
+    }
     if (!next.team?.trim() && !next.basics?.booked?.trim()) {
       const live = parseLoad(await fetchScriptDirect({ action: 'load', c: token }))
       if (live?.ok) {
@@ -306,6 +329,7 @@ export async function loadPlanner(token: string): Promise<PlannerLoadResult> {
         }
         if (!next.payment && live.payment) next = { ...next, payment: live.payment }
         if (!next.contract && live.contract) next = { ...next, contract: live.contract }
+        next = { ...next, plannerPaymentsEnabled: live.plannerPaymentsEnabled === true }
       }
     } else if (!next.contract || !next.payment) {
       const live = parseLoad(await fetchScriptDirect({ action: 'load', c: token }))
@@ -315,6 +339,7 @@ export async function loadPlanner(token: string): Promise<PlannerLoadResult> {
           payment: next.payment ?? live.payment,
           contract: next.contract ?? live.contract,
           team: next.team || live.team,
+          plannerPaymentsEnabled: live.plannerPaymentsEnabled === true,
         }
       }
     }
