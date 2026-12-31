@@ -382,6 +382,7 @@ test('direct Apps Script actions skip the cache', async () => {
     'importPlaylist',
     'publicPlaylist',
     'brochurePrefill',
+    'brochureOpened',
     'brochureSelection',
     'contactInquiry',
     'resolveSlug',

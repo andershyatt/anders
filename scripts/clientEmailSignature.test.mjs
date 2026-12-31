@@ -59,7 +59,8 @@ test('client-facing drafts and the first-payment email include the signature', (
     balanceDue: '2027-02-03',
   })
   assertClientSignature(payment.text, payment.html)
-  assert.equal(payment.text.includes('Thank you for signing the contract.'), true)
+  assert.equal(payment.subject, "You're almost booked! One last step")
+  assert.equal(payment.text.includes('Thank you for signing!'), true)
 
   const retainer = api.retainerReceivedDraftBodies_('Al Green & Kat Preen', 'couple-token')
   assertClientSignature(retainer.text, retainer.html)

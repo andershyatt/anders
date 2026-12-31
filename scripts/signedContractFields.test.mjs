@@ -10,7 +10,7 @@ const source = readFileSync(join(root, 'Code.gs'), 'utf8')
 
 const SIGNED_SUBJECT =
   'eSigned Document Ready: "DRAFT Contract – Al Green & Kat Preen (2027-03-03) - 12/26/26, 3:55 PM"'
-const PAY_SUBJECT = 'Next step to finalize your booking: First payment'
+const PAY_SUBJECT = "You're almost booked! One last step"
 const TEMP_DOC_ID = 'temp-signed-contract-doc'
 
 const TEAM = {

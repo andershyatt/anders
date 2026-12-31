@@ -137,7 +137,7 @@ function couplesSheet_() {
       'Partner name', 'Stage date', 'Archive reason', 'Client full name', 'Partner full name',
       'Retainer pending', 'Balance pending',
       'Team', SHORT_LINK_HEADER, LAST_SECTIONS_HEADER, 'Admin done', 'Photo booth price', 'Brochure note',
-      'Referred by'
+      'Referred by', 'Brochure opened'
     ])
   );
 }
@@ -528,6 +528,10 @@ function doGet(e) {
       try { return json_(brochurePrefill_(p.c || p.token)); }
       catch (err) { return json_({ ok: false, error: 'prefill_failed' }); }
     }
+    if (p.action === 'brochureOpened') {
+      try { return json_(brochureOpened_(p)); }
+      catch (err) { return json_({ ok: false, error: 'open_failed' }); }
+    }
     if (p.action === 'stripeCheckout') {
       try { return json_(stripeCheckout_(p)); }
       catch (err) { return json_({ ok: false, error: 'checkout_failed', message: String(err && err.message ? err.message : err) }); }
@@ -756,6 +760,10 @@ function doPost(e) {
     if (body.action === 'brochurePrefill') {
       try { return json_(brochurePrefill_(body.token || body.c)); }
       catch (err) { return json_({ ok: false, error: 'prefill_failed' }); }
+    }
+    if (body.action === 'brochureOpened') {
+      try { return json_(brochureOpened_(body)); }
+      catch (err) { return json_({ ok: false, error: 'open_failed' }); }
     }
     if (body.action === 'contactInquiry') {
       try { return json_(contactInquiry_(body)); }
@@ -2639,6 +2647,7 @@ function coupleSummary_(get, txt, date) {
     moreInfo: txt('More info'),
     leadSource: txt('Lead source'),
     referredBy: txt('Referred by'),
+    brochureOpened: txt('Brochure opened'),
     lockDays: String(get('Planner lock days') == null ? '' : get('Planner lock days')).trim(),
     totalFee: txt('Total fee'),
     totalPaid: yesFlag_(get('Total fee paid')),
@@ -4107,6 +4116,40 @@ function publicPlaylist_(body) {
   }
   MailApp.sendEmail(mail);
   return { ok: true };
+}
+
+function brochureOpenedStamp_() {
+  return Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd HH:mm');
+}
+
+function brochurePreviewFlag_(value) {
+  var text = String(value == null ? '' : value).trim().toLowerCase();
+  return text === '1' || text === 'true' || text === 'yes' || value === true || value === 1;
+}
+
+/** Record the first couple open of a personal brochure. Later opens leave the stamp unchanged. */
+function brochureOpened_(body) {
+  body = body || {};
+  if (brochurePreviewFlag_(body.preview) || brochurePreviewFlag_(body.admin)) {
+    return { ok: true, skipped: true, reason: 'preview' };
+  }
+  var token = String(body.token || body.c || '').trim();
+  if (!token) return { ok: false, error: 'invalid_token' };
+  var couple = findCouple_(token);
+  if (!couple) return { ok: false, error: 'invalid_token' };
+  var sh = couplesSheet_();
+  ensureHeaders_(sh, ['Brochure opened']);
+  var headers = headerRow_(sh);
+  var col = headers.indexOf('Brochure opened');
+  if (col < 0) return { ok: false, error: 'missing_column' };
+  var current = String(sh.getRange(couple.row, col + 1).getDisplayValue() || '').trim();
+  if (current) return { ok: true, recorded: false, opened: current };
+  var stamp = brochureOpenedStamp_();
+  sh.getRange(couple.row, col + 1).setNumberFormat('@');
+  sh.getRange(couple.row, col + 1).setValue(stamp);
+  SpreadsheetApp.flush();
+  try { pushCoupleToCache_(token); } catch (cacheErr) {}
+  return { ok: true, recorded: true, opened: stamp };
 }
 
 /**
@@ -8053,7 +8096,13 @@ function fillCoupleFieldsFromSignedContract_(couple, blob) {
   return extracted;
 }
 
-var SIGNED_CONTRACT_PAYMENT_SUBJECT = 'Next step to finalize your booking: First payment';
+var SIGNED_CONTRACT_PAYMENT_SUBJECT = "You're almost booked! One last step";
+var SIGNED_CONTRACT_PAYMENT_SUBJECT_LEGACY = 'Next step to finalize your booking: First payment';
+
+function isSignedContractPaymentSubject_(subject) {
+  var text = String(subject == null ? '' : subject).trim();
+  return text === SIGNED_CONTRACT_PAYMENT_SUBJECT || text === SIGNED_CONTRACT_PAYMENT_SUBJECT_LEGACY;
+}
 
 function paymentMoneyLabel_(value) {
   var text = String(value == null ? '' : value).replace(/[$,\s]/g, '').trim();
@@ -8084,42 +8133,43 @@ function signedContractPaymentDetails_(token, fields) {
   };
 }
 
-function signedContractPaymentAmountLines_(payment) {
+function signedContractPaymentBalanceDueLabel_(payment) {
   payment = payment || {};
-  var retainer = paymentMoneyLabel_(payment.retainer);
-  var balance = paymentMoneyLabel_(payment.balance);
-  if (!retainer && String(payment.balance == null ? '' : payment.balance).replace(/[$,\s]/g, '') === '0') balance = '$0';
-  if (!retainer) return [];
   var dueRaw = String(payment.balanceDue || '').trim();
   if (!dueRaw && payment.eventIso) dueRaw = contractDefaultBalanceDue_(payment.eventIso, payment.eventType);
-  var dueLabel = /^upon signing$/i.test(dueRaw) ? 'upon signing' : contractLongDate_(dueRaw);
-  var lines = [
-    'Your retainer is ' + retainer + ', and you can save 1% by paying with bank transfer (ACH).'
-  ];
-  if (balance && dueLabel) {
-    lines[0] += ' The remaining balance of ' + balance + (dueLabel === 'upon signing' ? ' is due upon signing.' : ' is due ' + dueLabel + '.');
-  }
-  return lines;
+  if (!dueRaw) return '';
+  return /^upon signing$/i.test(dueRaw) ? 'upon signing' : contractLongDate_(dueRaw);
+}
+
+function signedContractPaymentBalanceAmount_(payment) {
+  payment = payment || {};
+  var raw = String(payment.balance == null ? '' : payment.balance).replace(/[$,\s]/g, '').trim();
+  if (!raw || Number(raw) === 0) return '';
+  return paymentMoneyLabel_(payment.balance);
 }
 
 function signedContractPaymentEmailBodies_(names, token, payment) {
   var greeting = brochureDraftGreeting_(null, names);
   var link = couplePayLink_(token);
   var details = payment || signedContractPaymentDetails_(token);
-  var amountLines = signedContractPaymentAmountLines_(details);
-  var textLine = 'Thank you for signing the contract. To finalize the booking, make the first payment by clicking here (' + link + ').';
-  var htmlLine = 'Thank you for signing the contract. To finalize the booking, make the first payment by <a href="' + htmlEscape_(link) + '">clicking here</a>.';
-  var payLine = amountLines.length
-    ? 'You can pay by bank transfer, card, or Apple Pay.'
-    : 'You can pay by bank transfer to save 1%, or by card or Apple Pay.';
-  var textParts = [greeting, '', textLine];
-  var htmlParts = [htmlEscape_(greeting), '', htmlLine];
-  if (amountLines.length) {
-    textParts.push(amountLines[0]);
-    htmlParts.push(htmlEscape_(amountLines[0]));
+  var retainer = paymentMoneyLabel_(details.retainer);
+  var retainerPhrase = retainer ? retainer + ' retainer' : 'retainer';
+  var thanks = 'Thank you for signing! Your date is almost locked in. The last step is your ' + retainerPhrase + '.';
+  var payText = 'Pay your retainer: ' + link;
+  var payHtml = '<a href="' + htmlEscape_(link) + '" style="display:inline-block;background:#304D33;color:#ffffff;padding:10px 18px;border-radius:4px;text-decoration:none;font-weight:700;">Pay your retainer</a>';
+  var achLine = 'You can save 1% by paying with bank transfer (ACH), or pay by card or Apple Pay.';
+  var balance = signedContractPaymentBalanceAmount_(details);
+  var dueLabel = signedContractPaymentBalanceDueLabel_(details);
+  var balanceLine = balance && dueLabel ? 'Your remaining balance of ' + balance + ' is due ' + dueLabel + '.' : '';
+  var follow = 'Once your payment comes through, I\'ll follow up with next steps and a link to your planner.';
+  var textParts = [greeting, '', thanks, '', payText, '', achLine];
+  var htmlParts = [htmlEscape_(greeting), '', htmlEscape_(thanks), '', payHtml, '', htmlEscape_(achLine)];
+  if (balanceLine) {
+    textParts[textParts.length - 1] += ' ' + balanceLine;
+    htmlParts[htmlParts.length - 1] += ' ' + htmlEscape_(balanceLine);
   }
-  textParts.push(payLine, '', 'Best,', 'Anders');
-  htmlParts.push(htmlEscape_(payLine), '', 'Best,', 'Anders');
+  textParts.push('', follow, '', 'Best,', 'Anders');
+  htmlParts.push('', htmlEscape_(follow), '', 'Best,', 'Anders');
   return {
     text: withClientEmailSignatureText_(textParts.join('\n')),
     html: withClientEmailSignatureHtml_(htmlParts.join('<br>')),
