@@ -99,7 +99,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>
 }
 
-function bookingStatusText(value: unknown): string {
+export function plannerBookingStatusText(value: unknown): string {
   if (value === 'Booked' || value === 'Completed') return value
   if (value === 'Not yet booked' || value === 'Not booked') return 'Not booked'
   if (
@@ -112,6 +112,24 @@ function bookingStatusText(value: unknown): string {
   ) {
     return 'Not booked'
   }
+  return ''
+}
+
+export function plannerBookingStatusConfirmed(status: string | undefined): boolean {
+  return status === 'Booked' || status === 'Completed' || status === 'Not booked'
+}
+
+export function plannerBookingStatusBooked(status: string | undefined): boolean {
+  return status === 'Booked' || status === 'Completed'
+}
+
+/**
+ * Apps Script is authoritative. Cache Booked can stand until live data arrives.
+ * Cache Not booked is not enough: a booked couple must not paint that stale value.
+ */
+export function mergePlannerBookingStatus(loaded: string, live?: string, retainerPaid = false): string {
+  if (plannerBookingStatusConfirmed(live)) return live as string
+  if (plannerBookingStatusBooked(loaded) || retainerPaid) return plannerBookingStatusBooked(loaded) ? loaded : 'Booked'
   return ''
 }
 
@@ -219,7 +237,7 @@ export function parsePlannerLoad(value: unknown): PlannerLoadResult | null {
     photoKey: typeof record.photoKey === 'string' ? record.photoKey.trim() : '',
     floorPlan: parseFloorPlan(record.floorPlan),
     genderNeutral: record.genderNeutral === true,
-    bookingStatus: bookingStatusText(record.bookingStatus),
+    bookingStatus: plannerBookingStatusText(record.bookingStatus),
     team: typeof record.team === 'string' ? record.team.trim() : '',
     lockOverride: record.lockOverride === 'Unlocked' ? 'Unlocked' : '',
     gigType: gigTypeOf(typeof record.gigType === 'string' ? record.gigType : ''),
@@ -276,6 +294,7 @@ async function fetchScriptDirect(body: unknown): Promise<unknown | null> {
 interface LivePlannerPayment {
   payment: PlannerPayment | null
   plannerPaymentsEnabled?: boolean
+  bookingStatus?: string
 }
 
 /** Payment flags always come from Apps Script. Cache-first planner loads can lag a card payment. */
@@ -291,12 +310,17 @@ async function loadPlannerPaymentLive(token: string): Promise<LivePlannerPayment
       return {
         payment: parsePayment(direct.payment),
         plannerPaymentsEnabled: direct.plannerPaymentsEnabled === true,
+        bookingStatus: plannerBookingStatusText(direct.bookingStatus),
       }
     }
     if (direct?.error === 'unknown_action' || direct == null) {
       const loaded = parseLoad(await fetchScriptDirect({ action: 'load', c: token }))
       return loaded?.ok
-        ? { payment: loaded.payment, plannerPaymentsEnabled: loaded.plannerPaymentsEnabled === true }
+        ? {
+            payment: loaded.payment,
+            plannerPaymentsEnabled: loaded.plannerPaymentsEnabled === true,
+            bookingStatus: loaded.bookingStatus,
+          }
         : null
     }
     return null
@@ -316,32 +340,51 @@ export async function loadPlanner(token: string): Promise<PlannerLoadResult> {
     if (livePayment && livePayment.plannerPaymentsEnabled !== undefined) {
       next = { ...next, plannerPaymentsEnabled: livePayment.plannerPaymentsEnabled === true }
     }
-    if (!next.team?.trim() && !next.basics?.booked?.trim()) {
-      const live = parseLoad(await fetchScriptDirect({ action: 'load', c: token }))
-      if (live?.ok) {
-        const team = (live.team || live.basics?.booked || '').trim()
-        if (team) {
+    next = {
+      ...next,
+      bookingStatus: mergePlannerBookingStatus(
+        next.bookingStatus,
+        livePayment?.bookingStatus,
+        next.payment?.retainerPaid === true,
+      ),
+    }
+    const needsLiveLoad =
+      (!next.team?.trim() && !next.basics?.booked?.trim()) ||
+      !next.contract ||
+      !next.payment ||
+      !plannerBookingStatusConfirmed(next.bookingStatus)
+    if (needsLiveLoad) {
+      try {
+        const live = parseLoad(await fetchScriptDirect({ action: 'load', c: token }))
+        if (live?.ok) {
+          const team = (live.team || live.basics?.booked || '').trim()
+          if (team && !next.team?.trim() && !next.basics?.booked?.trim()) {
+            next = {
+              ...next,
+              team,
+              basics: next.basics ? { ...next.basics, booked: next.basics.booked.trim() || team } : live.basics,
+            }
+          }
           next = {
             ...next,
-            team,
-            basics: next.basics ? { ...next.basics, booked: next.basics.booked.trim() || team } : live.basics,
+            payment: next.payment ?? live.payment,
+            contract: next.contract ?? live.contract,
+            team: next.team || live.team,
+            plannerPaymentsEnabled: live.plannerPaymentsEnabled === true,
+            bookingStatus: mergePlannerBookingStatus(
+            next.bookingStatus,
+            live.bookingStatus,
+            (next.payment ?? live.payment)?.retainerPaid === true,
+          ),
           }
         }
-        if (!next.payment && live.payment) next = { ...next, payment: live.payment }
-        if (!next.contract && live.contract) next = { ...next, contract: live.contract }
-        next = { ...next, plannerPaymentsEnabled: live.plannerPaymentsEnabled === true }
+      } catch {
+        /* Keep the cache payload. An unconfirmed Not booked stays blank instead of flashing. */
       }
-    } else if (!next.contract || !next.payment) {
-      const live = parseLoad(await fetchScriptDirect({ action: 'load', c: token }))
-      if (live?.ok) {
-        next = {
-          ...next,
-          payment: next.payment ?? live.payment,
-          contract: next.contract ?? live.contract,
-          team: next.team || live.team,
-          plannerPaymentsEnabled: live.plannerPaymentsEnabled === true,
-        }
-      }
+    }
+    next = {
+      ...next,
+      bookingStatus: mergePlannerBookingStatus(next.bookingStatus, undefined, next.payment?.retainerPaid === true),
     }
     return next
   } catch {

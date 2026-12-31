@@ -48,11 +48,36 @@ test('planner load reads a shared team even when booked is blank', () => {
     team: 'Anders\nBen\nPhoto booth attendant',
     payment: { total: '5000', retainer: '2000', balance: '3000', retainerPaid: true, balancePaid: false },
     contract: { status: 'signed', signed: true, link: 'https://example.com/contracts/test-jordan' },
+    bookingStatus: 'Booked',
   })
   assert.equal(parsed?.ok, true)
   if (!parsed?.ok) return
   assert.equal(parsed.team, 'Anders\nBen\nPhoto booth attendant')
   assert.equal(plannerLoadCanPaint(parsed), true)
+})
+
+test('a booked cache can paint, and a stale Not booked cache with retainer paid still paints as booked', () => {
+  const booked = parsePlannerLoad({
+    ok: true,
+    couple: { names: 'Test & Jordan' },
+    fields: {},
+    payment: { total: '5000', retainer: '2000', balance: '3000', retainerPaid: true, balancePaid: false },
+    contract: { status: 'signed', signed: true, link: 'https://example.com/contracts/test-jordan' },
+    bookingStatus: 'Booked',
+  })
+  const stale = parsePlannerLoad({
+    ok: true,
+    couple: { names: 'Test & Jordan' },
+    fields: {},
+    payment: { total: '5000', retainer: '2000', balance: '3000', retainerPaid: true, balancePaid: false },
+    contract: { status: 'signed', signed: true, link: 'https://example.com/contracts/test-jordan' },
+    bookingStatus: 'Not booked',
+  })
+  assert.equal(booked?.ok, true)
+  assert.equal(stale?.ok, true)
+  if (!booked?.ok || !stale?.ok) return
+  assert.equal(plannerLoadCanPaint(booked), true)
+  assert.equal(plannerLoadCanPaint(stale), true)
 })
 
 test('a cache payload without contract or payment cannot paint yet', () => {
