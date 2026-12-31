@@ -196,7 +196,15 @@ function makeBody(children) {
 }
 
 function coverBody() {
-  const banner = makeTable([['ANDERS HYATT MUSIC\nWedding & Event Music  ·  andershyattmusic.com']], 12)
+  const bannerTop = makeParagraph('', { spacingBefore: 0, spacingAfter: 0, lineSpacing: 0.5 })
+  const bannerTitle = makeParagraph('ANDERS HYATT MUSIC', { spacingBefore: 4, spacingAfter: 1, lineSpacing: 1 })
+  const bannerSub = makeParagraph('Wedding & Event Music  ·  andershyattmusic.com', {
+    spacingBefore: 0,
+    spacingAfter: 2,
+    lineSpacing: 1,
+  })
+  const bannerBottom = makeParagraph('', { spacingBefore: 0, spacingAfter: 0, lineSpacing: 0.5 })
+  const banner = makeTable([[makeCell([bannerTop, bannerTitle, bannerSub, bannerBottom], 0)]])
   const info = makeTable(
     [
       ['Couple', 'Jack Prine & Sally Pine'],
@@ -276,15 +284,22 @@ test('cover tighten shrinks page 1 spacing and leaves the contract letterhead al
   api.contractTightenProposalCover_(body)
 
   const banner = body.getChild(1).asTable()
-  assert.equal(banner.getRow(0).getCell(0).paddingTop, 8)
-  assert.equal(banner.getRow(0).getCell(0).paddingBottom, 8)
+  const bannerCell = banner.getRow(0).getCell(0)
+  assert.equal(bannerCell.paddingTop, 0)
+  assert.equal(bannerCell.paddingBottom, 0)
+  assert.equal(bannerCell.getChild(0).lineSpacing, 0.5)
+  assert.equal(bannerCell.getChild(1).spacingBefore, 4)
+  assert.equal(bannerCell.getChild(1).spacingAfter, 1)
+  assert.equal(bannerCell.getChild(3).lineSpacing, 0.5)
 
   const title = body.items.find((child) => child.getText?.() === 'Wedding Music Proposal')
   const prepared = body.items.find((child) => child.getText?.() === 'Prepared for Jack Prine & Sally Pine')
   const servicesHeading = body.items.find((child) => child.getText?.() === 'Your Music & Services')
   const lock = body.items.find((child) => String(child.getText?.() || '').startsWith('To lock in your date'))
   const spacer = body.getChild(0)
-  assert.equal(title.spacingBefore, 8)
+  assert.equal(title.spacingBefore, 12)
+  assert.equal(title.spacingAfter, 2)
+  assert.equal(title.lineSpacing, 1)
   assert.equal(prepared.spacingAfter, 2)
   assert.equal(servicesHeading.spacingBefore, 3)
   assert.equal(lock.spacingBefore, 2)
@@ -312,6 +327,26 @@ test('photo booth covers stop tightening at the photo booth agreement letterhead
   ])
   api.contractTightenProposalCover_(body)
   assert.equal(letterhead.getRow(0).getCell(0).paddingTop, 8)
+  const title = body.getChild(0)
+  assert.equal(title.spacingBefore, 12)
+  assert.equal(title.spacingAfter, 2)
+  assert.equal(title.lineSpacing, 1)
+})
+
+test('cover tighten leaves the redesigned 1x1 banner table untouched', () => {
+  const top = makeParagraph('', { spacingBefore: 0, spacingAfter: 0, lineSpacing: 0.5 })
+  const name = makeParagraph('ANDERS HYATT MUSIC', { spacingBefore: 6, spacingAfter: 2, lineSpacing: 1 })
+  const bottom = makeParagraph('', { spacingBefore: 0, spacingAfter: 0, lineSpacing: 0.5 })
+  const banner = makeTable([[makeCell([top, name, bottom], 0)]])
+  api.contractTightenCoverTable_(banner.asTable())
+  const cell = banner.getRow(0).getCell(0)
+  assert.equal(cell.paddingTop, 0)
+  assert.equal(cell.paddingBottom, 0)
+  assert.equal(top.lineSpacing, 0.5)
+  assert.equal(bottom.lineSpacing, 0.5)
+  assert.equal(name.spacingBefore, 6)
+  assert.equal(name.spacingAfter, 2)
+  assert.equal(source.includes('if (banner) return;'), true)
 })
 
 test('generateContractDraft_ tightens the cover after filling proposal services', () => {
