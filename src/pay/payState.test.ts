@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { payPageEventDate, resolvePayPageState } from './payState.ts'
 import { formatCoupleDate } from '../planner/format.ts'
+
+const payApp = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'PayApp.tsx'), 'utf8')
+const pipelineApp = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../pipeline/PipelineApp.tsx'), 'utf8')
 
 const unpaidRetainer = {
   total: '3200',
@@ -71,4 +77,13 @@ test('payment page omits a missing event date', () => {
   assert.equal(payPageEventDate('   '), '')
   assert.equal(payPageEventDate(null), '')
   assert.equal(payPageEventDate(undefined), '')
+})
+
+test('first payment confirmation hides the planner link and Pipeline still opens planners', () => {
+  assert.equal(payApp.includes("You're booked!"), false)
+  assert.equal(payApp.includes('firstPaymentConfirmationCopy'), true)
+  assert.equal(payApp.includes('payPageShowsPlannerLink'), true)
+  assert.equal(payApp.includes('showPlannerLink ?'), true)
+  assert.equal(payApp.includes('Open your planner'), true)
+  assert.equal(pipelineApp.includes('Open planner'), true)
 })

@@ -8,11 +8,14 @@ import {
 } from '../planner/api'
 import {
   checkoutMethodForButton,
+  firstPaymentConfirmationCopy,
   formatCheckoutMoney,
   payCheckoutOptions,
   payPagePaidCopy,
+  payPageShowsPlannerLink,
   payPageSuccessCopy,
   payPageUnderwayCopy,
+  paymentIsPending,
   type CheckoutButton,
   type CheckoutKind,
 } from '../planner/checkout'
@@ -129,10 +132,23 @@ export default function PayApp() {
     : token
       ? `/planner/?c=${encodeURIComponent(token)}`
       : '/planner/'
-  const showReturnBanner = Boolean(returnedSuccess)
-  const showUnderwayPanel = !showReturnBanner && page.mode === 'pending' && pendingKind
-  const showPaidPanel = page.mode === 'paid' || (returnedSuccess && page.mode !== 'pending' && paymentReturn?.method !== 'ach')
-  const showAchReturnPanel = returnedSuccess && (page.mode === 'pending' || paymentReturn?.method === 'ach')
+  const firstPaymentReturn = returnedSuccess && paymentReturn?.kind === 'retainer'
+  const firstPaymentPending =
+    paymentIsPending(data?.payment?.retainerPaid, data?.payment?.retainerPending) ||
+    (firstPaymentReturn && paymentReturn?.method === 'ach' && data?.payment?.retainerPaid !== true)
+  const showFirstPaymentConfirm = Boolean(firstPaymentReturn || firstPaymentPending)
+  const showPlannerLink = payPageShowsPlannerLink({
+    retainerPaid: data?.payment?.retainerPaid,
+    retainerPending: data?.payment?.retainerPending,
+    paymentReturnKind: returnedSuccess ? paymentReturn?.kind : null,
+  })
+  const showReturnBanner = Boolean(returnedSuccess) && !firstPaymentReturn
+  const showUnderwayPanel = !showReturnBanner && !showFirstPaymentConfirm && page.mode === 'pending' && pendingKind
+  const showPaidPanel =
+    !showFirstPaymentConfirm &&
+    (page.mode === 'paid' || (returnedSuccess && page.mode !== 'pending' && paymentReturn?.method !== 'ach'))
+  const showAchReturnPanel =
+    !showFirstPaymentConfirm && returnedSuccess && (page.mode === 'pending' || paymentReturn?.method === 'ach')
 
   async function openCheckout(button: CheckoutButton) {
     if (!due) return
@@ -212,6 +228,13 @@ export default function PayApp() {
               </>
             )}
 
+            {showFirstPaymentConfirm && (
+              <div className="pay-confirmed">
+                <h2>{firstPaymentConfirmationCopy(firstPaymentPending).title}</h2>
+                <p>{firstPaymentConfirmationCopy(firstPaymentPending).detail}</p>
+              </div>
+            )}
+
             {showPaidPanel && !showAchReturnPanel && (
               <div className="pay-confirmed">
                 <h2>{payPagePaidCopy({
@@ -233,8 +256,12 @@ export default function PayApp() {
 
             {showAchReturnPanel && paymentReturn && (
               <div className="pay-confirmed">
-                <h2>Paid / Confirmed</h2>
-                <p>Your bank transfer is underway.</p>
+                <h2>{paymentReturn.kind === 'retainer' ? firstPaymentConfirmationCopy(true).title : 'Paid / Confirmed'}</h2>
+                <p>
+                  {paymentReturn.kind === 'retainer'
+                    ? firstPaymentConfirmationCopy(true).detail
+                    : 'Your bank transfer is underway.'}
+                </p>
               </div>
             )}
 
@@ -307,9 +334,11 @@ export default function PayApp() {
 
             {checkoutError ? <p className="pay-error">{checkoutError}</p> : null}
 
-            <p className="pay-planner">
-              <a href={plannerHref}>Open your planner</a>
-            </p>
+            {showPlannerLink ? (
+              <p className="pay-planner">
+                <a href={plannerHref}>Open your planner</a>
+              </p>
+            ) : null}
           </section>
         )}
       </main>

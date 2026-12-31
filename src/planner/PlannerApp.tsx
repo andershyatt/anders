@@ -4,7 +4,7 @@ import { formatBalanceDueDate, resolvedBalanceDue } from './balanceDue'
 import { plannerFirstPaintBookingStatus, plannerLoadCanPaint } from './loadReady'
 import { plannerTeamLines, plannerTeamText } from './team'
 import { contractIsSigned, contractStatusCopy } from './contract'
-import { checkoutDue, paymentStatusLabel, paymentSuccessCopy, paymentUnderwayCopy, plannerBasicsStatus, plannerBasicsStatusTone } from './checkout'
+import { checkoutDue, firstPaymentConfirmationCopy, paymentStatusLabel, paymentSuccessCopy, paymentUnderwayCopy, plannerBasicsStatus, plannerBasicsStatusTone } from './checkout'
 import { plannerPaymentWithSync, rememberCheckoutPayment, rememberConfirmedPayment } from './paymentSync'
 import { payPageHref } from './config'
 import { plannerOnlinePayVisible } from './paymentsEnabled'
@@ -1645,7 +1645,9 @@ export default function PlannerApp() {
           <>
             {paymentReturn && (
               <p className="planner-pay-banner" role="status">
-                {paymentSuccessCopy(paymentReturn.kind, paymentReturn.method)}
+                {paymentReturn.kind === 'retainer'
+                  ? firstPaymentConfirmationCopy(paymentReturn.method === 'ach').detail
+                  : paymentSuccessCopy(paymentReturn.kind, paymentReturn.method)}
               </p>
             )}
             {isWeddingGig(gigType) ? (

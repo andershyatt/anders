@@ -368,6 +368,8 @@ test('post-signing payment emails link to the payment page instead of the planne
   assert.equal((bodies.text.match(/1%/g) || []).length, 1)
   assert.equal((bodies.html.match(/1%/g) || []).length, 1)
   assert.equal(bodies.text.includes('Best,\nAnders'), true)
+  assert.equal(bodies.text.includes('--\nANDERS HYATT MUSIC\n(c) 215-407-8454\nandershyattmusic.com'), true)
+  assert.equal(bodies.html.includes(api.CLIENT_EMAIL_SIGNATURE_HTML), true)
   assert.equal(bodies.text.includes('/planner/?c='), false)
   assert.equal(bodies.html.includes('Hi Al &amp; Kat,'), true)
   assert.equal(

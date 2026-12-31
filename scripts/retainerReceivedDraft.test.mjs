@@ -71,6 +71,11 @@ function expectedBodies({ greeting, htmlGreeting, wedding, thanks }) {
     '',
     'Best,',
     'Anders',
+    '',
+    '--',
+    'ANDERS HYATT MUSIC',
+    '(c) 215-407-8454',
+    'andershyattmusic.com',
   ].join('\n')
   const html = [
     htmlGreeting ?? greeting.replace(/&/g, '&amp;'),
@@ -85,7 +90,7 @@ function expectedBodies({ greeting, htmlGreeting, wedding, thanks }) {
     '',
     'Best,',
     'Anders',
-  ].join('<br>')
+  ].join('<br>') + '<br><br>' + api.CLIENT_EMAIL_SIGNATURE_HTML
   return { text, html, subject: 'Your date is locked in' }
 }
 

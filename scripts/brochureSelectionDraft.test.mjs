@@ -64,6 +64,11 @@ function expectedText(greeting) {
     '',
     'Best,',
     'Anders',
+    '',
+    '--',
+    'ANDERS HYATT MUSIC',
+    '(c) 215-407-8454',
+    'andershyattmusic.com',
   ].join('\n')
 }
 
@@ -81,7 +86,7 @@ function expectedHtml(greeting) {
     '',
     'Best,',
     'Anders',
-  ].join('<br>')
+  ].join('<br>') + '<br><br>' + api.CLIENT_EMAIL_SIGNATURE_HTML
 }
 
 function assertNoContractLink(text, html) {
@@ -138,8 +143,8 @@ test('consultation call is a hyperlink in HTML and a raw URL in plain text', () 
   assert.equal(text.includes('\u2014'), false)
   assert.equal(html.includes('\u2014'), false)
   assert.match(html, /<a href="https:\/\/calendar\.app\.google\/BjbJd19PsrgPRLuj7">schedule a consultation call here<\/a>/)
-  assert.match(text, /I look forward to hearing from you!\n\nBest,\nAnders$/)
-  assert.match(html, /I look forward to hearing from you!<br><br>Best,<br>Anders$/)
+  assert.match(text, /I look forward to hearing from you!\n\nBest,\nAnders\n\n--\nANDERS HYATT MUSIC\n\(c\) 215-407-8454\nandershyattmusic.com$/)
+  assert.match(html, /I look forward to hearing from you!<br><br>Best,<br>Anders<br><br><div dir="ltr">/)
 })
 
 test('Gmail drafts receive the HTML body alongside the plain-text fallback', () => {
