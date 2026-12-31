@@ -74,11 +74,12 @@
   .event-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
   .event-choice { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 112px; padding: 16px 8px; border: 2px solid #607234; background: #EDE8DA; color: #243746; text-align: center; cursor: pointer; font-family: "Josefin Sans", "Avenir Next", sans-serif; font-size: 24px; font-weight: 500; line-height: 1.15; -webkit-tap-highlight-color: transparent; }
   .event-choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-  .event-choice svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .event-choice > svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .event-choice:hover { background: #e2dcc9; }
   .event-choice:has(input:checked) { background: #243746; border-color: #243746; color: #fff; }
-  .event-choice::after { display: none; content: "✓"; position: absolute; top: 7px; right: 8px; width: 21px; height: 21px; border-radius: 50%; background: #EDE8DA; color: #243746; font: 700 13px/21px Roboto, Arial, sans-serif; }
-  .event-choice:has(input:checked)::after { display: block; }
+  .event-check { display: none; position: absolute; top: 7px; right: 8px; width: 25px; height: 25px; border-radius: 50%; background: #EDE8DA; color: #243746; pointer-events: none; }
+  .event-choice:has(input:checked) .event-check { display: flex; align-items: center; justify-content: center; }
+  .event-check svg { display: block; width: 14px; height: 14px; fill: none; stroke: #243746; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
   .event-choice:has(input:focus-visible), .quick-choice:focus-visible { outline: 3px solid #4E5D2A; outline-offset: 3px; }
   .quick-row { margin-top: 18px; text-align: center; font-size: 15px; line-height: 1.6; color: #555; }
   button.quick-choice { display: inline; border: 0; background: none; padding: 6px 2px; margin: 0; color: #4E5D2A; font: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
@@ -89,8 +90,8 @@
     .event-choices { grid-template-columns: 1fr; gap: 10px; }
     .event-choice { flex-direction: row; justify-content: flex-start; gap: 16px; min-height: 64px; padding: 12px 18px; text-align: left; }
     .mobile-break { display: inline; }
-  .event-choice svg { width: 28px; height: 28px; flex: none; }
-    .event-choice:has(input:checked)::after { top: 50%; right: 16px; width: 24px; height: 24px; line-height: 24px; transform: translateY(-50%); }
+    .event-choice > svg { width: 28px; height: 28px; flex: none; }
+    .event-choice:has(input:checked) .event-check { top: 50%; right: 16px; transform: translateY(-50%); }
     .quick-row { margin-top: 20px; }
   }
   @media (min-width: 641px) {
@@ -117,16 +118,19 @@
           <input type="radio" name="event_choice" value="Wedding" required />
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5S3.5 15 3.5 8.8A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 8.5 1.8C20.5 15 12 20.5 12 20.5Z"/></svg>
           <span>Wedding</span>
+          <span class="event-check" aria-hidden="true"><svg viewBox="0 0 14 14" aria-hidden="true" focusable="false"><path d="M2.7 7.15 5.55 10.05 11.35 3.85"/></svg></span>
         </label>
         <label class="event-choice">
           <input type="radio" name="event_choice" value="Party" />
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 9l11-2"/><ellipse cx="6.5" cy="18" rx="2.5" ry="2"/><ellipse cx="17.5" cy="16" rx="2.5" ry="2"/></svg>
           <span>Party</span>
+          <span class="event-check" aria-hidden="true"><svg viewBox="0 0 14 14" aria-hidden="true" focusable="false"><path d="M2.7 7.15 5.55 10.05 11.35 3.85"/></svg></span>
         </label>
         <label class="event-choice">
           <input type="radio" name="event_choice" value="Corporate Event" />
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="1"/><path d="M9 7V4h6v3M3 12h18M11 12v2h2v-2"/></svg>
           <span>Corporate event</span>
+          <span class="event-check" aria-hidden="true"><svg viewBox="0 0 14 14" aria-hidden="true" focusable="false"><path d="M2.7 7.15 5.55 10.05 11.35 3.85"/></svg></span>
         </label>
       </div>
       <div class="error">Please choose an event type.</div>
