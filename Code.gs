@@ -7803,13 +7803,11 @@ function signedContractPaymentAmountLines_(payment) {
   var balance = paymentMoneyLabel_(payment.balance);
   if (!retainer && String(payment.balance == null ? '' : payment.balance).replace(/[$,\s]/g, '') === '0') balance = '$0';
   if (!retainer) return [];
-  var retainerNum = Number(String(payment.retainer).replace(/[$,\s]/g, ''));
-  var ach = paymentMoneyLabel_(Math.round(retainerNum * 0.99 * 100) / 100);
   var dueRaw = String(payment.balanceDue || '').trim();
   if (!dueRaw && payment.eventIso) dueRaw = contractDefaultBalanceDue_(payment.eventIso, payment.eventType);
   var dueLabel = /^upon signing$/i.test(dueRaw) ? 'upon signing' : contractLongDate_(dueRaw);
   var lines = [
-    'Your retainer is ' + retainer + ' (or ' + ach + ' if you pay by bank transfer, which saves 1%).'
+    'Your retainer is ' + retainer + ', and you can save 1% by paying with bank transfer (ACH).'
   ];
   if (balance && dueLabel) {
     lines[0] += ' The remaining balance of ' + balance + (dueLabel === 'upon signing' ? ' is due upon signing.' : ' is due ' + dueLabel + '.');

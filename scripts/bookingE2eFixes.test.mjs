@@ -213,16 +213,20 @@ test('venue autocomplete prefers the formatted address with a street number', ()
   assert.equal(fetches.some((url) => String(url).includes('/places/place-1')), true)
 })
 
-test('first payment email includes retainer, ACH amount, and balance due date', () => {
+test('first payment email includes the full retainer, one 1% ACH mention, and the balance due date', () => {
   const api = loadApi()
   const bodies = api.signedContractPaymentEmailBodies_('Jack Prine & Sally Pine', 'jack-sally-0111', {
     retainer: 2000,
     balance: 3000,
     balanceDue: 'Upon signing',
   })
-  assert.match(bodies.text, /Your retainer is \$2,000 \(or \$1,980 if you pay by bank transfer, which saves 1%\)\./)
+  assert.match(bodies.text, /Your retainer is \$2,000, and you can save 1% by paying with bank transfer \(ACH\)\./)
   assert.match(bodies.text, /The remaining balance of \$3,000 is due upon signing\./)
+  assert.equal(bodies.text.includes('You can pay by bank transfer (ACH), or by card or Apple Pay.'), true)
+  assert.equal(bodies.text.includes('$1,980'), false)
+  assert.equal(bodies.html.includes('$1,980'), false)
   assert.equal((bodies.text.match(/1%/g) || []).length, 1)
+  assert.equal((bodies.html.match(/1%/g) || []).length, 1)
 })
 
 test('retainer payment marks Total fee paid No until the balance is paid', () => {

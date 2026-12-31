@@ -356,12 +356,15 @@ test('post-signing payment emails link to the payment page instead of the planne
   )
   assert.equal(
     bodies.text.includes(
-      'Your retainer is $2,000 (or $1,980 if you pay by bank transfer, which saves 1%). The remaining balance of $3,000 is due February 3, 2027.',
+      'Your retainer is $2,000, and you can save 1% by paying with bank transfer (ACH). The remaining balance of $3,000 is due February 3, 2027.',
     ),
     true,
   )
   assert.equal(bodies.text.includes('You can pay by bank transfer (ACH), or by card or Apple Pay.'), true)
+  assert.equal(bodies.text.includes('$1,980'), false)
+  assert.equal(bodies.html.includes('$1,980'), false)
   assert.equal((bodies.text.match(/1%/g) || []).length, 1)
+  assert.equal((bodies.html.match(/1%/g) || []).length, 1)
   assert.equal(bodies.text.includes('Best,\nAnders'), true)
   assert.equal(bodies.text.includes('/planner/?c='), false)
   assert.equal(bodies.html.includes('Hi Al &amp; Kat,'), true)
