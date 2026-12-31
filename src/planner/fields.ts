@@ -508,7 +508,8 @@ export function resolveBasics(
     guestCount: fieldText(fields['Guest count']),
     booked: fieldText(fields[BOOKED_FIELD]),
   }
-  return { ...resolved, names: plannerDisplayNames(gigType ?? resolved.eventType, resolved.names) }
+  const booked = resolved.booked.trim() || fieldText(fields[BOOKED_FIELD])
+  return { ...resolved, booked, names: plannerDisplayNames(gigType ?? resolved.eventType, resolved.names) }
 }
 
 export interface BookedServices {

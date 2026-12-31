@@ -576,6 +576,7 @@ export function ensureCouple(couple: PipelineCouple): PipelineCouple {
     retainerPaid: couple.retainerPaid === true,
     balance: couple.balance ?? '',
     balancePaid: couple.balancePaid === true,
+    balanceDueDate: couple.balanceDueDate ?? '',
     teamPay: canonicalPayMap(couple.teamPay),
     boothStart: couple.boothStart ?? '',
     boothEnd: couple.boothEnd ?? '',

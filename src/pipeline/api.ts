@@ -188,6 +188,7 @@ function coupleOf(value: unknown): PipelineCouple | null {
     retainerPaid: flag(record.retainerPaid),
     balance: text(record.balance),
     balancePaid: flag(record.balancePaid),
+    balanceDueDate: text(record.balanceDueDate),
     teamPay: payOf(record.teamPay),
     boothStart: text(record.boothStart),
     boothEnd: text(record.boothEnd),

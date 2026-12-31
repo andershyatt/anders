@@ -122,6 +122,24 @@ test('brochure submitted cards show the stage day and package', () => {
   ])
 })
 
+test('booked cards show the contract balance due date', () => {
+  const booked = couple({
+    bookingStatus: 'Booked',
+    date: '2027-05-15',
+    eventType: 'Wedding',
+    retainerPaid: true,
+    balancePaid: false,
+    balanceDueDate: '2027-04-15',
+    bookingTasks: { 'Contract signed & linked to card': true },
+    contractLink: 'https://example.com/contracts/jordan-sam',
+  })
+  assert.deepEqual(leadCardLines(booked), [
+    'Contract signed',
+    'Retainer paid',
+    'Balance due Thursday, April 15, 2027',
+  ])
+})
+
 test('archive cards stay out of the active pipeline copy', () => {
   const archived = couple({
     names: 'Drew & Cameron',

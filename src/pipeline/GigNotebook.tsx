@@ -36,6 +36,7 @@ import {
   timelineSummary,
   writtenSummary,
 } from './gig'
+import { formatBalanceDueDate, resolvedBalanceDue } from '../planner/balanceDue'
 import type { SongMomentRow } from '../planner/songLine'
 import LeadSourceSelect from './LeadSourceSelect'
 import { commitCoupleNames, coupleFirstNames, coupleNamesInputValue, partnerFullNameInput } from './coupleNames'
@@ -381,6 +382,12 @@ export default function GigNotebook({
           onAmount={(balance) => changeField({ balance })}
           onPaid={(balancePaid) => patch({ balancePaid }, { balancePaid })}
         />
+        {(() => {
+          const due = formatBalanceDueDate(
+            resolvedBalanceDue(couple.balanceDueDate, couple.date, couple.eventType || couple.gigType),
+          )
+          return due ? <p className="pipeline-note">Balance due {due}</p> : null
+        })()}
         {otherPerformers.length > 0 && <p className="pipeline-note">Performers come from Your team.</p>}
         {otherPerformers.map(([name, row]) => (
             <div className="pipeline-pay" key={name}>

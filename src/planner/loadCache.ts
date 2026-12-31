@@ -13,6 +13,7 @@ export function readPlannerCache(token: string): PlannerLoadSuccess | null {
     const parsed = JSON.parse(raw) as PlannerLoadSuccess
     if (!parsed || parsed.ok !== true || !parsed.fields) return null
     if (parsed.contract === undefined) parsed.contract = null
+    if (parsed.payment === undefined) parsed.payment = null
     return parsed
   } catch {
     return null

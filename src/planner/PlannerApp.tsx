@@ -1,5 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { confirmStripeCheckout, isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerContract, type PlannerLoadSuccess, type PlannerPayment } from './api'
+import { formatBalanceDueDate, resolvedBalanceDue } from './balanceDue'
+import { plannerLoadCanPaint } from './loadReady'
+import { plannerTeamLines, plannerTeamText } from './team'
 import { contractIsSigned, contractStatusCopy } from './contract'
 import { checkoutDue, paymentStatusLabel, paymentSuccessCopy, paymentUnderwayCopy, plannerBasicsStatus, plannerBasicsStatusTone } from './checkout'
 import { plannerPaymentWithSync, rememberCheckoutPayment, rememberConfirmedPayment } from './paymentSync'
@@ -31,6 +34,7 @@ import {
   applyLiveOnlyPreCeremony,
   COLLAPSED_SECTIONS_FIELD,
   ALL_SERVICES,
+  BOOKED_FIELD,
   COUPLE_PHOTO_FIELD,
   EMPTY_BASICS,
   cocktailMusicChoices,
@@ -330,7 +334,6 @@ function BasicsCard({
   token,
   fixture = false,
   nameLabel = 'Names',
-  showTeam = true,
   adminEditing = false,
 }: {
   basics: PlannerBasics
@@ -344,7 +347,6 @@ function BasicsCard({
   token: string
   fixture?: boolean
   nameLabel?: string
-  showTeam?: boolean
   adminEditing?: boolean
 }) {
   const facingStatus = plannerBasicsStatus(status, payment)
@@ -358,7 +360,6 @@ function BasicsCard({
     { label: 'Length of service', value: basics.length },
     { label: 'Guest count', value: basics.guestCount },
     { label: 'Services booked', value: servicesBooked(services) },
-    { label: 'Your team', value: showTeam ? basics.booked : '' },
     { label: 'Status', value: facingStatus, tone: plannerBasicsStatusTone(facingStatus) },
     {
       label: 'Lockout',
@@ -378,7 +379,9 @@ function BasicsCard({
   const total = paymentMoney(payment?.total ?? '')
   const retainer = paymentMoney(payment?.retainer ?? '')
   const balance = paymentMoney(payment?.balance ?? '')
-  const due = payment?.balanceDueDate?.trim() ? formatCoupleDate(payment.balanceDueDate) : ''
+  const due = payment
+    ? formatBalanceDueDate(resolvedBalanceDue(payment.balanceDueDate, basics.date || eventDate, basics.eventType))
+    : ''
   const payments = [
     total ? { label: 'Total amount', value: total } : null,
     retainer ? { label: 'Retainer', value: retainer } : null,
@@ -434,11 +437,12 @@ function BasicsCard({
           ))}
         </dl>
       )}
+      {contract && (
       <div className="planner-contract">
         <h3>Contract</h3>
         <p>
-          {contractStatusCopy(contract?.status ?? 'pending')}
-          {contract?.link ? (
+          {contractStatusCopy(contract.status)}
+          {contract.link ? (
             <>
               {' · '}
               <a href={contract.link} target="_blank" rel="noopener noreferrer">
@@ -448,6 +452,7 @@ function BasicsCard({
           ) : null}
         </p>
       </div>
+      )}
       {underwayKind && (
         <div className="planner-pay">
           <h3>{underwayKind === 'balance' ? 'Remaining balance' : 'Retainer'}</h3>
@@ -895,7 +900,15 @@ function plannerView(result: PlannerLoadSuccess, preview: BookedServices | null)
     fields,
     timelineEmpty,
     services,
-    basics: resolveBasics(result.basics, result.fields, result.couple, result.gigType),
+    basics: (() => {
+      const basics = resolveBasics(result.basics, result.fields, result.couple, result.gigType)
+      const team = plannerTeamText({
+        team: result.team,
+        booked: basics.booked,
+        fieldBooked: typeof result.fields[BOOKED_FIELD] === 'string' ? String(result.fields[BOOKED_FIELD]) : '',
+      })
+      return { ...basics, booked: team }
+    })(),
     couplePhoto: typeof photo === 'string' ? photo.trim() : '',
     couplePhotoUrl: result.photo?.dataUrl ?? null,
     floorPlan: result.floorPlan,
@@ -918,11 +931,16 @@ export default function PlannerApp() {
     const value = new URLSearchParams(window.location.search).get('fixture')
     return value === 'wedding' || value === 'party' || value === 'corporate' ? value : ''
   }, [])
+  const holdLoading = useMemo(() => {
+    return Boolean(fixtureKind) && new URLSearchParams(window.location.search).get('loading') === '1'
+  }, [fixtureKind])
   const previewServices = useMemo(() => servicesFromPreview(window.location.search), [])
   const cachedLoad = useMemo(() => {
+    if (holdLoading) return null
     if (fixtureKind) return plannerFixture(fixtureKind)
-    return token ? readPlannerCache(token) : null
-  }, [fixtureKind, token])
+    const cached = token ? readPlannerCache(token) : null
+    return cached && plannerLoadCanPaint(cached) ? cached : null
+  }, [fixtureKind, holdLoading, token])
   const cachedView = useMemo(() => (cachedLoad ? plannerView(cachedLoad, previewServices) : null), [cachedLoad, previewServices])
   const adminEditing = useMemo(() => plannerOpenedAsAdmin(), [])
   const openingDraft = useMemo(() => {
@@ -931,12 +949,14 @@ export default function PlannerApp() {
     const coupleLocked = plannerLocked(cachedView.basics.date, undefined, cachedView.lockOverride, cachedView.lockDays) && !adminEditing
     return restorePlannerDraft(token, base, String(cachedView.lastUpdated ?? ''), coupleLocked)
   }, [adminEditing, cachedView, token])
-  const [status, setStatus] = useState<Status>({ kind: fixtureKind || cachedView ? 'ready' : token ? 'loading' : 'invalid' })
+  const [status, setStatus] = useState<Status>({
+    kind: holdLoading ? 'loading' : fixtureKind || cachedView ? 'ready' : token ? 'loading' : 'invalid',
+  })
   const [copy, setCopy] = useState<'updating' | 'live' | 'offline'>(() => {
     const params = new URLSearchParams(window.location.search)
     if (fixtureKind && params.get('offline') === '1') return 'offline'
     if (fixtureKind && params.get('updating') === '1') return 'updating'
-    return fixtureKind || !cachedView ? 'live' : 'updating'
+    return fixtureKind || holdLoading || !cachedView ? 'live' : 'updating'
   })
   const [services, setServices] = useState<BookedServices>(cachedView?.services ?? previewServices ?? ALL_SERVICES)
   const [genderNeutral, setGenderNeutral] = useState(cachedView?.genderNeutral ?? false)
@@ -973,10 +993,27 @@ export default function PlannerApp() {
   const fieldsRef = useRef(fields)
   const savedRef = useRef(savedFields)
   const copyRef = useRef(copy)
+  const saveBarRef = useRef<HTMLDivElement>(null)
   const [lastUpdated, setLastUpdated] = useState<string | number | undefined>(cachedView?.lastUpdated)
   const [saving, setSaving] = useState(false)
   const [saveMessage, setSaveMessage] = useState('')
   const [saveFailed, setSaveFailed] = useState(false)
+
+  useEffect(() => {
+    const bar = saveBarRef.current
+    if (!bar || status.kind !== 'ready') return
+    const apply = () => {
+      const height = Math.ceil(bar.getBoundingClientRect().height)
+      document.documentElement.style.setProperty('--planner-savebar-height', `${height}px`)
+    }
+    apply()
+    const observer = new ResizeObserver(apply)
+    observer.observe(bar)
+    return () => {
+      observer.disconnect()
+      document.documentElement.style.removeProperty('--planner-savebar-height')
+    }
+  }, [status.kind])
 
   const locked = plannerLocked(basics.date, undefined, lockOverride, lockDays) && !adminEditing && !fixtureKind
   const dirty = status.kind === 'ready' && !locked && !fieldsEqual(fields, savedFields)
@@ -1000,7 +1037,7 @@ export default function PlannerApp() {
   }, [basics.names, gigType, status.kind])
 
   useEffect(() => {
-    if (fixtureKind || !token) return
+    if (fixtureKind || holdLoading || !token) return
     let cancelled = false
     void readCachedPhoto(token).then((cached) => {
       if (cancelled || !cached?.dataUrl) return
@@ -1098,7 +1135,7 @@ export default function PlannerApp() {
     return () => {
       cancelled = true
     }
-  }, [adminEditing, fixtureKind, previewServices, token])
+  }, [adminEditing, fixtureKind, holdLoading, previewServices, token])
 
   useEffect(() => {
     if (!token || status.kind !== 'ready' || locked) return
@@ -1687,7 +1724,19 @@ export default function PlannerApp() {
                       ),
                     )}
                   {section.id === 'basics' && (
+                    <>
                     <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} payment={payment} contract={contract} token={token} fixture={Boolean(fixtureKind)} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} adminEditing={adminEditing} />
+                    {plannerTeamLines(basics.booked).length > 0 && (
+                      <section className="planner-team" aria-label="Your Team">
+                        <h3>Your Team</h3>
+                        <ul>
+                          {plannerTeamLines(basics.booked).map((line) => (
+                            <li key={line}>{line}</li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
+                    </>
                   )}
                   {section.id === 'photo-booth' && (
                     <PhotoBoothPanel
@@ -2053,7 +2102,8 @@ export default function PlannerApp() {
               </nav>
               </div>
 
-              <div className="planner-savebar">
+              <div className="planner-savebar-spacer" aria-hidden="true" />
+              <div className="planner-savebar" ref={saveBarRef}>
                 <div className={`planner-progress is-${progressLook}`} aria-label={`Planner progress ${progress} percent`}>
                   <div className="planner-progress__fill" style={{ width: `${progress}%` }} />
                   <span>{progress}% answered</span>
