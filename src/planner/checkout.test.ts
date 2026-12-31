@@ -16,6 +16,12 @@ import {
   paymentsComplete,
   paymentDollars,
   paymentSuccessCopy,
+  firstPaymentConfirmationCopy,
+  payPageShowsPlannerLink,
+  payPagePaidCopy,
+  payPageUnderwayCopy,
+  FIRST_PAYMENT_BOOKED_DETAIL,
+  FIRST_PAYMENT_PENDING_DETAIL,
 } from './checkout.ts'
 import { payLink, payPageHref } from './config.ts'
 
@@ -116,6 +122,26 @@ test('ACH underway hides the pay button until the transfer settles or fails', ()
 test('success banners distinguish ACH settlement from card receipt', () => {
   assert.match(paymentSuccessCopy('retainer', 'ach'), /few business days/)
   assert.match(paymentSuccessCopy('balance', 'card'), /received/)
+})
+
+test('first payment confirmation says booked and never offers the planner', () => {
+  assert.equal(firstPaymentConfirmationCopy(false).title, "You're booked!")
+  assert.equal(firstPaymentConfirmationCopy(false).detail, FIRST_PAYMENT_BOOKED_DETAIL)
+  assert.match(FIRST_PAYMENT_BOOKED_DETAIL, /link to your planner/)
+  assert.equal(firstPaymentConfirmationCopy(false).detail.includes('Open planner'), false)
+  assert.equal(payPagePaidCopy({ retainerPaid: true, balance: '2200', balancePaid: false }).title, "You're booked!")
+  assert.equal(payPageShowsPlannerLink({ retainerPaid: true }), false)
+  assert.equal(payPageShowsPlannerLink({ retainerPending: true }), false)
+  assert.equal(payPageShowsPlannerLink({ paymentReturnKind: 'retainer' }), false)
+  assert.equal(payPageShowsPlannerLink({ retainerPaid: false, retainerPending: false }), true)
+})
+
+test('ACH first payment keeps pending wording and still hides the planner link', () => {
+  assert.equal(firstPaymentConfirmationCopy(true).title, 'Payment underway')
+  assert.equal(firstPaymentConfirmationCopy(true).detail, FIRST_PAYMENT_PENDING_DETAIL)
+  assert.match(payPageUnderwayCopy('retainer').detail, /few business days/)
+  assert.equal(payPageUnderwayCopy('retainer').detail.includes("You're booked!"), false)
+  assert.equal(payPageShowsPlannerLink({ retainerPending: true, paymentReturnKind: 'retainer' }), false)
 })
 
 test('ACH 1% discount applies to retainer and balance amounts', () => {

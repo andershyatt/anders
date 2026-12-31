@@ -35,27 +35,56 @@ export function achSavingsDollars(amountDollars: number): number {
   return Math.max(0, full - ach) / 100
 }
 
-export function paymentSuccessCopy(kind: string, method: string): string {
-  const what = kind === 'balance' ? 'balance' : 'retainer'
-  if (method === 'ach') {
-    return `Thank you. Your ${what} bank transfer is underway. ACH payments take a few business days to settle, and this planner will update automatically once the payment clears.`
+export const FIRST_PAYMENT_BOOKED_TITLE = "You're booked!"
+export const FIRST_PAYMENT_BOOKED_DETAIL =
+  "Thank you, your payment went through and your date is officially reserved. I'll follow up soon with more details and a link to your planner."
+export const FIRST_PAYMENT_PENDING_TITLE = 'Payment underway'
+export const FIRST_PAYMENT_PENDING_DETAIL =
+  'Thank you. Your retainer bank transfer is underway. ACH payments take a few business days to settle. I\'ll follow up soon with more details and a link to your planner once the payment clears.'
+
+export function firstPaymentConfirmationCopy(pending: boolean): { title: string; detail: string } {
+  if (pending) {
+    return { title: FIRST_PAYMENT_PENDING_TITLE, detail: FIRST_PAYMENT_PENDING_DETAIL }
   }
-  return `Thank you. Your ${what} payment was received. This planner will update shortly.`
+  return { title: FIRST_PAYMENT_BOOKED_TITLE, detail: FIRST_PAYMENT_BOOKED_DETAIL }
+}
+
+/** Hide the couple-facing planner link once the first payment is in or still settling. */
+export function payPageShowsPlannerLink(options: {
+  retainerPaid?: boolean
+  retainerPending?: boolean
+  paymentReturnKind?: string | null
+}): boolean {
+  if (options.retainerPaid === true || options.retainerPending === true) return false
+  if (options.paymentReturnKind === 'retainer') return false
+  return true
+}
+
+export function paymentSuccessCopy(kind: string, method: string): string {
+  if (kind !== 'balance') {
+    return firstPaymentConfirmationCopy(method === 'ach').detail
+  }
+  if (method === 'ach') {
+    return 'Thank you. Your balance bank transfer is underway. ACH payments take a few business days to settle, and this planner will update automatically once the payment clears.'
+  }
+  return 'Thank you. Your balance payment was received. This planner will update shortly.'
 }
 
 export function payPageSuccessCopy(kind: string, method: string): string {
-  const what = kind === 'balance' ? 'balance' : 'retainer'
-  if (method === 'ach') {
-    return `Thank you. Your ${what} bank transfer is underway. ACH payments take a few business days to settle, and this page will update once the payment clears.`
+  if (kind !== 'balance') {
+    return firstPaymentConfirmationCopy(method === 'ach').detail
   }
-  return `Thank you. Your ${what} payment was received.`
+  if (method === 'ach') {
+    return 'Thank you. Your balance bank transfer is underway. ACH payments take a few business days to settle, and this page will update once the payment clears.'
+  }
+  return 'Thank you. Your balance payment was received.'
 }
 
 export function payPageUnderwayCopy(kind: string): { title: string; detail: string } {
-  const what = kind === 'balance' ? 'balance' : 'retainer'
+  if (kind !== 'balance') return firstPaymentConfirmationCopy(true)
   return {
     title: 'Paid / Confirmed',
-    detail: `Your ${what} bank transfer is underway.`,
+    detail: 'Your balance bank transfer is underway.',
   }
 }
 
@@ -222,10 +251,7 @@ export function payPagePaidCopy(options: {
     }
   }
   if (options.retainerPaid) {
-    return {
-      title: 'Paid / Confirmed',
-      detail: 'Your retainer is in. Your date is booked.',
-    }
+    return firstPaymentConfirmationCopy(false)
   }
   return {
     title: 'Paid / Confirmed',

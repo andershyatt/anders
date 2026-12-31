@@ -676,6 +676,34 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
   if (qg) $("fGuests").value = qg;
 
   var brochureToken = (q.get("c") || "").trim();
+  function pipelineAdminKeySaved(){
+    try {
+      if (String(localStorage.getItem("anders-pipeline-admin-key") || "").trim()) return true;
+    } catch (storageErr) {}
+    try {
+      var parts = String(document.cookie || "").split(";");
+      for (var i = 0; i < parts.length; i++) {
+        var part = parts[i].trim();
+        if (part.indexOf("anders-pipeline-admin-key=") !== 0) continue;
+        if (decodeURIComponent(part.slice("anders-pipeline-admin-key=".length)).trim()) return true;
+      }
+    } catch (cookieErr) {}
+    return false;
+  }
+  function brochurePreviewOpen(){
+    var preview = String(q.get("preview") || "").trim().toLowerCase();
+    var admin = String(q.get("admin") || "").trim().toLowerCase();
+    if (preview === "1" || preview === "true" || preview === "yes") return true;
+    if (admin === "1" || admin === "true" || admin === "yes") return true;
+    return pipelineAdminKeySaved();
+  }
+  if (brochureToken && C.submitUrl && !brochurePreviewOpen()){
+    fetch(C.submitUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "brochureOpened", token: brochureToken })
+    }).catch(function(){ /* First-open tracking must never block the brochure. */ });
+  }
   function fillIfEmpty(id, value, max){
     var text = String(value == null ? "" : value).trim();
     if (!text || $(id).value) return;

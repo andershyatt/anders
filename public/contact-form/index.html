@@ -256,6 +256,11 @@
       <div class="error">Please choose how you heard about Anders Hyatt Music.</div>
     </div>
 
+    <div class="field hidden" data-name="referred_by" id="referred-by-field">
+      <label class="lbl" for="referred_by">Who referred you?</label>
+      <input id="referred_by" name="referred_by" type="text" maxlength="200" placeholder="Name of the person, venue, or vendor" />
+    </div>
+
     </div>
 
     <div id="submit-area" class="hidden">
@@ -313,6 +318,19 @@
   function isWedding() { return type() === 'Wedding'; }
   function isSingle() { return type() === 'Party' || type() === 'Corporate Event'; }
   function isPrivateResidence() { return privateBox.checked; }
+  function isReferralLeadSource(value) {
+    var text = String(value || '').toLowerCase();
+    if (text.indexOf('referral') < 0) return false;
+    return text.indexOf('client') >= 0 || text.indexOf('venue') >= 0 || text.indexOf('vendor') >= 0;
+  }
+  function applyReferralField() {
+    var field = document.getElementById('referred-by-field');
+    var input = document.getElementById('referred_by');
+    if (!field || !input) return;
+    var show = !quick && isReferralLeadSource(val('heard_about'));
+    field.classList.toggle('hidden', !show);
+    if (!show) input.value = '';
+  }
   var quick = false;
   var quickChoice = document.getElementById('quick-choice');
 
@@ -446,8 +464,8 @@
       showAddressField(!!pickedVenueName, false);
     }
   }
-  form.addEventListener('input', function () { adapt(); clearFixed(); refresh(); });
-  form.addEventListener('change', function () { adapt(); applyPrivateResidence(); clearFixed(); refresh(); });
+  form.addEventListener('input', function () { adapt(); applyReferralField(); clearFixed(); refresh(); });
+  form.addEventListener('change', function () { adapt(); applyPrivateResidence(); applyReferralField(); clearFixed(); refresh(); });
   function check() {
     var ok = true;
     requiredFields().forEach(function (n) {
@@ -620,6 +638,7 @@
       guestCount: val('guest_count'),
       privateNotes: val('event_details'),
       leadSource: val('heard_about'),
+      referredBy: isReferralLeadSource(val('heard_about')) ? val('referred_by') : '',
       live: services.indexOf('Live music') >= 0,
       dj: services.indexOf('DJ services') >= 0,
       photobooth: services.indexOf('Photo Booth') >= 0,
@@ -660,6 +679,7 @@
   });
 
   applyPrivateResidence();
+  applyReferralField();
   adapt();
   refresh();
 
@@ -680,6 +700,7 @@
     }
     list.forEach(function (o) { var op = document.createElement('option'); op.textContent = String(o); sel.appendChild(op); });
     sel.value = current;
+    applyReferralField();
   }
 
   function loadSnapshotSources() {

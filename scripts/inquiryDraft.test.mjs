@@ -45,6 +45,11 @@ function expectedWeddingInquiry(greeting) {
     '',
     'Best,',
     'Anders',
+    '',
+    '--',
+    'ANDERS HYATT MUSIC',
+    '(c) 215-407-8454',
+    'andershyattmusic.com',
   ].join('\n')
 }
 
@@ -67,4 +72,11 @@ test('wedding inquiry reply still greets a single partner cleanly', () => {
 
   assert.equal(body, expectedWeddingInquiry('Hi Chris,'))
   assert.equal(body.includes(REMOVED_SENTENCE), false)
+})
+
+test('inquiry reply drafts include an HTML body with the Gmail signature', () => {
+  const html = api.inquiryDraftHtmlBody_(true, 'Wedding', 'Al Hyatt', 'Kat Lee')
+  assert.match(html, /Best,<br>Anders<br><br><div dir="ltr">/)
+  assert.equal(html.includes(api.CLIENT_EMAIL_SIGNATURE_HTML), true)
+  assert.equal(html.includes('<script>'), false)
 })

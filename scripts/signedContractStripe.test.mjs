@@ -344,40 +344,50 @@ test('post-signing payment emails link to the payment page instead of the planne
   const payment = { retainer: '2000', balance: '3000', balanceDue: '2027-02-03' }
   const bodies = api.signedContractPaymentEmailBodies_('Al Green & Kat Preen', 'couple-token', payment)
   const payUrl = 'https://andershyattmusic.com/pay/?c=couple-token'
-  assert.equal(bodies.subject, 'Next step to finalize your booking: First payment')
+  assert.equal(bodies.subject, "You're almost booked! One last step")
+  assert.equal(api.isSignedContractPaymentSubject_(bodies.subject), true)
+  assert.equal(api.isSignedContractPaymentSubject_('Next step to finalize your booking: First payment'), true)
   assert.equal(bodies.text.includes('Hi Al & Kat,'), true)
   assert.equal(
+    bodies.text.includes('Thank you for signing! Your date is almost locked in. The last step is your $2,000 retainer.'),
+    true,
+  )
+  assert.equal(bodies.text.includes('Pay your retainer: ' + payUrl), true)
+  assert.equal(
     bodies.text.includes(
-      'Thank you for signing the contract. To finalize the booking, make the first payment by clicking here (' +
-        payUrl +
-        ').',
+      'You can save 1% by paying with bank transfer (ACH), or pay by card or Apple Pay. Your remaining balance of $3,000 is due February 3, 2027.',
     ),
     true,
   )
   assert.equal(
-    bodies.text.includes(
-      'Your retainer is $2,000, and you can save 1% by paying with bank transfer (ACH). The remaining balance of $3,000 is due February 3, 2027.',
-    ),
+    bodies.text.includes("Once your payment comes through, I'll follow up with next steps and a link to your planner."),
     true,
   )
-  assert.equal(bodies.text.includes('You can pay by bank transfer, card, or Apple Pay.'), true)
-  assert.equal(bodies.text.includes('You can pay by bank transfer (ACH)'), false)
-  assert.equal((bodies.text.match(/bank transfer \(ACH\)/g) || []).length, 1)
   assert.equal(bodies.text.includes('$1,980'), false)
   assert.equal(bodies.html.includes('$1,980'), false)
   assert.equal((bodies.text.match(/1%/g) || []).length, 1)
   assert.equal((bodies.html.match(/1%/g) || []).length, 1)
   assert.equal(bodies.text.includes('Best,\nAnders'), true)
+  assert.equal(bodies.text.includes('--\nANDERS HYATT MUSIC\n(c) 215-407-8454\nandershyattmusic.com'), true)
+  assert.equal(bodies.html.includes(api.CLIENT_EMAIL_SIGNATURE_HTML), true)
   assert.equal(bodies.text.includes('/planner/?c='), false)
   assert.equal(bodies.html.includes('Hi Al &amp; Kat,'), true)
-  assert.equal(
-    bodies.html.includes(
-      'Thank you for signing the contract. To finalize the booking, make the first payment by <a href="' +
-        payUrl +
-        '">clicking here</a>.',
-    ),
-    true,
-  )
+  assert.match(bodies.html, /background:#304D33/)
+  assert.match(bodies.html, /padding:10px 18px/)
+  assert.match(bodies.html, /border-radius:4px/)
+  assert.equal(bodies.html.includes('>' + 'Pay your retainer</a>'), true)
+  assert.equal(bodies.html.includes('href="' + payUrl + '"'), true)
+})
+
+test('first-payment email drops the balance sentence when the balance is zero', () => {
+  const bodies = api.signedContractPaymentEmailBodies_('Al Green & Kat Preen', 'couple-token', {
+    retainer: '2000',
+    balance: '0',
+    balanceDue: '2027-02-03',
+  })
+  assert.equal(bodies.text.includes('remaining balance'), false)
+  assert.equal(bodies.html.includes('remaining balance'), false)
+  assert.equal(bodies.text.includes('$1,980'), false)
 })
 
 function gmailMessage({ from, to, cc = '', subject = 'Wedding inquiry', brochure = false, draft = false }) {
@@ -451,7 +461,7 @@ test('post-signing payment emails send as a new standalone message', () => {
   assert.equal(result.sent, true)
   assert.equal(sendCalls.length, 1)
   assert.equal(sendCalls[0].recipient, 'al@example.com')
-  assert.equal(sendCalls[0].subject, 'Next step to finalize your booking: First payment')
+  assert.equal(sendCalls[0].subject, "You're almost booked! One last step")
   assert.equal(sendCalls[0].body, bodies.text)
   assert.equal(sendCalls[0].options.htmlBody, bodies.html)
   assert.equal(replyCalls.length, 0)
@@ -667,7 +677,7 @@ test('Checkout confirm records ACH as underway and card as paid immediately', ()
 
 const SIGNED_SUBJECT =
   'eSigned Document Ready: "DRAFT Contract – Al Green & Kat Preen (2027-03-03) - 12/26/26, 3:55 PM"'
-const PAY_SUBJECT = 'Next step to finalize your booking: First payment'
+const PAY_SUBJECT = "You're almost booked! One last step"
 
 function mockLockService({ acquired = true } = {}) {
   const state = { tryLockMs: null, released: 0 }
@@ -830,7 +840,7 @@ test('signed-contract sync sends one standalone payment email and records the me
   assert.equal(run.sendCalls[0].recipient, 'al@example.com')
   assert.equal(run.sendCalls[0].subject, PAY_SUBJECT)
   assert.equal(run.sendCalls[0].body.includes('https://andershyattmusic.com/pay/?c=couple-token'), true)
-  assert.equal(run.sendCalls[0].options.htmlBody.includes('>clicking here</a>'), true)
+  assert.equal(run.sendCalls[0].options.htmlBody.includes('>Pay your retainer</a>'), true)
   assert.equal(run.draftCalls.length, 0)
   assert.match(run.store.props.PROCESSED_ESIGN_MSG_IDS, /esign-msg-1/)
 

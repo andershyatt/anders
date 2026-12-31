@@ -220,17 +220,15 @@ test('first payment email includes the full retainer, one 1% ACH mention, and th
     balance: 3000,
     balanceDue: 'Upon signing',
   })
-  assert.match(bodies.text, /Your retainer is \$2,000, and you can save 1% by paying with bank transfer \(ACH\)\./)
-  assert.match(bodies.text, /The remaining balance of \$3,000 is due upon signing\./)
-  assert.equal(bodies.text.includes('You can pay by bank transfer, card, or Apple Pay.'), true)
-  assert.equal(bodies.text.includes('You can pay by bank transfer (ACH)'), false)
-  assert.equal(bodies.html.includes('You can pay by bank transfer, card, or Apple Pay.'), true)
-  assert.equal((bodies.text.match(/bank transfer \(ACH\)/g) || []).length, 1)
-  assert.equal((bodies.html.match(/bank transfer \(ACH\)/g) || []).length, 1)
-  assert.equal(bodies.text.includes('$1,980'), false)
-  assert.equal(bodies.html.includes('$1,980'), false)
+  assert.equal(bodies.subject, "You're almost booked! One last step")
+  assert.match(bodies.text, /The last step is your \$2,000 retainer\./)
+  assert.match(bodies.text, /Your remaining balance of \$3,000 is due upon signing\./)
+  assert.equal(bodies.text.includes('You can save 1% by paying with bank transfer (ACH), or pay by card or Apple Pay.'), true)
+  assert.equal(bodies.html.includes('Pay your retainer'), true)
   assert.equal((bodies.text.match(/1%/g) || []).length, 1)
   assert.equal((bodies.html.match(/1%/g) || []).length, 1)
+  assert.equal(bodies.text.includes('$1,980'), false)
+  assert.equal(bodies.html.includes('$1,980'), false)
 })
 
 test('retainer payment marks Total fee paid No until the balance is paid', () => {

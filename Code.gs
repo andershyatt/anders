@@ -11,7 +11,7 @@ var LEAD_SOURCES_ID = '1lbyktWt-15ixT9ukohe__1brg6U0o4rATtH7lJF95o4';
 var LEAD_SOURCES_TAB = 'Lead sources';
 var LEAD_TRACKING_ID = '1d1Zc7IvGHfT_R4enRglFaXxkVXD6XRWvZVhhcFYqaj8';
 var LEAD_TRACKING_TAB = 'Data';
-var LEAD_NEW_HEADERS = ['Stage', 'Stage date', 'Partner name', 'Email', 'Venue', 'Archive reason', 'Pipeline token'];
+var LEAD_NEW_HEADERS = ['Stage', 'Stage date', 'Partner name', 'Email', 'Venue', 'Archive reason', 'Pipeline token', 'Referred by'];
 var LEAD_STAGES = {
   'Inquiry': true,
   'Follow up': true,
@@ -136,7 +136,8 @@ function couplesSheet_() {
     COUPLES_HEADERS.concat(GIG_HEADERS).concat([
       'Partner name', 'Stage date', 'Archive reason', 'Client full name', 'Partner full name',
       'Retainer pending', 'Balance pending',
-      'Team', SHORT_LINK_HEADER, LAST_SECTIONS_HEADER, 'Admin done', 'Photo booth price', 'Brochure note'
+      'Team', SHORT_LINK_HEADER, LAST_SECTIONS_HEADER, 'Admin done', 'Photo booth price', 'Brochure note',
+      'Referred by', 'Brochure opened'
     ])
   );
 }
@@ -527,6 +528,10 @@ function doGet(e) {
       try { return json_(brochurePrefill_(p.c || p.token)); }
       catch (err) { return json_({ ok: false, error: 'prefill_failed' }); }
     }
+    if (p.action === 'brochureOpened') {
+      try { return json_(brochureOpened_(p)); }
+      catch (err) { return json_({ ok: false, error: 'open_failed' }); }
+    }
     if (p.action === 'stripeCheckout') {
       try { return json_(stripeCheckout_(p)); }
       catch (err) { return json_({ ok: false, error: 'checkout_failed', message: String(err && err.message ? err.message : err) }); }
@@ -755,6 +760,10 @@ function doPost(e) {
     if (body.action === 'brochurePrefill') {
       try { return json_(brochurePrefill_(body.token || body.c)); }
       catch (err) { return json_({ ok: false, error: 'prefill_failed' }); }
+    }
+    if (body.action === 'brochureOpened') {
+      try { return json_(brochureOpened_(body)); }
+      catch (err) { return json_({ ok: false, error: 'open_failed' }); }
     }
     if (body.action === 'contactInquiry') {
       try { return json_(contactInquiry_(body)); }
@@ -2637,6 +2646,8 @@ function coupleSummary_(get, txt, date) {
     gigType: gigTypeOf_(get('Gig type') || txt('Event Type')),
     moreInfo: txt('More info'),
     leadSource: txt('Lead source'),
+    referredBy: txt('Referred by'),
+    brochureOpened: txt('Brochure opened'),
     lockDays: String(get('Planner lock days') == null ? '' : get('Planner lock days')).trim(),
     totalFee: txt('Total fee'),
     totalPaid: yesFlag_(get('Total fee paid')),
@@ -2733,7 +2744,7 @@ function adminAddCouple_(obj) {
   var created = null;
   try {
     var sh = couplesSheet_();
-    ensureHeaders_(sh, ['Team', SHORT_LINK_HEADER, 'Client full name', 'Partner full name', 'Venue Address']);
+    ensureHeaders_(sh, ['Team', SHORT_LINK_HEADER, 'Client full name', 'Partner full name', 'Venue Address', 'Referred by']);
     var token = uniqueToken_(sh, baseToken_(names, m[2] + m[3]));
     var slug = uniqueShortLink_(sh, names, dateStr, 0);
     var link = PAGE_URL + '?c=' + token;
@@ -2758,6 +2769,7 @@ function adminAddCouple_(obj) {
       'Gig type': gig,
       'More info': gig === 'Wedding' ? '' : clean(obj.moreInfo, 300),
       'Lead source': clean(mappedLeadSource_(obj.leadSource), 200),
+      'Referred by': clean(obj.referredBy, 200),
       'Planner lock days': String(gig === 'Wedding' ? 7 : 3)
     };
     var headers = headerRow_(sh);
@@ -4106,6 +4118,40 @@ function publicPlaylist_(body) {
   return { ok: true };
 }
 
+function brochureOpenedStamp_() {
+  return Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd HH:mm');
+}
+
+function brochurePreviewFlag_(value) {
+  var text = String(value == null ? '' : value).trim().toLowerCase();
+  return text === '1' || text === 'true' || text === 'yes' || value === true || value === 1;
+}
+
+/** Record the first couple open of a personal brochure. Later opens leave the stamp unchanged. */
+function brochureOpened_(body) {
+  body = body || {};
+  if (brochurePreviewFlag_(body.preview) || brochurePreviewFlag_(body.admin)) {
+    return { ok: true, skipped: true, reason: 'preview' };
+  }
+  var token = String(body.token || body.c || '').trim();
+  if (!token) return { ok: false, error: 'invalid_token' };
+  var couple = findCouple_(token);
+  if (!couple) return { ok: false, error: 'invalid_token' };
+  var sh = couplesSheet_();
+  ensureHeaders_(sh, ['Brochure opened']);
+  var headers = headerRow_(sh);
+  var col = headers.indexOf('Brochure opened');
+  if (col < 0) return { ok: false, error: 'missing_column' };
+  var current = String(sh.getRange(couple.row, col + 1).getDisplayValue() || '').trim();
+  if (current) return { ok: true, recorded: false, opened: current };
+  var stamp = brochureOpenedStamp_();
+  sh.getRange(couple.row, col + 1).setNumberFormat('@');
+  sh.getRange(couple.row, col + 1).setValue(stamp);
+  SpreadsheetApp.flush();
+  try { pushCoupleToCache_(token); } catch (cacheErr) {}
+  return { ok: true, recorded: true, opened: stamp };
+}
+
 /**
  * Public brochure prefill. Looks up Couples by token and returns only Basic details.
  * Never includes private notes, fees, or other internal Pipeline fields.
@@ -4855,15 +4901,16 @@ function brochureSelectionDraftLines_(body, coupleNames) {
 }
 
 function brochureSelectionDraftBody_(body, coupleNames) {
-  return brochureSelectionDraftLines_(body, coupleNames).join('\n');
+  return withClientEmailSignatureText_(brochureSelectionDraftLines_(body, coupleNames).join('\n'));
 }
 
 function brochureSelectionDraftHtmlBody_(body, coupleNames) {
   var consultHtml = 'If you\'d like to chat through any details, either before or after booking, you can <a href="' + BROCHURE_CONSULTATION_CALL_URL + '">schedule a consultation call here</a>.';
-  return brochureSelectionDraftLines_(body, coupleNames).map(function (line) {
+  var html = brochureSelectionDraftLines_(body, coupleNames).map(function (line) {
     if (line === BROCHURE_CONSULTATION_CALL_LINE) return consultHtml;
     return digestEscape_(line);
   }).join('<br>');
+  return withClientEmailSignatureHtml_(html);
 }
 
 function brochureGmailDraftEmailLines_(draft) {
@@ -6387,6 +6434,7 @@ function appendLeadRow_(sh, headers, couple, stage) {
   putLeadCell_(sh, headers, row, 'Contact name', couple.names || '');
   putLeadCell_(sh, headers, row, 'Contacted via', 'Website');
   putLeadCell_(sh, headers, row, 'Lead source', couple.leadSource || '');
+  putLeadCell_(sh, headers, row, 'Referred by', couple.referredBy || '');
   putLeadCell_(sh, headers, row, 'Booked', stage === 'Booked' || stage === 'Completed' ? 'Yes' : 'No');
   if (couple.services) {
     putLeadCell_(sh, headers, row, 'Live Music', couple.services.live ? 'Yes' : '');
@@ -6394,6 +6442,12 @@ function appendLeadRow_(sh, headers, couple, stage) {
     putLeadCell_(sh, headers, row, 'Photo Booth', couple.services.photobooth ? 'Yes' : '');
   }
   return row;
+}
+
+function isReferralLeadSource_(value) {
+  var text = String(value == null ? '' : value).toLowerCase();
+  if (text.indexOf('referral') < 0) return false;
+  return text.indexOf('client') >= 0 || text.indexOf('venue') >= 0 || text.indexOf('vendor') >= 0;
 }
 
 function cleanInquiry_(value, max) {
@@ -6603,6 +6657,7 @@ function contactInquiryWork_(body) {
   var venue = cleanInquiry_(body.venue || body.eventLocation, 300);
   var venueAddress = cleanInquiry_(body.venueAddress, 300);
   var leadSource = mappedLeadSource_(cleanInquiry_(body.leadSource || body.source, 200));
+  var referredBy = isReferralLeadSource_(leadSource) ? cleanInquiry_(body.referredBy || body.referred_by, 200) : '';
   var leadType = cleanInquiry_(body.eventType || body.leadType || 'Wedding', 80) || 'Wedding';
   var guestCount = cleanInquiry_(body.guestCount, 50);
   var moreInfo = cleanInquiry_(body.moreInfo, 300);
@@ -6641,6 +6696,7 @@ function contactInquiryWork_(body) {
     eventType: gig === 'Corporate' ? 'Corporate Event' : gig,
     gigType: gig,
     leadSource: leadSource || 'Website',
+    referredBy: referredBy,
     guestCount: guestCount,
     clientEmail: email,
     bookingStatus: 'Inquiry',
@@ -6674,6 +6730,7 @@ function contactInquiryWork_(body) {
       putLeadCell_(sh, headers, row, 'Venue', venue);
       if (venueAddress) putLeadCell_(sh, headers, row, 'Venue Address', venueAddress);
       putLeadCell_(sh, headers, row, 'Lead source', leadSource || 'Website');
+      putLeadCell_(sh, headers, row, 'Referred by', referredBy);
       putLeadCell_(sh, headers, row, 'Lead type', gig === 'Corporate' ? 'Corporate event' : gig);
       putLeadCell_(sh, headers, row, 'Live Music', body.live === true ? 'Yes' : '');
       putLeadCell_(sh, headers, row, 'DJ Services', body.dj === true ? 'Yes' : '');
@@ -6703,7 +6760,10 @@ function contactInquiryWork_(body) {
     var draftBody = conflict.booked
       ? inquiryDeclineDraftBody_(wedding, gig, partner1, partner2)
       : inquiryDraftBody_(wedding, gig, partner1, partner2);
-    var draft = createInquiryReplyDraft_(email, draftSubject, draftBody);
+    var draftHtml = conflict.booked
+      ? inquiryDeclineDraftHtmlBody_(wedding, gig, partner1, partner2)
+      : inquiryDraftHtmlBody_(wedding, gig, partner1, partner2);
+    var draft = createInquiryReplyDraft_(email, draftSubject, draftBody, draftHtml);
     draftCreated = draft.created === true;
     notified = notifyInquiry_({
       displayNames: displayNames,
@@ -6719,6 +6779,7 @@ function contactInquiryWork_(body) {
       guestCount: guestCount,
       services: inquiryServicesLabel_(body.live === true, body.dj === true, body.photobooth === true),
       leadSource: leadSource,
+      referredBy: referredBy,
       notes: inquiryNotesForEmail_(body, privateNotes, legacyNotes),
       alreadyBooked: conflict.booked === true,
       existingName: conflict.existingName || ''
@@ -6873,7 +6934,7 @@ function inquiryDraftGreeting_(wedding, partner1, partner2) {
   return 'Hi ' + first1 + ',';
 }
 
-function inquiryDraftBody_(wedding, gig, partner1, partner2) {
+function inquiryDraftText_(wedding, gig, partner1, partner2) {
   var greeting = inquiryDraftGreeting_(wedding, partner1, partner2);
   if (wedding) {
     return [
@@ -6906,7 +6967,15 @@ function inquiryDraftBody_(wedding, gig, partner1, partner2) {
   ].join('\n');
 }
 
-function inquiryDeclineDraftBody_(wedding, gig, partner1, partner2) {
+function inquiryDraftBody_(wedding, gig, partner1, partner2) {
+  return withClientEmailSignatureText_(inquiryDraftText_(wedding, gig, partner1, partner2));
+}
+
+function inquiryDraftHtmlBody_(wedding, gig, partner1, partner2) {
+  return withClientEmailSignatureHtml_(clientEmailHtmlFromText_(inquiryDraftText_(wedding, gig, partner1, partner2)));
+}
+
+function inquiryDeclineDraftText_(wedding, gig, partner1, partner2) {
   var greeting = inquiryDraftGreeting_(wedding, partner1, partner2);
   if (wedding) {
     return [
@@ -6933,6 +7002,14 @@ function inquiryDeclineDraftBody_(wedding, gig, partner1, partner2) {
   ].join('\n');
 }
 
+function inquiryDeclineDraftBody_(wedding, gig, partner1, partner2) {
+  return withClientEmailSignatureText_(inquiryDeclineDraftText_(wedding, gig, partner1, partner2));
+}
+
+function inquiryDeclineDraftHtmlBody_(wedding, gig, partner1, partner2) {
+  return withClientEmailSignatureHtml_(clientEmailHtmlFromText_(inquiryDeclineDraftText_(wedding, gig, partner1, partner2)));
+}
+
 function inquiryAlreadyBookedNotice_(info, draft) {
   if (!info || info.alreadyBooked !== true) return '';
   var notice = 'Already booked on ' + String(info.shortDate || '').trim();
@@ -6956,9 +7033,10 @@ function inquiryComposeUrl_(email, subject, body) {
     + '&body=' + encodeURIComponent(body);
 }
 
-function createInquiryReplyDraft_(email, subject, body) {
+function createInquiryReplyDraft_(email, subject, body, htmlBody) {
   try {
-    var draft = GmailApp.createDraft(email, subject, body);
+    var options = htmlBody ? { htmlBody: htmlBody } : null;
+    var draft = options ? GmailApp.createDraft(email, subject, body, options) : GmailApp.createDraft(email, subject, body);
     return {
       created: true,
       url: gmailDraftOpenUrl_(draft)
@@ -7003,6 +7081,7 @@ function inquiryFieldRows_(info) {
   if (info.guestCount) rows.push(['Estimated guest count', info.guestCount]);
   rows.push(['Services interested in', info.services]);
   rows.push(['How did you hear about Anders Hyatt Music?', info.leadSource || '(not provided)']);
+  rows.push(['Referred by', info.referredBy || '']);
   if (info.notes) rows.push(['Tell us about your event', info.notes]);
   return rows;
 }
@@ -7432,6 +7511,27 @@ function couplePayLink_(token) {
 
 function stripeCheckoutReturnBase_(token, surface) {
   return String(surface || '').trim() === 'pay' ? couplePayLink_(token) : couplePlannerLink_(token);
+}
+
+var CLIENT_EMAIL_SIGNATURE_HTML = '<div dir="ltr"><div>--</div><div><b>ANDERS HYATT MUSIC</b></div><div><font size="1">(c) 215-407-8454</font></div><div><font size="1"><a href="https://andershyattmusic.com" target="_blank">Website</a> • <a href="https://www.instagram.com/andershyattmusic/" target="_blank">Instagram</a> • <a href="https://www.youtube.com/@andershyattmusic" target="_blank">YouTube</a></font></div></div>';
+var CLIENT_EMAIL_SIGNATURE_TEXT = '--\nANDERS HYATT MUSIC\n(c) 215-407-8454\nandershyattmusic.com';
+
+function withClientEmailSignatureText_(text) {
+  var body = String(text == null ? '' : text).replace(/\s+$/, '');
+  if (body.indexOf(CLIENT_EMAIL_SIGNATURE_TEXT) >= 0) return body;
+  return body + '\n\n' + CLIENT_EMAIL_SIGNATURE_TEXT;
+}
+
+function withClientEmailSignatureHtml_(html) {
+  var body = String(html == null ? '' : html);
+  if (body.indexOf('ANDERS HYATT MUSIC') >= 0 && body.indexOf('andershyattmusic.com') >= 0) return body;
+  return body + '<br><br>' + CLIENT_EMAIL_SIGNATURE_HTML;
+}
+
+function clientEmailHtmlFromText_(text) {
+  return String(text == null ? '' : text).split('\n').map(function (line) {
+    return htmlEscape_(line);
+  }).join('<br>');
 }
 
 function htmlEscape_(text) {
@@ -7996,7 +8096,13 @@ function fillCoupleFieldsFromSignedContract_(couple, blob) {
   return extracted;
 }
 
-var SIGNED_CONTRACT_PAYMENT_SUBJECT = 'Next step to finalize your booking: First payment';
+var SIGNED_CONTRACT_PAYMENT_SUBJECT = "You're almost booked! One last step";
+var SIGNED_CONTRACT_PAYMENT_SUBJECT_LEGACY = 'Next step to finalize your booking: First payment';
+
+function isSignedContractPaymentSubject_(subject) {
+  var text = String(subject == null ? '' : subject).trim();
+  return text === SIGNED_CONTRACT_PAYMENT_SUBJECT || text === SIGNED_CONTRACT_PAYMENT_SUBJECT_LEGACY;
+}
 
 function paymentMoneyLabel_(value) {
   var text = String(value == null ? '' : value).replace(/[$,\s]/g, '').trim();
@@ -8027,43 +8133,48 @@ function signedContractPaymentDetails_(token, fields) {
   };
 }
 
-function signedContractPaymentAmountLines_(payment) {
+function signedContractPaymentBalanceDueLabel_(payment) {
   payment = payment || {};
-  var retainer = paymentMoneyLabel_(payment.retainer);
-  var balance = paymentMoneyLabel_(payment.balance);
-  if (!retainer && String(payment.balance == null ? '' : payment.balance).replace(/[$,\s]/g, '') === '0') balance = '$0';
-  if (!retainer) return [];
   var dueRaw = String(payment.balanceDue || '').trim();
   if (!dueRaw && payment.eventIso) dueRaw = contractDefaultBalanceDue_(payment.eventIso, payment.eventType);
-  var dueLabel = /^upon signing$/i.test(dueRaw) ? 'upon signing' : contractLongDate_(dueRaw);
-  var lines = [
-    'Your retainer is ' + retainer + ', and you can save 1% by paying with bank transfer (ACH).'
-  ];
-  if (balance && dueLabel) {
-    lines[0] += ' The remaining balance of ' + balance + (dueLabel === 'upon signing' ? ' is due upon signing.' : ' is due ' + dueLabel + '.');
-  }
-  return lines;
+  if (!dueRaw) return '';
+  return /^upon signing$/i.test(dueRaw) ? 'upon signing' : contractLongDate_(dueRaw);
+}
+
+function signedContractPaymentBalanceAmount_(payment) {
+  payment = payment || {};
+  var raw = String(payment.balance == null ? '' : payment.balance).replace(/[$,\s]/g, '').trim();
+  if (!raw || Number(raw) === 0) return '';
+  return paymentMoneyLabel_(payment.balance);
 }
 
 function signedContractPaymentEmailBodies_(names, token, payment) {
   var greeting = brochureDraftGreeting_(null, names);
   var link = couplePayLink_(token);
   var details = payment || signedContractPaymentDetails_(token);
-  var amountLines = signedContractPaymentAmountLines_(details);
-  var textLine = 'Thank you for signing the contract. To finalize the booking, make the first payment by clicking here (' + link + ').';
-  var htmlLine = 'Thank you for signing the contract. To finalize the booking, make the first payment by <a href="' + htmlEscape_(link) + '">clicking here</a>.';
-  var payLine = amountLines.length
-    ? 'You can pay by bank transfer, card, or Apple Pay.'
-    : 'You can pay by bank transfer to save 1%, or by card or Apple Pay.';
-  var textParts = [greeting, '', textLine];
-  var htmlParts = [htmlEscape_(greeting), '', htmlLine];
-  if (amountLines.length) {
-    textParts.push(amountLines[0]);
-    htmlParts.push(htmlEscape_(amountLines[0]));
+  var retainer = paymentMoneyLabel_(details.retainer);
+  var retainerPhrase = retainer ? retainer + ' retainer' : 'retainer';
+  var thanks = 'Thank you for signing! Your date is almost locked in. The last step is your ' + retainerPhrase + '.';
+  var payText = 'Pay your retainer: ' + link;
+  var payHtml = '<a href="' + htmlEscape_(link) + '" style="display:inline-block;background:#304D33;color:#ffffff;padding:10px 18px;border-radius:4px;text-decoration:none;font-weight:700;">Pay your retainer</a>';
+  var achLine = 'You can save 1% by paying with bank transfer (ACH), or pay by card or Apple Pay.';
+  var balance = signedContractPaymentBalanceAmount_(details);
+  var dueLabel = signedContractPaymentBalanceDueLabel_(details);
+  var balanceLine = balance && dueLabel ? 'Your remaining balance of ' + balance + ' is due ' + dueLabel + '.' : '';
+  var follow = 'Once your payment comes through, I\'ll follow up with next steps and a link to your planner.';
+  var textParts = [greeting, '', thanks, '', payText, '', achLine];
+  var htmlParts = [htmlEscape_(greeting), '', htmlEscape_(thanks), '', payHtml, '', htmlEscape_(achLine)];
+  if (balanceLine) {
+    textParts[textParts.length - 1] += ' ' + balanceLine;
+    htmlParts[htmlParts.length - 1] += ' ' + htmlEscape_(balanceLine);
   }
-  textParts.push(payLine, '', 'Best,', 'Anders');
-  htmlParts.push(htmlEscape_(payLine), '', 'Best,', 'Anders');
-  return { text: textParts.join('\n'), html: htmlParts.join('<br>'), subject: SIGNED_CONTRACT_PAYMENT_SUBJECT };
+  textParts.push('', follow, '', 'Best,', 'Anders');
+  htmlParts.push('', htmlEscape_(follow), '', 'Best,', 'Anders');
+  return {
+    text: withClientEmailSignatureText_(textParts.join('\n')),
+    html: withClientEmailSignatureHtml_(htmlParts.join('<br>')),
+    subject: SIGNED_CONTRACT_PAYMENT_SUBJECT
+  };
 }
 
 /** Sends a new standalone payment email. Does not thread onto the inquiry conversation. */
@@ -8311,7 +8422,11 @@ function retainerReceivedDraftBodies_(names, token, booking) {
     'Best,',
     'Anders'
   ].join('<br>');
-  return { text: text, html: html, subject: 'Your date is locked in' };
+  return {
+    text: withClientEmailSignatureText_(text),
+    html: withClientEmailSignatureHtml_(html),
+    subject: 'Your date is locked in'
+  };
 }
 
 function coupleReplyCc_(toField, ccField, coupleEmail) {
@@ -10826,7 +10941,11 @@ function balanceReminderDraftBodies_(row, kind, todayIso) {
     ? [htmlLine, '', 'Let me know if you have any questions!', '', 'Best,', 'Anders'].join('<br>')
     : [htmlEscape_(greeting), '', htmlLine, '', 'Let me know if you have any questions!', '', 'Best,', 'Anders'].join('<br>');
   var subject = wedding ? 'Final balance reminder' : 'Final balance reminder for your event';
-  return { text: text, html: html, subject: subject };
+  return {
+    text: withClientEmailSignatureText_(text),
+    html: withClientEmailSignatureHtml_(html),
+    subject: subject
+  };
 }
 
 function createBalanceReminderDraft_(emails, bodies) {
