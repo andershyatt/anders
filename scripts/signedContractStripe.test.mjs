@@ -341,7 +341,8 @@ test('Checkout Sessions send allowed_payment_method_types instead of payment_met
 })
 
 test('post-signing payment emails link to the payment page instead of the planner', () => {
-  const bodies = api.signedContractPaymentEmailBodies_('Al Green & Kat Preen', 'couple-token')
+  const payment = { retainer: '2000', balance: '3000', balanceDue: '2027-02-03' }
+  const bodies = api.signedContractPaymentEmailBodies_('Al Green & Kat Preen', 'couple-token', payment)
   const payUrl = 'https://andershyattmusic.com/pay/?c=couple-token'
   assert.equal(bodies.subject, 'Next step to finalize your booking: First payment')
   assert.equal(bodies.text.includes('Hi Al & Kat,'), true)
@@ -349,10 +350,18 @@ test('post-signing payment emails link to the payment page instead of the planne
     bodies.text.includes(
       'Thank you for signing the contract. To finalize the booking, make the first payment by clicking here (' +
         payUrl +
-        ') — you can pay by bank transfer (ACH) to save 1%, or by card or Apple Pay.',
+        ').',
     ),
     true,
   )
+  assert.equal(
+    bodies.text.includes(
+      'Your retainer is $2,000 (or $1,980 if you pay by bank transfer, which saves 1%). The remaining balance of $3,000 is due February 3, 2027.',
+    ),
+    true,
+  )
+  assert.equal(bodies.text.includes('You can pay by bank transfer (ACH), or by card or Apple Pay.'), true)
+  assert.equal((bodies.text.match(/1%/g) || []).length, 1)
   assert.equal(bodies.text.includes('Best,\nAnders'), true)
   assert.equal(bodies.text.includes('/planner/?c='), false)
   assert.equal(bodies.html.includes('Hi Al &amp; Kat,'), true)
@@ -360,7 +369,7 @@ test('post-signing payment emails link to the payment page instead of the planne
     bodies.html.includes(
       'Thank you for signing the contract. To finalize the booking, make the first payment by <a href="' +
         payUrl +
-        '">clicking here</a> — you can pay by bank transfer (ACH) to save 1%, or by card or Apple Pay.',
+        '">clicking here</a>.',
     ),
     true,
   )

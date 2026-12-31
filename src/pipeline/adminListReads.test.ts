@@ -189,7 +189,7 @@ test('adminList_ reads the Planner sheet once for fields and photo keys', () => 
   assert.equal(payload.couples[0]?.fields['Couple photo'], undefined)
   const fullPlannerReads = sheets.Planner.reads.filter((read) => read.row >= 2 && read.numColumns > 2)
   assert.equal(fullPlannerReads.length, 1)
-  assert.deepEqual([...payload.leadSources], ['Website', 'Referral'])
+  assert.deepEqual([...payload.leadSources], ['Google', 'Website', 'Referral'])
   assert.equal(sheets.Couples.headers.includes('Team'), true)
   assert.equal(sheets.Couples.headers.includes('Short link'), true)
   assert.equal(sheets.Couples.headers.includes('Last sections'), true)
@@ -211,13 +211,13 @@ test('leadSources_ caches the sheet list and falls back when cache is unavailabl
   const cache = new Map<string, string>()
   const opens: string[] = []
   const api = loadScript_({ sheets, cache, opens })
-  assert.deepEqual([...api.leadSources_()], ['Website', 'Referral'])
+  assert.deepEqual([...api.leadSources_()], ['Google', 'Website', 'Referral'])
   const firstOpens = opens.length
   sheets['Lead sources'].rows = [['Changed']]
-  assert.deepEqual([...api.leadSources_()], ['Website', 'Referral'])
+  assert.deepEqual([...api.leadSources_()], ['Google', 'Website', 'Referral'])
   assert.equal(opens.length, firstOpens)
   assert.equal(cache.has('leadSources'), true)
 
   const uncached = loadScript_({ sheets: sampleSheets(), cacheThrows: true })
-  assert.deepEqual([...uncached.leadSources_()], ['Website', 'Referral'])
+  assert.deepEqual([...uncached.leadSources_()], ['Google', 'Website', 'Referral'])
 })

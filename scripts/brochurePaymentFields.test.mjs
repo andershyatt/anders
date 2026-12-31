@@ -55,6 +55,8 @@ function mockCouplesSheet(initial = {}) {
     'Balance',
     'Balance paid',
     'Balance due date',
+    'More info',
+    'Brochure note',
   ]
   const values = headers.map((header) => (initial[header] == null ? '' : initial[header]))
   const writes = []
@@ -378,4 +380,21 @@ test('sample contract drafts with lookup disabled do not touch the Couples sheet
 
 test('generateContractDraft_ copies payment amounts onto the Couples row', () => {
   assert.equal(source.includes('applyContractPaymentFieldsForDraft_(input, plan)'), true)
+})
+
+test('brochure submit saves the couple note on the Couples row', () => {
+  const api = loadApi()
+  const mock = mockCouplesSheet({
+    Token: 'gus-kay-0304',
+    'Couple Names': 'Gus & Kay',
+    'Event Date': '2027-03-04',
+    'Event Type': 'Wedding',
+    'Booking status': 'Brochure sent',
+  })
+  bindPipeline(api, mock)
+  api.applyBrochurePipeline_({
+    ...weddingBody,
+    notes: 'Please learn our first dance song.',
+  })
+  assert.equal(mock.get('Brochure note'), 'Please learn our first dance song.')
 })

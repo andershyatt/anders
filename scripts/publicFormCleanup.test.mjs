@@ -24,6 +24,19 @@ test('brochure still reads the ?c= Pipeline token and sends it with selections',
   assert.match(brochure, /action: "brochurePrefill", token: brochureToken/)
 })
 
+test('contact form includes Google, a missing-field hint, and a friendlier sending label', () => {
+  assert.equal(contact.includes('<option>Google</option>'), true)
+  assert.equal(contact.includes('id="send-hint"'), true)
+  assert.equal(contact.includes('Sending your inquiry'), true)
+  assert.equal(contact.includes("send.textContent = 'Sending'"), false)
+})
+
+test('brochure summary keeps prices on one line and progress uses the real bar height', () => {
+  assert.match(brochure, /\.lines li span\.amt\{[^}]*white-space:nowrap/)
+  assert.match(brochure, /\.totals dd\{flex:none;white-space:nowrap/)
+  assert.equal(brochure.includes('bar.bottom + 56'), true)
+})
+
 test('Connect stays on the HoneyBook widget', () => {
   assert.match(connect, /honeybook\.com/)
   assert.match(connect, /widget\.honeybook\.com/)
