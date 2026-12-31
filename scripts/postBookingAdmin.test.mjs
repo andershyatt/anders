@@ -73,6 +73,7 @@ function coupleSheet(rowValues) {
     'Live music', 'DJ', 'Photo booth', 'Lead source', 'Total fee', 'Retainer', 'Retainer paid',
     'Team pay', 'Photo booth start', 'Photo booth end', 'Photo booth attendant', 'Booking tasks',
     'Contract link', 'Date booked', 'Client full name', 'Partner full name', 'Admin done',
+    'Photo booth price', 'More info',
   ]
   const values = headers.map((header) => (rowValues[header] == null ? '' : rowValues[header]))
   const writes = []
@@ -354,6 +355,74 @@ test('HoneyBook rows and unfinished CRM rows are left alone', () => {
   const unsignedResult = api.runPostBookingAdmin_('jack-sally-0111')
   assert.equal(unsignedResult.reason, 'not_crm_booking')
   assert.equal(unsigned.writes.length, 0)
+})
+
+test('photo booth price comes from the Couples brochure/contract amount', () => {
+  const api = loadApi()
+  const fields = {
+    headers: ['Photo booth price', 'More info'],
+    txt(name) {
+      return name === 'Photo booth price' ? '1000' : ''
+    },
+    get(name) {
+      return this.txt(name)
+    },
+  }
+  assert.equal(api.postBookingPhotoBoothPrice_(fields, { photobooth: true, live: true, dj: true }), 1000)
+  assert.equal(
+    api.photoBoothPriceFromText_('Add-on: Photo Booth - 4 hours — $1,000'),
+    1000,
+  )
+  assert.equal(
+    api.brochurePhotoBoothAmount_({ photoBooth: true, photoBoothPrice: 1000 }),
+    1000,
+  )
+})
+
+test('photo booth preview uses the stored $1,000 price instead of leaving Price blank', () => {
+  const api = loadApi({ props: { POST_BOOKING_ADMIN_MODE: 'dryrun' } })
+  stubAdminWorld(api, {
+    ...CRM_ROW,
+    'Photo booth price': '1000',
+  })
+  api.runPostBookingAdmin_('jack-sally-0111')
+  assert.equal(api.__emails.length, 1)
+  assert.equal(api.__emails[0].body.includes('Photo booth price is unknown'), false)
+  assert.match(api.__emails[0].body, /Photo booth price \$1,000/)
+})
+
+test('photo booth preview reads the brochure line when the Couples price cell is blank', () => {
+  const api = loadApi({ props: { POST_BOOKING_ADMIN_MODE: 'dryrun' } })
+  stubAdminWorld(api, {
+    ...CRM_ROW,
+    'More info': 'Add-on: Photo Booth - 4 hours — $1,000',
+  })
+  api.runPostBookingAdmin_('jack-sally-0111')
+  assert.equal(api.__emails[0].body.includes('Photo booth price is unknown'), false)
+  assert.match(api.__emails[0].body, /Photo booth price \$1,000/)
+})
+
+test('authorizeCalendarAccess touches the default calendar and the three group calendars', () => {
+  const api = loadApi()
+  const seen = []
+  api.CalendarApp = {
+    getDefaultCalendar() {
+      seen.push('default')
+      return { getName() { return 'Anders' } }
+    },
+    getCalendarById(id) {
+      seen.push(id)
+      return { getName() { return id } }
+    },
+  }
+  const names = api.authorizeCalendarAccess()
+  assert.equal(seen[0], 'default')
+  assert.equal(seen.includes(api.POST_BOOKING_LEADS_CAL_ID), true)
+  assert.equal(seen.includes(api.POST_BOOKING_BEN_CAL_ID), true)
+  assert.equal(seen.includes(api.POST_BOOKING_REMINDERS_CAL_ID), true)
+  assert.equal(names[0], 'Anders')
+  assert.equal(source.includes('CalendarApp.getDefaultCalendar()'), true)
+  assert.equal(source.includes('function authorizeCalendarAccess()'), true)
 })
 
 test('applyPaidRetainer_ calls post-booking admin after the booked draft', () => {

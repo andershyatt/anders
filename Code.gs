@@ -131,7 +131,7 @@ function couplesSheet_() {
     COUPLES_HEADERS.concat(GIG_HEADERS).concat([
       'Partner name', 'Stage date', 'Archive reason', 'Client full name', 'Partner full name',
       'Retainer pending', 'Balance pending',
-      'Team', SHORT_LINK_HEADER, LAST_SECTIONS_HEADER, 'Admin done'
+      'Team', SHORT_LINK_HEADER, LAST_SECTIONS_HEADER, 'Admin done', 'Photo booth price'
     ])
   );
 }
@@ -3963,14 +3963,37 @@ function putBrochureFeeIfBlank_(sh, headers, row, name, amount) {
  * Balance due date is filled only when that column already exists and is blank;
  * /pay/ charges from Retainer and Balance, and the planner shows the due date when present.
  */
+/** Photo booth line price from the same brochure/contract inputs: base + overtime, or booth-only total. */
+function brochurePhotoBoothAmount_(input) {
+  input = input || {};
+  var boothOnly = String(input.packageId || '') === 'booth' || /photo booth only/i.test(String(input.packageName || ''));
+  if (boothOnly) {
+    var total = contractNum_(input.estimateTotal != null && input.estimateTotal !== '' ? input.estimateTotal : input.totalAmount);
+    if (total !== null && total > 0) return total;
+    var boothOnlyPrice = contractNum_(input.photoBoothPrice);
+    return boothOnlyPrice !== null && boothOnlyPrice > 0 ? boothOnlyPrice : null;
+  }
+  if (!(input.photoBooth === true || input.photoBooth === 'true' || input.photoBooth === 'Yes' || input.photoBooth === 'yes')) return null;
+  var base = contractNum_(input.photoBoothPrice);
+  if (base === null && contractNum_(input.pbAmount) !== null) return contractNum_(input.pbAmount);
+  if (base === null) return null;
+  var extra = (input.photoBoothExtraHour === true || input.photoBoothExtraHour === 'true')
+    ? (contractNum_(input.photoBoothExtraHourPrice) || 0)
+    : 0;
+  var amount = base + extra;
+  if (contractNum_(input.pbAmount) !== null) amount = contractNum_(input.pbAmount);
+  return amount > 0 ? amount : null;
+}
+
 function applyContractPaymentFields_(sh, row, input) {
   input = input || {};
-  ensureHeaders_(sh, ['Total fee', 'Retainer', 'Balance']);
+  ensureHeaders_(sh, ['Total fee', 'Retainer', 'Balance', 'Photo booth price']);
   var headers = headerRow_(sh);
   var amounts = contractPaymentAmounts_(input);
   putBrochureFeeIfBlank_(sh, headers, row, 'Total fee', amounts.total);
   putBrochureFeeIfBlank_(sh, headers, row, 'Retainer', amounts.retainer);
   putBrochureFeeIfBlank_(sh, headers, row, 'Balance', amounts.balance);
+  putBrochureFeeIfBlank_(sh, headers, row, 'Photo booth price', brochurePhotoBoothAmount_(input));
 
   var dueCol = headers.indexOf('Balance due date');
   if (dueCol < 0 || !brochureFeeBlank_(sh, row, dueCol)) return;
@@ -4020,7 +4043,7 @@ function applyBrochurePipeline_(body) {
   if (!couple) return;
 
   var sh = couplesSheet_();
-  ensureHeaders_(sh, ['Client email', 'Client full name', 'Partner full name', 'Partner name', 'Stage date', 'Venue Address', 'Guest Count', 'Total fee', 'Retainer', 'Balance']);
+  ensureHeaders_(sh, ['Client email', 'Client full name', 'Partner full name', 'Partner name', 'Stage date', 'Venue Address', 'Guest Count', 'Total fee', 'Retainer', 'Balance', 'Photo booth price']);
   var headers = headerRow_(sh);
   var row = couple.row;
 
@@ -9153,6 +9176,77 @@ function lookupRetainerStripeMethod_(token) {
   return '';
 }
 
+function photoBoothMoney_(value) {
+  var n = contractNum_(value);
+  return n !== null && n > 0 ? n : null;
+}
+
+function photoBoothPriceFromText_(text) {
+  var src = String(text || '');
+  if (!src) return null;
+  var money = '\\$\\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{2})?|[0-9]+(?:\\.[0-9]{2})?)';
+  var overtime = 0;
+  var overMatch = new RegExp('photo booth overtime[^\\n$]{0,40}' + money, 'i').exec(src);
+  if (overMatch) overtime = photoBoothMoney_(overMatch[1]) || 0;
+  var patterns = [
+    new RegExp('photo booth\\s*-\\s*\\d+\\s*hours?[^\\n$]{0,20}' + money, 'i'),
+    new RegExp('add-on:\\s*photo booth[^\\n$]{0,40}' + money, 'i'),
+    new RegExp('photo booth(?:\\s+fee|\\s+package)?[:\\s]+' + money, 'i'),
+    new RegExp('optional add-on:\\s*photo booth[\\s\\S]{0,400}?' + money, 'i')
+  ];
+  for (var i = 0; i < patterns.length; i++) {
+    var match = patterns[i].exec(src);
+    var base = match ? photoBoothMoney_(match[1]) : null;
+    if (!base) continue;
+    // Brochure base lines do not include overtime; contract PB_AMOUNT already does.
+    if (i < 2) return base + overtime;
+    return base;
+  }
+  return null;
+}
+
+function postBookingContractText_(url) {
+  var fileId = driveFileIdFromUrl_(url);
+  if (!fileId) return '';
+  try {
+    return String(DocumentApp.openById(fileId).getBody().getText() || '');
+  } catch (docErr) {}
+  try {
+    var file = DriveApp.getFileById(fileId);
+    var mime = '';
+    var name = '';
+    try { mime = String(file.getMimeType() || ''); } catch (mimeErr) {}
+    try { name = String(file.getName() || ''); } catch (nameErr) {}
+    if (/pdf/i.test(mime) || /\.pdf$/i.test(name)) return String(signedContractPdfText_(file.getBlob()) || '');
+  } catch (fileErr) {}
+  return '';
+}
+
+function postBookingPhotoBoothPrice_(fields, gig) {
+  gig = gig || {};
+  fields = fields || { txt: function () { return ''; }, get: function () { return ''; }, headers: [] };
+  var storedNames = ['Photo booth price', 'Photo Booth price', 'PhotoBooth price', 'Booth price'];
+  for (var i = 0; i < storedNames.length; i++) {
+    var stored = photoBoothMoney_(fields.txt(storedNames[i]) || fields.get(storedNames[i]));
+    if (stored) return stored;
+  }
+  var rowBits = [];
+  var headers = fields.headers || [];
+  for (var h = 0; h < headers.length; h++) {
+    var cell = String(fields.txt(headers[h]) || fields.get(headers[h]) || '');
+    if (cell) rowBits.push(cell);
+  }
+  var fromRow = photoBoothPriceFromText_(rowBits.join('\n'));
+  if (fromRow) return fromRow;
+  var fromContract = photoBoothPriceFromText_(postBookingContractText_(gig.contractLink));
+  if (fromContract) return fromContract;
+  if (gig.photobooth && !gig.live && !gig.dj) {
+    var total = photoBoothMoney_(gig.totalFee);
+    if (total) return total;
+  }
+  return null;
+}
+
 function postBookingGigFromFields_(couple, fields, method) {
   var names = String(fields.txt('Couple Names') || couple.names || '').trim();
   var gigType = gigTypeOf_(fields.get('Gig type') || fields.txt('Event Type'));
@@ -9211,6 +9305,13 @@ function postBookingGigFromFields_(couple, fields, method) {
     slug: slug,
     plannerUrl: slug ? POST_BOOKING_PLANNER_ORIGIN + slug : couplePlannerLink_(couple.token),
     paidVia: stripePaidViaLabel_(method),
+    boothPrice: postBookingPhotoBoothPrice_(fields, {
+      photobooth: photobooth,
+      live: live,
+      dj: dj,
+      totalFee: paymentAmountDollars_(fields.txt('Total fee') || fields.get('Total fee')),
+      contractLink: plannerContractUrl_(fields.txt('Contract link') || fields.get('Contract link'))
+    }),
     contractLink: plannerContractUrl_(fields.txt('Contract link') || fields.get('Contract link')),
     checkinTitle: 'Check in with ' + (firsts || names) + ': planner',
     attendantTitle: 'Find photo booth attendant: ' + (firsts || names) + ' ' + isoMdY_(date),
@@ -9660,7 +9761,11 @@ function runPostBookingBoothSteps_(gig, live, report) {
     postBookingSkip_(report, 'Photo Booth bookings already has ' + gig.gigLogClient + ' on ' + gig.date);
   } else {
     postBookingNote_(report, (live ? 'Inserted' : 'Would insert') + ' Photo Booth bookings row 2 for ' + gig.date);
-    report.flags.push('Photo booth price is unknown; Price left blank');
+    if (gig.boothPrice) {
+      postBookingNote_(report, 'Photo booth price $' + contractAmount_(gig.boothPrice));
+    } else {
+      report.flags.push('Photo booth price is unknown; Price left blank');
+    }
     if (live) {
       bookings.insertRowsBefore(2, 1);
       copyNeighborFormats_(bookings, 3, 2, bHeaders.length);
@@ -9675,6 +9780,7 @@ function runPostBookingBoothSteps_(gig, live, report) {
       putB('Start', gig.boothStart || gig.start);
       putB('End', gig.boothEnd || gig.end);
       putB('Booking', boothBookingType_(gig));
+      if (gig.boothPrice) putB('Price', gig.boothPrice);
       bookings.getRange(2, 1, 1, bHeaders.length).setValues([row]);
     }
   }
@@ -9838,6 +9944,23 @@ function runPostBookingAdmin_(token, modeOverride, methodHint) {
 /** Manual Apps Script entry point. mode may be off, dryrun, or live. */
 function runPostBookingAdminFor(token, mode) {
   return runPostBookingAdmin_(token, mode);
+}
+
+/**
+ * One-time editor helper: touch CalendarApp and the post-booking calendars so
+ * Apps Script asks for https://www.googleapis.com/auth/calendar. Run this once
+ * after deploying; existing triggers keep the previous grant until then.
+ */
+function authorizeCalendarAccess() {
+  var defaultCal = CalendarApp.getDefaultCalendar();
+  var names = [defaultCal ? defaultCal.getName() : 'default'];
+  var ids = [POST_BOOKING_LEADS_CAL_ID, POST_BOOKING_BEN_CAL_ID, POST_BOOKING_REMINDERS_CAL_ID];
+  for (var i = 0; i < ids.length; i++) {
+    var cal = CalendarApp.getCalendarById(ids[i]);
+    names.push(cal ? cal.getName() : ids[i]);
+  }
+  Logger.log('authorizeCalendarAccess: ' + names.join(' | '));
+  return names;
 }
 
 function postBookingAdminAction_(body) {
@@ -10012,16 +10135,29 @@ function balanceReminderGreeting_(names, wedding) {
 function balanceReminderAmount_(value) {
   var amount = contractAmount_(value);
   if (amount) return amount;
-  var n = paymentAmountDollars_(value);
+  var n = contractNum_(value);
+  if (n !== null && n > 0) return contractAmount_(n);
+  n = paymentAmountDollars_(value);
   return n ? contractAmount_(n) : String(value || '').replace(/^\$/, '');
 }
 
-function balanceReminderDraftBodies_(row, kind) {
+function balanceReminderDuePhrase_(due, todayIso) {
+  var stored = String(due || '').trim();
+  if (/^upon signing$/i.test(stored)) return 'which was due upon signing';
+  var dueIso = contractIso_(stored) || stored;
+  var today = contractValidIso_(todayIso) ? todayIso : todayIso_();
+  if (contractValidIso_(dueIso) && dueIso === today) return 'which was due today';
+  var dueDay = balanceReminderMonthDay_(dueIso);
+  return dueDay ? 'which was due on ' + dueDay : 'which was due today';
+}
+
+function balanceReminderDraftBodies_(row, kind, todayIso) {
   var wedding = balanceReminderIsWedding_(row.eventType, row.gigType);
   var greeting = balanceReminderGreeting_(row.names, wedding);
   var amount = balanceReminderAmount_(row.balance);
   var eventDay = balanceReminderMonthDay_(row.eventDate);
   var dueDay = /^upon signing$/i.test(row.due) ? 'upon signing' : balanceReminderMonthDay_(row.due);
+  var duePhrase = balanceReminderDuePhrase_(row.due, todayIso);
   var occasion = wedding ? 'wedding' : 'event';
   var link = couplePayLink_(row.token);
   var payText = 'You can pay it HERE (' + link + ') by bank transfer (ACH) to save 1%, or by card or Apple Pay.';
@@ -10029,7 +10165,7 @@ function balanceReminderDraftBodies_(row, kind) {
   var line;
   if (kind === 'due') {
     line = greeting.replace(/,$/, '') + ', just checking in on the final balance of $' + amount +
-      ' for your ' + occasion + ' on ' + eventDay + ', which was due today. ' + payText;
+      ' for your ' + occasion + ' on ' + eventDay + ', ' + duePhrase + '. ' + payText;
   } else {
     line = 'Just a friendly reminder that the final balance of $' + amount +
       ' for your ' + occasion + ' on ' + eventDay + ' is due ' + dueDay + '. ' + payText;
@@ -10040,7 +10176,7 @@ function balanceReminderDraftBodies_(row, kind) {
   var htmlLine;
   if (kind === 'due') {
     htmlLine = htmlEscape_(greeting.replace(/,$/, '')) + ', just checking in on the final balance of $' + htmlEscape_(amount) +
-      ' for your ' + occasion + ' on ' + htmlEscape_(eventDay) + ', which was due today. ' + payHtml;
+      ' for your ' + occasion + ' on ' + htmlEscape_(eventDay) + ', ' + htmlEscape_(duePhrase) + '. ' + payHtml;
   } else {
     htmlLine = 'Just a friendly reminder that the final balance of $' + htmlEscape_(amount) +
       ' for your ' + occasion + ' on ' + htmlEscape_(eventDay) + ' is due ' + htmlEscape_(dueDay) + '. ' + payHtml;
@@ -10164,7 +10300,7 @@ function processBalanceReminders_(todayIso) {
             result.errors++;
             Logger.log('balanceReminders_: no client email for ' + row.names);
           } else {
-            var bodies7 = balanceReminderDraftBodies_(row, '7d');
+            var bodies7 = balanceReminderDraftBodies_(row, '7d', today);
             var draft7 = createBalanceReminderDraft_(emails, bodies7);
             if (draft7 && draft7.created) {
               nextRecord = balanceReminderRecordAdd_(nextRecord, '7d', today);
@@ -10180,7 +10316,7 @@ function processBalanceReminders_(todayIso) {
             result.errors++;
             Logger.log('balanceReminders_: no client email for ' + row.names);
           } else {
-            var bodiesDue = balanceReminderDraftBodies_(row, 'due');
+            var bodiesDue = balanceReminderDraftBodies_(row, 'due', today);
             var draftDue = createBalanceReminderDraft_(emails, bodiesDue);
             if (draftDue && draftDue.created) {
               nextRecord = balanceReminderRecordAdd_(nextRecord, 'due', today);
