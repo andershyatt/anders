@@ -39,6 +39,8 @@ export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): Planner
       'Event music notes': 'Keep it warm and conversational.',
       'Event songs': JSON.stringify([{ title: "What's up", artist: '4 Non Blondes', artwork: '', mustPlay: false, note: '' }]),
       'Who did you book?': 'Anders\nBen\nPhoto booth attendant',
+      'Have a wedding website': wedding ? 'Yes' : '',
+      'Wedding website': wedding ? 'averyandjordan.example' : '',
       Timeline: wedding ? '4:00 Ceremony\n5:00 Cocktail hour\n6:00 Dinner' : '',
       'Learn live requests': JSON.stringify([{ key: "Couple's first dance song", song: 'Our Song – Taylor Swift' }]),
       'Songs to learn': 'Learn live: Our Song - Taylor Swift',
