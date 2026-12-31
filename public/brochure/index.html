@@ -181,19 +181,19 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .summary h2{font:var(--hw) calc(1.7rem * var(--hs))/1.1 var(--serif);margin:0 0 12px}
 .lines{list-style:none;margin:0;padding:0;border-bottom:1px solid var(--line)}
 .lines li{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:8px 0;border-top:1px dashed var(--line);font-size:.9rem;line-height:1.35}
-.lines li span:first-child{flex:1 1 auto;min-width:0}
-.lines li span:last-child{flex:none;text-align:right}
+.lines li span:first-child{flex:1 1 auto;min-width:0;overflow-wrap:break-word}
+.lines li span:last-child,.lines li span.amt{flex:none;text-align:right;white-space:nowrap;font-weight:500}
 .lines li:first-child{border-top:0}
-.lines li span:last-child{white-space:nowrap;font-weight:500}
 .lines .empty{color:var(--muted);font-style:italic}
 .totals{margin:12px 0 0;display:grid;gap:6px}
-.totals div{display:flex;justify-content:space-between;gap:12px}
+.totals div{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 .totals .grand{font:var(--hw) calc(1.5rem * var(--hs))/1.2 var(--serif);padding:4px 0}
 .totals .grand dd{font-family:var(--sans);font-size:1.25rem;font-weight:600}
 .totals dt,.totals dd{margin:0}
+.totals dt{flex:1 1 auto;min-width:0;overflow-wrap:break-word}
+.totals dd{flex:none;white-space:nowrap;text-align:right}
 .totals .bal{align-items:baseline}
-.totals .bal dd{white-space:nowrap}
-.totals .bal-note{font-weight:400;font-size:.86em;color:var(--muted)}
+.totals .bal-note{display:block;font-weight:400;font-size:.86em;color:var(--muted)}
 .totals .ret dd{color:var(--accent);font-weight:600}
 .fine{color:var(--muted);font-size:.84rem;margin:12px 0 0}
 /* Sidebar consultation button: secondary to the brown Send button */
@@ -1216,14 +1216,18 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
         a.classList.toggle("is-done", k < i);
         if (k === i) a.setAttribute("aria-current", "step"); else a.removeAttribute("aria-current");
       });
-      fill.style.width = ((i + 1) * 25) + "%";
+      fill.style.width = (i >= secs.length - 1 ? 100 : ((i + 1) * 25)) + "%";
     }
     function update(){
       ticking = false;
-      var prog = $("prog").getBoundingClientRect().height;
-      var line = prog + 40;   // a section counts as current once its top reaches just below the bar
+      var bar = $("prog").getBoundingClientRect();
+      var line = bar.bottom + 56;   // a section counts as current once its heading reaches just below the bar
       var i = 0;
-      secs.forEach(function(sec, k){ if (sec.getBoundingClientRect().top <= line) i = k; });
+      secs.forEach(function(sec, k){
+        if (!sec) return;
+        var rect = sec.getBoundingClientRect();
+        if (rect.top <= line) i = k;
+      });
       var doc = document.documentElement;
       if (window.innerHeight + window.scrollY >= doc.scrollHeight - 2) i = secs.length - 1;
       setActive(i);
@@ -1231,6 +1235,7 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
     function onScroll(){ if (!ticking){ ticking = true; requestAnimationFrame(update); } }
     window.addEventListener("scroll", onScroll, {passive:true});
     window.addEventListener("resize", onScroll);
+    window.addEventListener("load", onScroll);
     links.forEach(function(a, k){
       a.addEventListener("click", function(e){
         e.preventDefault();

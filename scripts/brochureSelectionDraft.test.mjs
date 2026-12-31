@@ -400,6 +400,55 @@ test('brochure draft threads onto a thread carrying this couple\'s brochure toke
   assert.equal(calls.standalone.length, 0)
 })
 
+test('brochure draft is addressed To the couple even when Anders sent the last message', () => {
+  const updates = []
+  const draft = {
+    getMessage() {
+      return {
+        getId: () => 'draft-to',
+        getSubject: () => 'Re: Music for your wedding on 6/12/27',
+        getTo: () => 'Anders <anders@andershyattmusic.com>',
+        getCc: () => 'Al <al@example.com>',
+      }
+    },
+    update(to, subject, body, options) {
+      updates.push({ to, subject, body, options })
+      return this
+    },
+  }
+  const thread = {
+    getMessages() {
+      return [{
+        isDraft: () => false,
+        getFrom: () => 'Anders <anders@andershyattmusic.com>',
+        getTo: () => 'al@example.com, kat@example.com',
+        getCc: () => '',
+        getSubject: () => 'Music for your wedding on 6/12/27',
+        getPlainBody: () => 'Hi Al & Kat,\n\nThank you for contacting me about music for your wedding.',
+      }]
+    },
+    createDraftReply() { return draft },
+    createDraftReplyAll() { return draft },
+  }
+  const api = loadDraftApi({
+    search() { return [thread] },
+    createDraft() { return draft },
+  })
+  api.findCouple_ = () => null
+  const result = api.createBrochureSelectionReplyDraft_(
+    'al@example.com, kat@example.com',
+    'Your contract',
+    'plain',
+    '<p>html</p>',
+    { names: 'Al Hyatt & Kat Lee' },
+  )
+  assert.equal(result.threaded, true)
+  assert.equal(updates.length, 1)
+  assert.equal(updates[0].to, 'al@example.com, kat@example.com')
+  assert.equal(String(updates[0].to).includes('anders@andershyattmusic.com'), false)
+  assert.equal(String((updates[0].options && updates[0].options.cc) || '').includes('anders@'), false)
+})
+
 test('brochure draft without couple hints does not thread onto an arbitrary thread', () => {
   const { api, calls } = threadingHarness((c) => [fakeThread([gusInquiryThread], c)])
   const result = api.createBrochureSelectionReplyDraft_('anders.hyatt@gmail.com', 'Your contract', 'plain', '<p>html</p>')
