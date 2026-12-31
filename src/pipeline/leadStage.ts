@@ -1,4 +1,5 @@
 import { coupleFirstNames } from './coupleNames'
+import { formatBalanceDueDate, resolvedBalanceDue } from '../planner/balanceDue'
 import type { PipelineCouple } from './types'
 
 export const LEAD_STAGES = [
@@ -175,7 +176,12 @@ export function leadCardLines(couple: PipelineCouple): string[] {
     if (couple.retainerPaid) lines.push('Retainer paid')
     else if (retainer) lines.push(`Retainer: ${retainer}, unpaid`)
     if (couple.balancePaid && couple.retainerPaid) lines.push('Paid in full')
-    else lines.push('Balance due one month before')
+    else {
+      const due = formatBalanceDueDate(
+        resolvedBalanceDue(couple.balanceDueDate, couple.date, couple.eventType || couple.gigType),
+      )
+      lines.push(due ? `Balance due ${due}` : 'Balance due one month before')
+    }
     return lines
   }
   if (stage === 'Completed') {

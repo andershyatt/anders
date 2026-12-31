@@ -52,6 +52,8 @@ export interface PlannerLoadSuccess {
   genderNeutral: boolean
   /** Couples-sheet value. Not a planner field. */
   bookingStatus: string
+  /** Shared Pipeline team: names and roles only. Absent on an older load. */
+  team?: string
   /** "Unlocked" when Anders has overridden the lock. Blank uses the date. */
   lockOverride: '' | 'Unlocked'
   gigType: GigType
@@ -216,6 +218,7 @@ export function parsePlannerLoad(value: unknown): PlannerLoadResult | null {
     floorPlan: parseFloorPlan(record.floorPlan),
     genderNeutral: record.genderNeutral === true,
     bookingStatus: bookingStatusText(record.bookingStatus),
+    team: typeof record.team === 'string' ? record.team.trim() : '',
     lockOverride: record.lockOverride === 'Unlocked' ? 'Unlocked' : '',
     gigType: gigTypeOf(typeof record.gigType === 'string' ? record.gigType : ''),
     lockDays: resolvedLockDays(
@@ -289,7 +292,33 @@ export async function loadPlanner(token: string): Promise<PlannerLoadResult> {
     if (!parsed) return { ok: false, error: 'server_error' }
     if (!parsed.ok) return parsed
     const livePayment = await loadPlannerPayment(token)
-    return livePayment ? { ...parsed, payment: livePayment } : parsed
+    let next = livePayment ? { ...parsed, payment: livePayment } : parsed
+    if (!next.team?.trim() && !next.basics?.booked?.trim()) {
+      const live = parseLoad(await fetchScriptDirect({ action: 'load', c: token }))
+      if (live?.ok) {
+        const team = (live.team || live.basics?.booked || '').trim()
+        if (team) {
+          next = {
+            ...next,
+            team,
+            basics: next.basics ? { ...next.basics, booked: next.basics.booked.trim() || team } : live.basics,
+          }
+        }
+        if (!next.payment && live.payment) next = { ...next, payment: live.payment }
+        if (!next.contract && live.contract) next = { ...next, contract: live.contract }
+      }
+    } else if (!next.contract || !next.payment) {
+      const live = parseLoad(await fetchScriptDirect({ action: 'load', c: token }))
+      if (live?.ok) {
+        next = {
+          ...next,
+          payment: next.payment ?? live.payment,
+          contract: next.contract ?? live.contract,
+          team: next.team || live.team,
+        }
+      }
+    }
+    return next
   } catch {
     return { ok: false, error: 'server_error' }
   }

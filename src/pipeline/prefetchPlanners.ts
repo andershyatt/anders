@@ -1,6 +1,7 @@
 import { stageOf, type PipelineCouple } from './types'
 import { postAdmin } from './api'
 import { parsePlannerLoad } from '../planner/api'
+import { plannerLoadCanPaint } from '../planner/loadReady'
 import { readPlannerCache, writePlannerCache } from '../planner/loadCache'
 
 /** Quietly refresh booked planners into the planner page's per-token cache. */
@@ -18,7 +19,7 @@ export function prefetchBookedPlanners(key: string, couples: PipelineCouple[]) {
       const list = Array.isArray(data.planners) ? data.planners : []
       for (const item of list) {
         const parsed = parsePlannerLoad(item)
-        if (!parsed || !parsed.ok) continue
+        if (!parsed || !parsed.ok || !plannerLoadCanPaint(parsed)) continue
         const token = item && typeof item === 'object' && 'token' in item && typeof item.token === 'string' ? item.token : ''
         if (!token) continue
         writePlannerCache(token, parsed)

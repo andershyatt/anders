@@ -466,7 +466,7 @@ function findCouple_(token) {
     basics: {
       names: String(get('Couple Names') || '').trim(), eventType: txt('Event Type'), date: date,
       venue: String(get('Venue') || '').trim(), venueAddress: txt('Venue Address'), startTime: plannerTime_(txt('Start Time')),
-      length: txt('Length of Service'), guestCount: txt('Guest Count'), booked: txt('Who did you book?')
+      length: txt('Length of Service'), guestCount: txt('Guest Count'), booked: plannerTeamText_(txt)
     },
     sheet: sh, row: hit.row, token: String(get('Token')).trim(),
     lastUpdatedCol: hit.headers.indexOf('Last Updated') + 1,
@@ -533,8 +533,28 @@ function paymentFor_(couple) {
     retainerPending: !retainerPaid && couplePaymentPending_(couple, 'retainer', headers, raw),
     balancePending: !balancePaid && couplePaymentPending_(couple, 'balance', headers, raw)
   };
-  if (headers.indexOf('Balance due date') !== -1) payment.balanceDueDate = dayOf_(raw('Balance due date'), txt('Balance due date'));
+  payment.balanceDueDate = plannerBalanceDueDate_(couple, headers, raw, txt);
   return payment;
+}
+
+/** Stored contract date, or the same default the contract uses. */
+function plannerBalanceDueDate_(couple, headers, raw, txt) {
+  var stored = '';
+  if (headers.indexOf('Balance due date') !== -1) {
+    var shown = String(txt('Balance due date') || '').trim();
+    if (/^upon signing$/i.test(shown)) stored = 'Upon signing';
+    else stored = dayOf_(raw('Balance due date'), shown);
+    if (!stored && /^upon signing$/i.test(String(raw('Balance due date') || '').trim())) stored = 'Upon signing';
+  }
+  if (stored) return stored;
+  var eventType = (couple.basics && couple.basics.eventType) || couple.gigType || '';
+  return contractDefaultBalanceDue_(couple.date, eventType);
+}
+
+/** Couple-facing team: Pipeline Team, then Who did you book?. Names and roles only. */
+function plannerTeamText_(txt) {
+  var team = String(txt('Team') || '').trim();
+  return team || String(txt('Who did you book?') || '').trim();
 }
 
 function couplePaymentPending_(couple, kind, headers, raw) {
@@ -643,6 +663,7 @@ function loadResponse_(token) {
       services: couple.services,
       genderNeutral: couple.genderNeutral === true,
       bookingStatus: coupleFacingStage_(couple.bookingStatus),
+      team: couple.basics.booked || '',
       knownVenue: couple.knownVenue === true,
       lockOverride: couple.lockOverride === 'Unlocked' ? 'Unlocked' : '',
       gigType: couple.gigType || 'Wedding',
@@ -2409,7 +2430,7 @@ function batchPlanner_(headers, row, hit, pHeaders, lastUpdated) {
     startTime: plannerTime_(txt('Start Time')),
     length: txt('Length of Service'),
     guestCount: txt('Guest Count'),
-    booked: txt('Who did you book?')
+    booked: plannerTeamText_(txt)
   };
   var fields = {};
   PLANNER_FIELDS.forEach(function (field) { fields[field] = ''; });
@@ -2448,12 +2469,45 @@ function batchPlanner_(headers, row, hit, pHeaders, lastUpdated) {
     },
     genderNeutral: norm_(get('Gender neutral')) === 'yes',
     bookingStatus: coupleFacingStage_(get('Booking status')),
+    team: basics.booked || '',
     knownVenue: !knownNo,
     lockOverride: norm_(get('Lock override')) === 'unlocked' ? 'Unlocked' : '',
     gigType: gigType,
     lockDays: lockDaysOf_(get('Planner lock days'), gigType),
-    lastUpdated: lastUpdated
+    lastUpdated: lastUpdated,
+    payment: batchPayment_(headers, get, txt, date, basics.eventType || gigType),
+    contract: batchContract_(get, txt)
   };
+}
+
+function batchPayment_(headers, get, txt, date, eventType) {
+  var retainerPaid = headers.indexOf('Retainer paid') !== -1 && yesFlag_(get('Retainer paid'));
+  var balancePaid = headers.indexOf('Balance paid') !== -1 && yesFlag_(get('Balance paid'));
+  var payment = {
+    total: txt('Total fee'),
+    retainer: txt('Retainer'),
+    balance: txt('Balance'),
+    retainerPaid: retainerPaid,
+    balancePaid: balancePaid,
+    retainerPending: !retainerPaid && headers.indexOf('Retainer pending') !== -1 && yesFlag_(get('Retainer pending')),
+    balancePending: !balancePaid && headers.indexOf('Balance pending') !== -1 && yesFlag_(get('Balance pending'))
+  };
+  var stored = '';
+  if (headers.indexOf('Balance due date') !== -1) {
+    var shown = String(txt('Balance due date') || '').trim();
+    if (/^upon signing$/i.test(shown)) stored = 'Upon signing';
+    else stored = dayOf_(get('Balance due date'), shown);
+  }
+  payment.balanceDueDate = stored || contractDefaultBalanceDue_(date, eventType);
+  return payment;
+}
+
+function batchContract_(get, txt) {
+  var tasks = normalizedTasks_(jsonObject_(get('Booking tasks')));
+  var signed = tasks['Contract signed & linked to card'] === true;
+  var link = plannerContractUrl_(txt('Contract link'));
+  var status = signed ? 'signed' : link ? 'ready' : 'pending';
+  return { status: status, signed: signed, link: link };
 }
 
 
@@ -2502,6 +2556,12 @@ function coupleSummary_(get, txt, date) {
     retainerPaid: yesFlag_(get('Retainer paid')),
     balance: txt('Balance'),
     balancePaid: yesFlag_(get('Balance paid')),
+    balanceDueDate: (function () {
+      var shown = String(txt('Balance due date') || '').trim();
+      if (/^upon signing$/i.test(shown)) return 'Upon signing';
+      var stored = shown ? dayOf_(get('Balance due date'), shown) : '';
+      return stored || contractDefaultBalanceDue_(date, txt('Event Type') || gigTypeOf_(get('Gig type') || txt('Event Type')));
+    })(),
     teamPay: canonicalPayObject_(get('Team pay')),
     boothStart: txt('Photo booth start'),
     boothEnd: txt('Photo booth end'),

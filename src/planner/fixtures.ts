@@ -18,7 +18,7 @@ export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): Planner
       startTime: '4:00 PM',
       length: '5 hours',
       guestCount: wedding ? '120' : '80',
-      booked: 'Anders Hyatt\nBen Solis',
+      booked: 'Anders\nBen\nPhoto booth attendant',
     },
     fields: {
       'Wedding party processional song': 'Perfect – Ed Sheeran',
@@ -38,7 +38,7 @@ export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): Planner
       Photographer: 'Northlight Photo',
       'Event music notes': 'Keep it warm and conversational.',
       'Event songs': JSON.stringify([{ title: "What's up", artist: '4 Non Blondes', artwork: '', mustPlay: false, note: '' }]),
-      'Who did you book?': 'Anders Hyatt\nBen Solis',
+      'Who did you book?': 'Anders\nBen\nPhoto booth attendant',
       Timeline: wedding ? '4:00 Ceremony\n5:00 Cocktail hour\n6:00 Dinner' : '',
       'Learn live requests': JSON.stringify([{ key: "Couple's first dance song", song: 'Our Song – Taylor Swift' }]),
       'Songs to learn': 'Learn live: Our Song - Taylor Swift',
@@ -56,6 +56,7 @@ export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): Planner
     floorPlan: null,
     genderNeutral: false,
     bookingStatus: 'Booked',
+    team: 'Anders\nBen\nPhoto booth attendant',
     lockOverride: '',
     gigType,
     lockDays: defaultLockDays(gigType),
@@ -66,6 +67,7 @@ export function plannerFixture(kind: 'wedding' | 'party' | 'corporate'): Planner
       balance: '2200',
       retainerPaid: true,
       balancePaid: false,
+      balanceDueDate: wedding ? '2027-04-15' : '2027-05-01',
     },
     contract: wedding
       ? { status: 'signed', signed: true, link: 'https://example.com/contracts/avery-jordan' }

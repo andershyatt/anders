@@ -185,7 +185,8 @@
 .planner-main {
   max-width: 760px;
   margin: 0 auto;
-  padding: 1.75rem calc(1rem + env(safe-area-inset-right)) calc(5.75rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
+  padding: 1.75rem calc(1rem + env(safe-area-inset-right)) calc(var(--planner-savebar-height, 5.75rem) + 1.25rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
+  scroll-padding-bottom: calc(var(--planner-savebar-height, 5.75rem) + 1.25rem + env(safe-area-inset-bottom));
 }
 
 @media (max-width: 899px) {
@@ -842,6 +843,7 @@
 .planner-welcome-info__toggle {
   display: block;
   width: 100%;
+  scroll-margin-bottom: calc(var(--planner-savebar-height, 5.75rem) + 1.25rem + env(safe-area-inset-bottom));
   padding: 0.9rem 1rem;
   border: 0;
   background: transparent;
@@ -1823,6 +1825,39 @@
   font-family: var(--font-nav);
   font-size: 12px;
   font-weight: 700;
+}
+
+.planner-savebar-spacer {
+  height: calc(var(--planner-savebar-height, 5.75rem) + 0.75rem + env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+
+.planner-team {
+  margin: 1rem 0 0;
+  padding: 0.9rem 1rem;
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+}
+
+.planner-team h3 {
+  margin: 0 0 0.45rem;
+  color: var(--color-accent-dark);
+  font-family: var(--font-nav);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.planner-team ul {
+  margin: 0;
+  padding: 0 0 0 1.1rem;
+}
+
+.planner-team li {
+  margin: 0.15rem 0;
+  font-size: 15px;
+  line-height: 1.4;
 }
 
 .planner-savebar {
@@ -3122,8 +3157,17 @@ html[data-theme='dark'] .planner-basics__row {
 }
 
 html[data-theme='dark'] .planner-contract,
-html[data-theme='dark'] .planner-pay {
-  border-top-color: #4a433c;
+html[data-theme='dark'] .planner-pay,
+html[data-theme='dark'] .planner-team {
+  border-color: #4a433c;
+}
+
+html[data-theme='dark'] .planner-team {
+  background: #2a2622;
+}
+
+html[data-theme='dark'] .planner-team h3 {
+  color: #f4efe6;
 }
 
 html[data-theme='dark'] .planner-contract h3,

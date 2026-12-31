@@ -55,6 +55,8 @@ export interface PipelineCouple {
   retainerPaid: boolean
   balance: string
   balancePaid: boolean
+  /** Contract balance due date, yyyy-mm-dd or "Upon signing". */
+  balanceDueDate?: string
   teamPay: Record<string, PerformerPay>
   boothStart: string
   boothEnd: string
