@@ -204,9 +204,14 @@ export function showsBrochureLink(stage: LeadStage): boolean {
   return stage === 'Inquiry' || stage === 'Follow up' || stage === 'Brochure sent' || stage === 'Brochure submitted'
 }
 
-export function stageTone(stage: LeadStage): 'booked' | 'pending' | 'done' | 'archive' {
+/** CSS class for a stage filter, menu item, pill, or card badge. */
+export function stageTone(stage: LeadStage): string {
+  if (stage === 'Inquiry') return 'inquiry'
+  if (stage === 'Follow up') return 'follow-up'
+  if (stage === 'Brochure sent') return 'brochure-sent'
+  if (stage === 'Brochure submitted') return 'brochure-submitted'
+  if (stage === 'Contract sent') return 'contract-sent'
   if (stage === 'Booked') return 'booked'
   if (stage === 'Completed') return 'done'
-  if (stage === 'Archive') return 'archive'
-  return 'pending'
+  return 'archive'
 }

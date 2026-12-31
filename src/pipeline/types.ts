@@ -33,6 +33,8 @@ export interface PipelineCouple {
   referredBy?: string
   /** First brochure open. ET wall time, ISO, or a Sheets serial. Read-only on the Pipeline card. */
   brochureOpened?: string
+  /** Couples-sheet Tip, in dollars. Read-only on the Pipeline card. */
+  tip?: string
   /** Blank uses 7 days for weddings and 3 for party or corporate. */
   lockDays: string
   contractLink: string

@@ -567,6 +567,7 @@ export function ensureCouple(couple: PipelineCouple): PipelineCouple {
     leadSource: couple.leadSource ?? '',
     referredBy: couple.referredBy ?? '',
     brochureOpened: couple.brochureOpened ?? '',
+    tip: couple.tip ?? '',
     lockDays: couple.lockDays ?? '',
     contractLink: couple.contractLink ?? '',
     dateBooked: couple.dateBooked ?? '',
