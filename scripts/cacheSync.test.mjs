@@ -179,6 +179,9 @@ function loadCacheApi(options = {}) {
         setProperty: (key, value) => {
           props[key] = value
         },
+        deleteProperty: (key) => {
+          delete props[key]
+        },
       }),
     },
     CacheService: {
@@ -392,6 +395,13 @@ test('syncCachePull posts a full pull and no-ops when SYNC_WEBHOOK_SECRET is uns
   assert.deepEqual(payloadOf(pulls[0]), {})
 })
 
+test('syncCachePull skips the full pull while a card save is marked busy', () => {
+  const cacheStore = new Map([['cardSaveBusy', '1']])
+  const ready = loadCacheApi({ cacheStore })
+  ready.api.syncCachePull()
+  assert.equal(pullFetches(ready.fetches).length, 0)
+})
+
 test('syncCachePull swallows HTTP 500 and network errors without throwing', () => {
   const http = loadCacheApi({ status: 500 })
   assert.doesNotThrow(() => http.api.syncCachePull())
@@ -435,18 +445,21 @@ test('maybeEnsureCachePullTrigger_ does not create a duplicate when the trigger 
 })
 
 test('cacheCoupleRecord_ reads one planner row instead of the whole Planner sheet', () => {
-  const { api, sheets } = loadCacheApi()
-  let plannerReads = 0
+  const sheets = sampleSheets()
+  sheets.Planner.rows.push(['tok-other', '', '', 'Other Couple', 'Hall'])
+  sheets.Planner.rows.push(['tok-third', '', '', 'Third Couple', 'Inn'])
+  const { api } = loadCacheApi({ sheets })
+  let widePlannerReads = 0
   const planner = sheets.Planner
   const original = planner.getRange
   planner.getRange = (row, column, numRows = 1, numColumns = 1) => {
-    if (numRows > 1) plannerReads += 1
+    if (numRows > 1 && numColumns > 2) widePlannerReads += 1
     return original(row, column, numRows, numColumns)
   }
   const record = api.cacheCoupleRecord_(COUPLE_TOKEN)
   assert.equal(record.token, COUPLE_TOKEN)
   assert.equal(record.fields.Names, 'Ada & Ben')
-  assert.equal(plannerReads, 0)
+  assert.equal(widePlannerReads, 0)
 })
 
 test('Pipeline card mutations leave cache refresh to the proxy instead of a blocking webhook', () => {

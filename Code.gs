@@ -104,9 +104,14 @@ var PLACES_REFERER = 'https://andershyatt.github.io/';
 
 /* ---------- helpers ---------- */
 
+var SS_HANDLE_ = null;
+var LEAD_SS_HANDLE_ = null;
+
 function ss_() {
-  try { return SpreadsheetApp.openById(SPREADSHEET_ID); }
-  catch (e) { return SpreadsheetApp.getActiveSpreadsheet(); }
+  if (SS_HANDLE_) return SS_HANDLE_;
+  try { SS_HANDLE_ = SpreadsheetApp.openById(SPREADSHEET_ID); }
+  catch (e) { SS_HANDLE_ = SpreadsheetApp.getActiveSpreadsheet(); }
+  return SS_HANDLE_;
 }
 
 function sheet_(name, headers) {
@@ -462,20 +467,24 @@ function headerRow_(sh) {
   return sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); });
 }
 
-/** Returns {row (1-based), values, headers} or null. */
+/** Returns {row (1-based), values, headers} or null. Scans the Token column, then reads that one row. */
 function findByToken_(sh, token) {
   var t = norm_(token);
   if (!t) return null;
   var last = sh.getLastRow();
   if (last < 2) return null;
   var headers = headerRow_(sh);
-  var rng = sh.getRange(2, 1, last - 1, headers.length);
-  var data = rng.getValues();
-  for (var i = 0; i < data.length; i++) {
-    if (norm_(data[i][0]) === t) {
-      var shown = sh.getRange(i + 2, 1, 1, headers.length).getDisplayValues()[0];
-      return { row: i + 2, values: data[i], display: shown, headers: headers };
-    }
+  var tokens = sh.getRange(2, 1, last - 1, 1).getValues();
+  for (var i = 0; i < tokens.length; i++) {
+    if (norm_(tokens[i][0]) !== t) continue;
+    var row = i + 2;
+    var width = Math.max(headers.length, 1);
+    return {
+      row: row,
+      values: sh.getRange(row, 1, 1, width).getValues()[0],
+      display: sh.getRange(row, 1, 1, width).getDisplayValues()[0],
+      headers: headers
+    };
   }
   return null;
 }
@@ -657,6 +666,7 @@ function paymentResponse_(token) {
 
 function loadResponse_(token) {
   try {
+    try { flushLeadSyncQueue_(); } catch (leadFlushErr) {}
     var couple = findCouple_(token);
     if (!couple) return json_({ ok: false, error: 'invalid_token' });
     var refreshed = false;
@@ -2676,6 +2686,7 @@ function plannerFieldsFor_(token) {
 
 
 function adminCouple_(token) {
+  try { flushLeadSyncQueue_(); } catch (leadFlushErr) {}
   var couple = findCouple_(token);
   if (!couple) return json_({ ok: false, error: 'missing_couple' });
   var sh = couplesSheet_();
@@ -2962,9 +2973,97 @@ function saveConflict_(body, summary, plannerFields) {
   return { fields: fields, current: current };
 }
 
+var LEAD_SYNC_QUEUE_KEY = 'leadSyncQueue';
+var CARD_SAVE_BUSY_KEY = 'cardSaveBusy';
+var CARD_SAVE_BUSY_TTL = 30;
+
+function saveStepLog_(label, started) {
+  try { cacheLog_(label + ' ' + (new Date().getTime() - started) + 'ms'); } catch (logErr) {}
+}
+
+function cardSaveBusy_() {
+  try { return Boolean(CacheService.getScriptCache().get(CARD_SAVE_BUSY_KEY)); } catch (err) { return false; }
+}
+
+function markCardSaveBusy_() {
+  try { CacheService.getScriptCache().put(CARD_SAVE_BUSY_KEY, '1', CARD_SAVE_BUSY_TTL); } catch (err) {}
+}
+
+function readLeadSyncQueue_() {
+  var raw = '';
+  try { raw = String(CacheService.getScriptCache().get(LEAD_SYNC_QUEUE_KEY) || ''); } catch (cacheErr) { raw = ''; }
+  if (!raw) {
+    try { raw = String(PropertiesService.getScriptProperties().getProperty(LEAD_SYNC_QUEUE_KEY) || ''); } catch (propErr) { raw = ''; }
+  }
+  var tokens = [];
+  var seen = {};
+  String(raw || '').split(',').forEach(function (token) {
+    var trimmed = String(token || '').trim();
+    var key = norm_(trimmed);
+    if (!key || seen[key]) return;
+    seen[key] = true;
+    tokens.push(trimmed);
+  });
+  return tokens;
+}
+
+function writeLeadSyncQueue_(tokens) {
+  var raw = (tokens || []).join(',');
+  try {
+    if (raw) CacheService.getScriptCache().put(LEAD_SYNC_QUEUE_KEY, raw, 21600);
+    else CacheService.getScriptCache().remove(LEAD_SYNC_QUEUE_KEY);
+  } catch (cacheErr) {}
+  try {
+    if (raw) PropertiesService.getScriptProperties().setProperty(LEAD_SYNC_QUEUE_KEY, raw);
+    else PropertiesService.getScriptProperties().deleteProperty(LEAD_SYNC_QUEUE_KEY);
+  } catch (propErr) {}
+}
+
+/** Lead tracking lives on another spreadsheet. Queue it so the card save can return first. */
+function queueLeadSync_(token) {
+  token = String(token || '').trim();
+  if (!token) return;
+  try {
+    var tokens = readLeadSyncQueue_();
+    if (tokens.map(norm_).indexOf(norm_(token)) === -1) tokens.push(token);
+    writeLeadSyncQueue_(tokens);
+  } catch (err) {
+    try { syncLeadFromCouple_(token); } catch (leadErr) {}
+  }
+}
+
+function flushLeadSyncQueue_() {
+  var tokens = readLeadSyncQueue_();
+  if (!tokens.length) return;
+  writeLeadSyncQueue_([]);
+  for (var i = 0; i < tokens.length; i++) {
+    try { syncLeadFromCouple_(tokens[i]); } catch (leadErr) {
+      cacheLog_('flushLeadSyncQueue_ failed for ' + tokens[i] + ': ' + (leadErr && leadErr.message ? leadErr.message : leadErr));
+    }
+  }
+}
+
+function putRowValue_(row, headers, header, value) {
+  var col = headers.indexOf(header);
+  if (col < 0) return;
+  while (row.length <= col) row.push('');
+  row[col] = value;
+}
+
+function saveNeedsPlannerFields_(body) {
+  var base = body && body.base;
+  return Boolean(
+    body && body.plannerFields && typeof body.plannerFields === 'object'
+    && base && typeof base === 'object' && base.plannerFields && typeof base.plannerFields === 'object'
+  );
+}
+
 function adminSetStatus_(body) {
   var started = new Date().getTime();
+  var step = started;
+  markCardSaveBusy_();
   var couple = findCouple_(body.token);
+  saveStepLog_('adminSetStatus_ find ' + String(body.token || ''), step);
   if (!couple) return json_({ ok: false, error: 'missing_couple' });
   var sh = couplesSheet_();
   ensureHeaders_(sh, ['Team', 'Updated by', PRIVATE_NOTES_HEADER]);
@@ -2973,7 +3072,10 @@ function adminSetStatus_(body) {
   var displayRow = sh.getRange(couple.row, 1, 1, headers.length).getDisplayValues()[0];
   var getCell = function (h) { var i = headers.indexOf(h); return i === -1 ? '' : beforeRow[i]; };
   var txtCell = function (h) { var i = headers.indexOf(h); return i === -1 ? '' : String(displayRow[i] == null ? '' : displayRow[i]).trim(); };
-  var conflict = saveConflict_(body, coupleSummary_(getCell, txtCell, couple.date), plannerFieldsFor_(couple.token));
+  step = new Date().getTime();
+  var plannerFields = saveNeedsPlannerFields_(body) ? plannerFieldsFor_(couple.token) : {};
+  var conflict = saveConflict_(body, coupleSummary_(getCell, txtCell, couple.date), plannerFields);
+  saveStepLog_('adminSetStatus_ conflict ' + String(couple.token || ''), step);
   if (conflict) return json_({ ok: true, conflict: true, fields: conflict.fields, current: conflict.current });
   var clean = function (v, max) {
     v = String(v == null ? '' : v).trim().slice(0, max || 2000);
@@ -2983,133 +3085,101 @@ function adminSetStatus_(body) {
     'Booked': true, 'Not booked': true, 'Not yet booked': true, 'Completed': true,
     'Inquiry': true, 'Follow up': true, 'Brochure sent': true, 'Brochure submitted': true, 'Contract sent': true, 'Archive': true
   };
-  if (body.bookingStatus != null && body.bookingStatus !== '') {
-    if (!allowed[body.bookingStatus]) return json_({ ok: false, error: 'bad_status' });
-    ensureHeaders_(sh, ['Stage date', 'Archive reason', 'Partner name']);
+  if (body.bookingStatus != null && body.bookingStatus !== '' && !allowed[body.bookingStatus]) {
+    return json_({ ok: false, error: 'bad_status' });
+  }
+  var dateStr = body.date != null ? String(body.date).trim() : '';
+  if (dateStr && !/^(\d{4})-(\d{2})-(\d{2})$/.test(dateStr)) return json_({ ok: false, error: 'bad_date' });
+  var bookedOn = body.dateBooked != null ? String(body.dateBooked).trim() : '';
+  if (body.dateBooked != null && bookedOn && !/^(\d{4})-(\d{2})-(\d{2})$/.test(bookedOn)) {
+    return json_({ ok: false, error: 'bad_date' });
+  }
+  var extraHeaders = [];
+  if (body.bookingStatus != null && body.bookingStatus !== '') extraHeaders.push('Stage date', 'Archive reason', 'Partner name');
+  if (body.lockOverride != null) extraHeaders.push('Lock override');
+  if (body.partnerName != null || body.partnerFullName != null) extraHeaders.push('Partner name');
+  if (body.clientFullName != null || body.partnerFullName != null) extraHeaders.push('Client full name', 'Partner full name');
+  if (body.archiveReason != null) extraHeaders.push('Archive reason');
+  if (extraHeaders.length) {
+    ensureHeaders_(sh, extraHeaders);
     headers = headerRow_(sh);
-    var statusCol = headers.indexOf('Booking status');
-    if (statusCol >= 0) sh.getRange(couple.row, statusCol + 1).setValue(leadStage_(body.bookingStatus));
+    beforeRow = sh.getRange(couple.row, 1, 1, headers.length).getValues()[0];
+  }
+  var row = beforeRow.slice();
+  while (row.length < headers.length) row.push('');
+  var textFormats = [];
+  if (body.bookingStatus != null && body.bookingStatus !== '') {
+    putRowValue_(row, headers, 'Booking status', leadStage_(body.bookingStatus));
+    putRowValue_(row, headers, 'Stage date', todayIso_());
     var stageDateCol = headers.indexOf('Stage date');
-    if (stageDateCol >= 0) {
-      sh.getRange(couple.row, stageDateCol + 1).setNumberFormat('@');
-      sh.getRange(couple.row, stageDateCol + 1).setValue(todayIso_());
-    }
+    if (stageDateCol >= 0) textFormats.push(stageDateCol + 1);
   }
   if (body.team != null) {
     var team = String(body.team).slice(0, 5000);
-    ['Team', 'Who did you book?'].forEach(function (name) {
-      var col = headers.indexOf(name);
-      if (col >= 0) sh.getRange(couple.row, col + 1).setValue(team);
-    });
+    putRowValue_(row, headers, 'Team', team);
+    putRowValue_(row, headers, 'Who did you book?', team);
   }
   if (body.services) {
     var yn = function (v) { return v ? 'Yes' : 'No'; };
-    var serviceCols = { live: 'Live music', dj: 'DJ', photobooth: 'Photo booth' };
-    Object.keys(serviceCols).forEach(function (key) {
-      if (body.services[key] == null) return;
-      var col = headers.indexOf(serviceCols[key]);
-      if (col >= 0) sh.getRange(couple.row, col + 1).setValue(yn(!!body.services[key]));
-    });
+    if (body.services.live != null) putRowValue_(row, headers, 'Live music', yn(!!body.services.live));
+    if (body.services.dj != null) putRowValue_(row, headers, 'DJ', yn(!!body.services.dj));
+    if (body.services.photobooth != null) putRowValue_(row, headers, 'Photo booth', yn(!!body.services.photobooth));
   }
-  if (body.date != null && String(body.date).trim() !== '') {
-    var dateStr = String(body.date).trim();
-    if (!/^(\d{4})-(\d{2})-(\d{2})$/.test(dateStr)) return json_({ ok: false, error: 'bad_date' });
+  if (dateStr) {
+    putRowValue_(row, headers, 'Event Date', dateStr);
     var dateCol = headers.indexOf('Event Date');
-    if (dateCol >= 0) {
-      sh.getRange(couple.row, dateCol + 1).setNumberFormat('@');
-      sh.getRange(couple.row, dateCol + 1).setValue(dateStr);
-    }
+    if (dateCol >= 0) textFormats.push(dateCol + 1);
   }
-  if (body.venue != null) {
-    var venueCol = headers.indexOf('Venue');
-    if (venueCol >= 0) sh.getRange(couple.row, venueCol + 1).setValue(clean(body.venue, 300));
-  }
-  if (body.venueAddress != null) {
-    var addressCol = headers.indexOf('Venue Address');
-    if (addressCol >= 0) sh.getRange(couple.row, addressCol + 1).setValue(clean(body.venueAddress, 500));
-  }
+  if (body.venue != null) putRowValue_(row, headers, 'Venue', clean(body.venue, 300));
+  if (body.venueAddress != null) putRowValue_(row, headers, 'Venue Address', clean(body.venueAddress, 500));
   if (body.guestCount != null) {
+    putRowValue_(row, headers, 'Guest Count', clean(body.guestCount, 50));
     var guestCol = headers.indexOf('Guest Count');
-    if (guestCol >= 0) {
-      sh.getRange(couple.row, guestCol + 1).setNumberFormat('@');
-      sh.getRange(couple.row, guestCol + 1).setValue(clean(body.guestCount, 50));
-    }
+    if (guestCol >= 0) textFormats.push(guestCol + 1);
   }
   if (body.lockOverride != null) {
-    ensureHeaders_(sh, ['Lock override']);
-    headers = headerRow_(sh);
-    var lockCol = headers.indexOf('Lock override');
-    if (lockCol >= 0) sh.getRange(couple.row, lockCol + 1).setValue(norm_(body.lockOverride) === 'unlocked' ? 'Unlocked' : '');
+    putRowValue_(row, headers, 'Lock override', norm_(body.lockOverride) === 'unlocked' ? 'Unlocked' : '');
   }
   if (body.privateNotes != null) {
-    var noteCol = headers.indexOf(PRIVATE_NOTES_HEADER);
-    if (noteCol >= 0) {
-      var note = String(body.privateNotes).slice(0, 8000);
-      if (/^[=+\-@]/.test(note)) note = "'" + note;
-      sh.getRange(couple.row, noteCol + 1).setValue(note);
-    }
+    var note = String(body.privateNotes).slice(0, 8000);
+    if (/^[=+\-@]/.test(note)) note = "'" + note;
+    putRowValue_(row, headers, PRIVATE_NOTES_HEADER, note);
   }
-  function putGig_(header, value) {
-    var col = headers.indexOf(header);
-    if (col >= 0) sh.getRange(couple.row, col + 1).setValue(value);
-  }
-  if (body.names != null) putGig_('Couple Names', clean(body.names, 200));
-  if (body.moreInfo != null) putGig_('More info', clean(body.moreInfo, 300));
-  if (body.leadSource != null) putGig_('Lead source', clean(body.leadSource, 200));
-  if (body.startTime != null) putGig_('Start Time', plannerTime_(clean(body.startTime, 100)));
-  if (body.length != null) putGig_('Length of Service', clean(body.length, 100));
+  if (body.names != null) putRowValue_(row, headers, 'Couple Names', clean(body.names, 200));
+  if (body.moreInfo != null) putRowValue_(row, headers, 'More info', clean(body.moreInfo, 300));
+  if (body.leadSource != null) putRowValue_(row, headers, 'Lead source', clean(body.leadSource, 200));
+  if (body.startTime != null) putRowValue_(row, headers, 'Start Time', plannerTime_(clean(body.startTime, 100)));
+  if (body.length != null) putRowValue_(row, headers, 'Length of Service', clean(body.length, 100));
   if (body.lockDays != null) {
     var rawDays = String(body.lockDays).trim();
-    putGig_('Planner lock days', rawDays === '' || rawDays === '0' ? '0' : String(lockDaysOf_(rawDays, couple.gigType)));
+    putRowValue_(row, headers, 'Planner lock days', rawDays === '' || rawDays === '0' ? '0' : String(lockDaysOf_(rawDays, couple.gigType)));
   }
-  if (body.totalFee != null) putGig_('Total fee', clean(body.totalFee, 40));
-  if (body.totalPaid != null) putGig_('Total fee paid', body.totalPaid ? 'Yes' : 'No');
-  if (body.retainer != null) putGig_('Retainer', clean(body.retainer, 40));
-  if (body.retainerPaid != null) putGig_('Retainer paid', body.retainerPaid ? 'Yes' : 'No');
-  if (body.balance != null) putGig_('Balance', clean(body.balance, 40));
-  if (body.balancePaid != null) putGig_('Balance paid', body.balancePaid ? 'Yes' : 'No');
-  if (body.teamPay != null) putGig_('Team pay', JSON.stringify(canonicalPayObject_(body.teamPay)));
-  if (body.attendant != null) putGig_('Photo booth attendant', JSON.stringify(body.attendant));
-  if (body.bookingTasks != null) putGig_('Booking tasks', JSON.stringify(body.bookingTasks));
-  if (body.pskPaid != null) putGig_('PSK referral paid', body.pskPaid ? 'Yes' : 'No');
-  if (body.boothStart != null) putGig_('Photo booth start', clean(body.boothStart, 80));
-  if (body.boothEnd != null) putGig_('Photo booth end', clean(body.boothEnd, 80));
-  if (body.contractLink != null) putGig_('Contract link', clean(body.contractLink, 2000));
-  if (body.clientEmail != null) putGig_('Client email', clean(body.clientEmail, 200));
-  if (body.clientPhone != null) putGig_('Client phone', clean(body.clientPhone, 80));
-  if (body.partnerName != null) {
-    ensureHeaders_(sh, ['Partner name']);
-    headers = headerRow_(sh);
-    putGig_('Partner name', clean(body.partnerName, 200));
+  if (body.totalFee != null) putRowValue_(row, headers, 'Total fee', clean(body.totalFee, 40));
+  if (body.totalPaid != null) putRowValue_(row, headers, 'Total fee paid', body.totalPaid ? 'Yes' : 'No');
+  if (body.retainer != null) putRowValue_(row, headers, 'Retainer', clean(body.retainer, 40));
+  if (body.retainerPaid != null) putRowValue_(row, headers, 'Retainer paid', body.retainerPaid ? 'Yes' : 'No');
+  if (body.balance != null) putRowValue_(row, headers, 'Balance', clean(body.balance, 40));
+  if (body.balancePaid != null) putRowValue_(row, headers, 'Balance paid', body.balancePaid ? 'Yes' : 'No');
+  if (body.teamPay != null) putRowValue_(row, headers, 'Team pay', JSON.stringify(canonicalPayObject_(body.teamPay)));
+  if (body.attendant != null) putRowValue_(row, headers, 'Photo booth attendant', JSON.stringify(body.attendant));
+  if (body.bookingTasks != null) putRowValue_(row, headers, 'Booking tasks', JSON.stringify(body.bookingTasks));
+  if (body.pskPaid != null) putRowValue_(row, headers, 'PSK referral paid', body.pskPaid ? 'Yes' : 'No');
+  if (body.boothStart != null) putRowValue_(row, headers, 'Photo booth start', clean(body.boothStart, 80));
+  if (body.boothEnd != null) putRowValue_(row, headers, 'Photo booth end', clean(body.boothEnd, 80));
+  if (body.contractLink != null) putRowValue_(row, headers, 'Contract link', clean(body.contractLink, 2000));
+  if (body.clientEmail != null) putRowValue_(row, headers, 'Client email', clean(body.clientEmail, 200));
+  if (body.clientPhone != null) putRowValue_(row, headers, 'Client phone', clean(body.clientPhone, 80));
+  if (body.partnerName != null) putRowValue_(row, headers, 'Partner name', clean(body.partnerName, 200));
+  if (body.clientFullName != null) putRowValue_(row, headers, 'Client full name', clean(body.clientFullName, 200));
+  if (body.partnerFullName != null) {
+    putRowValue_(row, headers, 'Partner full name', clean(body.partnerFullName, 200));
+    putRowValue_(row, headers, 'Partner name', clean(body.partnerFullName, 200));
   }
-  if (body.clientFullName != null || body.partnerFullName != null) {
-    ensureHeaders_(sh, ['Client full name', 'Partner full name']);
-    headers = headerRow_(sh);
-    if (body.clientFullName != null) putGig_('Client full name', clean(body.clientFullName, 200));
-    if (body.partnerFullName != null) {
-      putGig_('Partner full name', clean(body.partnerFullName, 200));
-      ensureHeaders_(sh, ['Partner name']);
-      headers = headerRow_(sh);
-      putGig_('Partner name', clean(body.partnerFullName, 200));
-    }
-  }
-  if (body.archiveReason != null) {
-    ensureHeaders_(sh, ['Archive reason']);
-    headers = headerRow_(sh);
-    putGig_('Archive reason', clean(body.archiveReason, 500));
-  }
+  if (body.archiveReason != null) putRowValue_(row, headers, 'Archive reason', clean(body.archiveReason, 500));
   if (body.dateBooked != null) {
-    var bookedOn = String(body.dateBooked).trim();
-    if (bookedOn && !/^(\d{4})-(\d{2})-(\d{2})$/.test(bookedOn)) return json_({ ok: false, error: 'bad_date' });
+    putRowValue_(row, headers, 'Date booked', bookedOn);
     var bookedCol = headers.indexOf('Date booked');
-    if (bookedCol >= 0) {
-      sh.getRange(couple.row, bookedCol + 1).setNumberFormat('@');
-      sh.getRange(couple.row, bookedCol + 1).setValue(bookedOn);
-    }
-  }
-  if (body.plannerFields && typeof body.plannerFields === 'object') {
-    writePlannerFields_(couple.token, body.plannerFields);
-    if (body.plannerFields['Who did you book?'] != null) writeCoupleTeam_(couple, String(body.plannerFields['Who did you book?']).slice(0, 5000));
+    if (bookedCol >= 0) textFormats.push(bookedCol + 1);
   }
   var touchedOther = (body.bookingStatus != null && body.bookingStatus !== '')
     || body.team != null
@@ -3134,15 +3204,29 @@ function adminSetStatus_(body) {
     || body.dateBooked != null
     || body.clientEmail != null
     || body.clientPhone != null;
+  var stamp = new Date();
   if (touchedOther) {
-    var updated = headers.indexOf('Last Updated');
-    var by = headers.indexOf('Updated by');
-    if (updated >= 0) {
-      writeUpdatedStamp_(sh.getRange(couple.row, updated + 1), new Date());
-    }
-    if (by >= 0) sh.getRange(couple.row, by + 1).setValue('Anders');
-    var afterRow = sh.getRange(couple.row, 1, 1, headers.length).getValues()[0];
-    logChanges_(couple.token, couple.names, 'Anders', diffRows_(headers, beforeRow, afterRow));
+    putRowValue_(row, headers, 'Last Updated', stamp);
+    putRowValue_(row, headers, 'Updated by', 'Anders');
+  }
+  step = new Date().getTime();
+  for (var f = 0; f < textFormats.length; f++) {
+    sh.getRange(couple.row, textFormats[f]).setNumberFormat('@');
+  }
+  if (touchedOther) {
+    var updatedCol = headers.indexOf('Last Updated');
+    if (updatedCol >= 0) sh.getRange(couple.row, updatedCol + 1).setNumberFormat('yyyy-mm-dd hh:mm');
+  }
+  sh.getRange(couple.row, 1, 1, headers.length).setValues([row]);
+  saveStepLog_('adminSetStatus_ write ' + String(couple.token || ''), step);
+  if (body.plannerFields && typeof body.plannerFields === 'object') {
+    writePlannerFields_(couple.token, body.plannerFields);
+    if (body.plannerFields['Who did you book?'] != null) writeCoupleTeam_(couple, String(body.plannerFields['Who did you book?']).slice(0, 5000));
+  }
+  if (touchedOther) {
+    step = new Date().getTime();
+    logChanges_(couple.token, couple.names, 'Anders', diffRows_(headers, beforeRow, row));
+    saveStepLog_('adminSetStatus_ changelog ' + String(couple.token || ''), step);
   }
   var leadTouched = (body.bookingStatus != null && body.bookingStatus !== '')
     || body.names != null
@@ -3154,10 +3238,12 @@ function adminSetStatus_(body) {
     || body.partnerFullName != null
     || body.archiveReason != null;
   if (leadTouched) {
-    try { syncLeadFromCouple_(couple.token); } catch (leadErr) {}
+    step = new Date().getTime();
+    queueLeadSync_(couple.token);
+    saveStepLog_('adminSetStatus_ queueLead ' + String(couple.token || ''), step);
   }
   // Cache-proxied card saves refresh Postgres after this response. Skip the blocking webhook.
-  try { cacheLog_('adminSetStatus_ ' + String(couple.token || '') + ' ' + (new Date().getTime() - started) + 'ms'); } catch (logErr) {}
+  saveStepLog_('adminSetStatus_ ' + String(couple.token || ''), started);
   return json_({ ok: true });
 }
 
@@ -6092,8 +6178,8 @@ function testContractDraftSample() {
 /* ---------- Lead tracking sheet + contact-form intake ---------- */
 
 function leadSheet_() {
-  var ss = SpreadsheetApp.openById(LEAD_TRACKING_ID);
-  var sh = ss.getSheetByName(LEAD_TRACKING_TAB);
+  if (!LEAD_SS_HANDLE_) LEAD_SS_HANDLE_ = SpreadsheetApp.openById(LEAD_TRACKING_ID);
+  var sh = LEAD_SS_HANDLE_.getSheetByName(LEAD_TRACKING_TAB);
   if (!sh) throw new Error('Lead tracking Data tab is missing.');
   ensureLeadHeaders_(sh);
   return sh;
@@ -6221,17 +6307,23 @@ function overlayLeadStages_(couples) {
 function findLeadRow_(sh, headers, token, names, date) {
   var last = lastFilledLeadRow_(sh);
   if (last < 2) return 0;
+  var tokenCol = headers.indexOf('Pipeline token');
+  var wantToken = norm_(token);
+  if (tokenCol >= 0 && wantToken) {
+    var tokenDisplay = sh.getRange(2, tokenCol + 1, last - 1, 1).getDisplayValues();
+    var tokenValues = sh.getRange(2, tokenCol + 1, last - 1, 1).getValues();
+    for (var t = 0; t < tokenDisplay.length; t++) {
+      if (norm_(tokenDisplay[t][0] || tokenValues[t][0]) === wantToken) return t + 2;
+    }
+  }
   var values = sh.getRange(2, 1, last - 1, headers.length).getValues();
   var display = sh.getRange(2, 1, last - 1, headers.length).getDisplayValues();
-  var tokenCol = headers.indexOf('Pipeline token');
   var nameCol = headers.indexOf('Contact name');
   var dateCol = headers.indexOf('Event date');
-  var wantToken = norm_(token);
   var wantName = norm_(names);
   var wantDate = String(date || '').trim();
   var nameHit = 0;
   for (var i = 0; i < values.length; i++) {
-    if (tokenCol >= 0 && wantToken && norm_(display[i][tokenCol] || values[i][tokenCol]) === wantToken) return i + 2;
     var rowName = nameCol < 0 ? '' : norm_(display[i][nameCol] || values[i][nameCol]);
     var rowDate = dateCol < 0 ? '' : isoFromLeadDate_(values[i][dateCol], display[i][dateCol]);
     if (wantName && rowName === wantName && (!wantDate || rowDate === wantDate)) nameHit = i + 2;
@@ -9174,6 +9266,13 @@ var CACHE_PULL_TRIGGER_CHECK_TTL = 3600;
  */
 function syncCachePull() {
   try {
+    try { flushLeadSyncQueue_(); } catch (leadFlushErr) {
+      cacheLog_('lead sync flush failed: ' + (leadFlushErr && leadFlushErr.message ? leadFlushErr.message : leadFlushErr));
+    }
+    if (cardSaveBusy_()) {
+      cacheLog_('syncCachePull skipped: a Pipeline card save just ran');
+      return;
+    }
     triggerFullCachePull_();
   } catch (err) {
     cacheLog_('syncCachePull failed: ' + (err && err.message ? err.message : err));

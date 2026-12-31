@@ -1313,31 +1313,37 @@ function CoupleCard({
 
   async function persistPatch(patch: NotebookPatch, keepalive = false) {
     const send = (body: NotebookPatch) => adminSetStatus(adminKey, couple.token, body, keepalive)
-    const first = await persistCardPatch({
-      getSaved: () => savedRef.current,
-      setSaved: (saved) => {
-        savedRef.current = saved
-      },
-      patch,
-      send,
-    })
-    if (!first.conflict) return first
-    const latest = await adminCouple(adminKey, couple.token)
-    const rebased = rebaseLocalCard(savedRef.current, coupleRef.current, latest)
-    if (rebased.conflict) return first
-    savedRef.current = latest
-    coupleRef.current = rebased.couple
-    onChange(rebased.couple)
-    const retryPatch = cardSavePatch(latest, rebased.couple)
-    if (!hasEdits(retryPatch)) return { conflict: false, fields: [], current: {} }
-    return persistCardPatch({
-      getSaved: () => savedRef.current,
-      setSaved: (saved) => {
-        savedRef.current = saved
-      },
-      patch: retryPatch,
-      send,
-    })
+    const timer = `pipeline-card-save ${couple.token}`
+    console.time(timer)
+    try {
+      const first = await persistCardPatch({
+        getSaved: () => savedRef.current,
+        setSaved: (saved) => {
+          savedRef.current = saved
+        },
+        patch,
+        send,
+      })
+      if (!first.conflict) return first
+      const latest = await adminCouple(adminKey, couple.token)
+      const rebased = rebaseLocalCard(savedRef.current, coupleRef.current, latest)
+      if (rebased.conflict) return first
+      savedRef.current = latest
+      coupleRef.current = rebased.couple
+      onChange(rebased.couple)
+      const retryPatch = cardSavePatch(latest, rebased.couple)
+      if (!hasEdits(retryPatch)) return { conflict: false, fields: [], current: {} }
+      return persistCardPatch({
+        getSaved: () => savedRef.current,
+        setSaved: (saved) => {
+          savedRef.current = saved
+        },
+        patch: retryPatch,
+        send,
+      })
+    } finally {
+      console.timeEnd(timer)
+    }
   }
 
   function cardStillUnsaved() {
