@@ -1,7 +1,7 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { confirmStripeCheckout, isInvalidLink, loadPlanner, loadPlannerPhoto, plannerOpenedAsAdmin, saveErrorMessage, savePlanner, uploadFloorPlan, uploadTimelinePdf, type PlannerContract, type PlannerLoadSuccess, type PlannerPayment } from './api'
 import { formatBalanceDueDate, resolvedBalanceDue } from './balanceDue'
-import { plannerLoadCanPaint } from './loadReady'
+import { plannerFirstPaintBookingStatus, plannerLoadCanPaint } from './loadReady'
 import { plannerTeamLines, plannerTeamText } from './team'
 import { contractIsSigned, contractStatusCopy } from './contract'
 import { checkoutDue, paymentStatusLabel, paymentSuccessCopy, paymentUnderwayCopy, plannerBasicsStatus, plannerBasicsStatusTone } from './checkout'
@@ -352,7 +352,7 @@ function BasicsCard({
   adminEditing?: boolean
   plannerPaymentsEnabled?: boolean
 }) {
-  const facingStatus = plannerBasicsStatus(status, payment)
+  const facingStatus = plannerBasicsStatus(status, payment) || (status ? '' : 'Checking…')
   const rows = [
     { label: nameLabel, value: basics.names },
     { label: 'Event type', value: basics.eventType },
@@ -921,7 +921,10 @@ function plannerView(result: PlannerLoadSuccess, preview: BookedServices | null)
     floorPlan: result.floorPlan,
     timelinePdf: result.timelinePdf,
     genderNeutral: result.genderNeutral,
-    bookingStatus: result.bookingStatus,
+    bookingStatus:
+      result.bookingStatus === 'Completed'
+        ? 'Completed'
+        : plannerFirstPaintBookingStatus(result) || result.bookingStatus,
     lockOverride: result.lockOverride,
     gigType: result.gigType ?? 'Wedding',
     lockDays: result.lockDays ?? (result.gigType === 'Party' || result.gigType === 'Corporate' ? 3 : 7),
@@ -1008,19 +1011,40 @@ export default function PlannerApp() {
   const [saveMessage, setSaveMessage] = useState('')
   const [saveFailed, setSaveFailed] = useState(false)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const bar = saveBarRef.current
     if (!bar || status.kind !== 'ready') return
     const apply = () => {
       const height = Math.ceil(bar.getBoundingClientRect().height)
+      const clearance = height + 12
       document.documentElement.style.setProperty('--planner-savebar-height', `${height}px`)
+      document.documentElement.style.setProperty('--planner-savebar-clearance', `${clearance}px`)
     }
     apply()
-    const observer = new ResizeObserver(apply)
+    const header = document.querySelector('.planner-top')
+    const applyHeader = () => {
+      if (!(header instanceof HTMLElement)) return
+      document.documentElement.style.setProperty('--planner-top-height', `${Math.ceil(header.getBoundingClientRect().height)}px`)
+    }
+    applyHeader()
+    const observer = new ResizeObserver(() => {
+      apply()
+      applyHeader()
+    })
     observer.observe(bar)
+    if (header) observer.observe(header)
+    const viewport = window.visualViewport
+    viewport?.addEventListener('resize', apply)
+    viewport?.addEventListener('scroll', apply)
+    window.addEventListener('resize', apply)
     return () => {
       observer.disconnect()
+      viewport?.removeEventListener('resize', apply)
+      viewport?.removeEventListener('scroll', apply)
+      window.removeEventListener('resize', apply)
       document.documentElement.style.removeProperty('--planner-savebar-height')
+      document.documentElement.style.removeProperty('--planner-savebar-clearance')
+      document.documentElement.style.removeProperty('--planner-top-height')
     }
   }, [status.kind])
 

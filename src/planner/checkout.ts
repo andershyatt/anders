@@ -93,6 +93,7 @@ export function plannerBasicsStatus(
   payment?: { retainerPaid?: boolean; retainerPending?: boolean } | null,
 ): string {
   if (bookingStatus === 'Booked' || bookingStatus === 'Completed') return bookingStatus
+  if (payment?.retainerPaid === true) return 'Booked'
   if (paymentIsPending(payment?.retainerPaid, payment?.retainerPending)) {
     return 'Booked (pending processing)'
   }

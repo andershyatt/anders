@@ -94,6 +94,8 @@ test('ACH underway hides the pay button until the transfer settles or fails', ()
   assert.equal(plannerBasicsStatus('Not booked', { retainerPaid: false, retainerPending: false }), 'Not booked')
   assert.equal(plannerBasicsStatusTone('Not booked'), 'pending')
   assert.equal(plannerBasicsStatus('Booked', { retainerPaid: true, retainerPending: false }), 'Booked')
+  assert.equal(plannerBasicsStatus('Not booked', { retainerPaid: true, retainerPending: false }), 'Booked')
+  assert.equal(plannerBasicsStatus('', { retainerPaid: true, retainerPending: false }), 'Booked')
   assert.equal(plannerBasicsStatus('Completed', { retainerPaid: false, retainerPending: true }), 'Completed')
   assert.equal(paymentAfterCheckout({
     total: '3200',

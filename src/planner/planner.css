@@ -182,11 +182,26 @@
   text-transform: none;
 }
 
+:root {
+  --planner-savebar-clearance: calc(5.75rem + 0.75rem + env(safe-area-inset-bottom, 0px));
+  --planner-top-height: 4.4rem;
+}
+
 .planner-main {
   max-width: 760px;
   margin: 0 auto;
-  padding: 1.75rem calc(1rem + env(safe-area-inset-right)) calc(var(--planner-savebar-height, 5.75rem) + 1.25rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
-  scroll-padding-bottom: calc(var(--planner-savebar-height, 5.75rem) + 1.25rem + env(safe-area-inset-bottom));
+  padding: 1.75rem calc(1rem + env(safe-area-inset-right)) var(--planner-savebar-clearance) calc(1rem + env(safe-area-inset-left));
+  scroll-padding-bottom: var(--planner-savebar-clearance);
+}
+
+.planner button,
+.planner a,
+.planner input,
+.planner select,
+.planner textarea,
+.planner [role='button'],
+.planner-section-box {
+  scroll-margin-bottom: var(--planner-savebar-clearance);
 }
 
 @media (max-width: 899px) {
@@ -843,7 +858,7 @@
 .planner-welcome-info__toggle {
   display: block;
   width: 100%;
-  scroll-margin-bottom: calc(var(--planner-savebar-height, 5.75rem) + 1.25rem + env(safe-area-inset-bottom));
+  scroll-margin-bottom: var(--planner-savebar-clearance);
   padding: 0.9rem 1rem;
   border: 0;
   background: transparent;
@@ -1762,7 +1777,8 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
-    padding: 0.35rem 0.9rem calc(4.75rem + env(safe-area-inset-bottom));
+    padding: 0.35rem 0.9rem var(--planner-savebar-clearance);
+    scroll-padding-bottom: var(--planner-savebar-clearance);
   }
 
   .planner-section__back {
@@ -1797,18 +1813,21 @@
     grid-column: 1;
     grid-row: 1;
     position: sticky;
-    top: 4.4rem;
+    top: var(--planner-top-height);
     align-self: start;
-    max-height: calc(100svh - 4.4rem - 4.75rem - env(safe-area-inset-bottom));
+    max-height: calc(100svh - var(--planner-top-height) - var(--planner-savebar-clearance));
     margin: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    padding-bottom: 0.5rem;
+    scroll-padding-bottom: 0.5rem;
   }
 
   .planner-section.is-selected {
     grid-column: 2;
     grid-row: 1;
     min-width: 0;
+    padding-bottom: calc(1.5rem + var(--planner-savebar-clearance));
   }
 
   .planner-section__back {
@@ -1828,7 +1847,7 @@
 }
 
 .planner-savebar-spacer {
-  height: calc(var(--planner-savebar-height, 5.75rem) + 0.75rem + env(safe-area-inset-bottom));
+  height: var(--planner-savebar-clearance);
   pointer-events: none;
 }
 
@@ -1865,7 +1884,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 20;
+  z-index: 42;
   display: flex;
   align-items: center;
   gap: 0.55rem;
@@ -2398,7 +2417,7 @@
 .planner-picker {
   position: fixed;
   inset: 0;
-  z-index: 30;
+  z-index: 50;
   overflow: auto;
   background: var(--color-bg);
 }
@@ -2431,7 +2450,7 @@
 .planner-picker__body {
   max-width: 760px;
   margin: 0 auto;
-  padding: 1rem 1rem calc(2.5rem + var(--planner-keyboard, 0px));
+  padding: 1rem 1rem calc(2.5rem + var(--planner-keyboard, 0px) + env(safe-area-inset-bottom, 0px));
 }
 
 .planner .btn,
@@ -2663,6 +2682,8 @@
 .planner-repertoire__list {
   max-height: 28rem;
   overflow: auto;
+  scroll-padding-bottom: var(--planner-savebar-clearance);
+  padding-bottom: 0.35rem;
 }
 
 .planner-booth__progress {
@@ -2818,7 +2839,7 @@
 .planner-lightbox {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: 50;
   display: flex;
   flex-direction: column;
   align-items: center;

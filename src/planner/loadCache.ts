@@ -1,4 +1,4 @@
-import type { PlannerLoadSuccess } from './api'
+import { plannerBookingStatusText, type PlannerLoadSuccess } from './api'
 
 const PREFIX = 'anders-planner-cache:'
 
@@ -14,6 +14,7 @@ export function readPlannerCache(token: string): PlannerLoadSuccess | null {
     if (!parsed || parsed.ok !== true || !parsed.fields) return null
     if (parsed.contract === undefined) parsed.contract = null
     if (parsed.payment === undefined) parsed.payment = null
+    parsed.bookingStatus = plannerBookingStatusText(parsed.bookingStatus)
     parsed.plannerPaymentsEnabled = parsed.plannerPaymentsEnabled === true
     return parsed
   } catch {
