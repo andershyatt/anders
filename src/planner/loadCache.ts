@@ -14,6 +14,7 @@ export function readPlannerCache(token: string): PlannerLoadSuccess | null {
     if (!parsed || parsed.ok !== true || !parsed.fields) return null
     if (parsed.contract === undefined) parsed.contract = null
     if (parsed.payment === undefined) parsed.payment = null
+    parsed.plannerPaymentsEnabled = parsed.plannerPaymentsEnabled === true
     return parsed
   } catch {
     return null

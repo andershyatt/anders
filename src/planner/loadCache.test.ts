@@ -47,6 +47,7 @@ const unpaid: PlannerLoadSuccess = {
   lockOverride: '',
   gigType: 'Wedding',
   lockDays: 7,
+  plannerPaymentsEnabled: false,
 }
 
 test('confirming ACH on the payment page updates the planner cache before Open your planner', () => {

@@ -622,6 +622,18 @@ function plannerContractFor_(couple) {
   return { status: status, signed: signed, link: link };
 }
 
+var PLANNER_PAYMENTS_ENABLED_PROP = 'PLANNER_PAYMENTS_ENABLED';
+
+/** Planner Stripe buttons stay off until this Script Property is true. Missing means off. */
+function plannerPaymentsEnabled_() {
+  var raw = '';
+  try { raw = String(PropertiesService.getScriptProperties().getProperty(PLANNER_PAYMENTS_ENABLED_PROP) || '').trim(); }
+  catch (err) { raw = ''; }
+  if (!raw) return false;
+  var text = raw.toLowerCase();
+  return text === 'true' || text === '1' || text === 'yes' || text === 'on';
+}
+
 /** Live Couples-sheet payment flags. Planner and /pay/ read this from Apps Script so a stale cache cannot hide a payment. */
 function paymentResponse_(token) {
   try {
@@ -632,7 +644,12 @@ function paymentResponse_(token) {
     }
     couple = findCouple_(token) || couple;
     try { pushCoupleToCache_(couple.token || token); } catch (cacheErr) {}
-    return json_({ ok: true, payment: paymentFor_(couple), bookingStatus: coupleFacingStage_(couple.bookingStatus) });
+    return json_({
+      ok: true,
+      payment: paymentFor_(couple),
+      bookingStatus: coupleFacingStage_(couple.bookingStatus),
+      plannerPaymentsEnabled: plannerPaymentsEnabled_()
+    });
   } catch (err) {
     return json_({ ok: false, error: 'server_error', message: String(err) });
   }
@@ -694,7 +711,8 @@ function loadResponse_(token) {
       lockOverride: couple.lockOverride === 'Unlocked' ? 'Unlocked' : '',
       gigType: couple.gigType || 'Wedding',
       lockDays: couple.lockDays,
-      lastUpdated: lastUpdated
+      lastUpdated: lastUpdated,
+      plannerPaymentsEnabled: plannerPaymentsEnabled_()
     });
   } catch (err) {
     return json_({ ok: false, error: 'server_error', message: String(err) });
@@ -2535,7 +2553,8 @@ function batchPlanner_(headers, row, hit, pHeaders, lastUpdated) {
     lockDays: lockDaysOf_(get('Planner lock days'), gigType),
     lastUpdated: lastUpdated,
     payment: batchPayment_(headers, get, txt, date, basics.eventType || gigType),
-    contract: batchContract_(get, txt)
+    contract: batchContract_(get, txt),
+    plannerPaymentsEnabled: plannerPaymentsEnabled_()
   };
 }
 

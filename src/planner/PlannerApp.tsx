@@ -7,6 +7,7 @@ import { contractIsSigned, contractStatusCopy } from './contract'
 import { checkoutDue, paymentStatusLabel, paymentSuccessCopy, paymentUnderwayCopy, plannerBasicsStatus, plannerBasicsStatusTone } from './checkout'
 import { plannerPaymentWithSync, rememberCheckoutPayment, rememberConfirmedPayment } from './paymentSync'
 import { payPageHref } from './config'
+import { plannerOnlinePayVisible } from './paymentsEnabled'
 import { cachedPhotoIsCurrent, deleteCachedPhoto, photoKeyFromSource, readCachedPhoto, writeCachedPhoto } from '../photoCache'
 import { plannerHasLocalEdits, preservePlannerEdits } from './preserveEdits'
 import ParentDanceList from './ParentDanceList'
@@ -335,6 +336,7 @@ function BasicsCard({
   fixture = false,
   nameLabel = 'Names',
   adminEditing = false,
+  plannerPaymentsEnabled = false,
 }: {
   basics: PlannerBasics
   services: BookedServices
@@ -348,6 +350,7 @@ function BasicsCard({
   fixture?: boolean
   nameLabel?: string
   adminEditing?: boolean
+  plannerPaymentsEnabled?: boolean
 }) {
   const facingStatus = plannerBasicsStatus(status, payment)
   const rows = [
@@ -390,17 +393,21 @@ function BasicsCard({
     balance ? { label: 'Balance paid', value: paymentStatusLabel(payment?.balancePaid, payment?.balancePending) } : null,
     due ? { label: 'Balance due date', value: due } : null,
   ].filter((row): row is { label: string; value: string } => row !== null)
-  const dueCheckout = checkoutDue({
-    signed: contractIsSigned(contract),
-    retainer: payment?.retainer ?? '',
-    retainerPaid: payment?.retainerPaid === true,
-    retainerPending: payment?.retainerPending === true,
-    balance: payment?.balance ?? '',
-    balancePaid: payment?.balancePaid === true,
-    balancePending: payment?.balancePending === true,
-  })
-  const underwayKind =
-    payment?.retainerPending && !payment.retainerPaid
+  const showOnlinePay = plannerOnlinePayVisible(token, plannerPaymentsEnabled)
+  const dueCheckout = showOnlinePay
+    ? checkoutDue({
+        signed: contractIsSigned(contract),
+        retainer: payment?.retainer ?? '',
+        retainerPaid: payment?.retainerPaid === true,
+        retainerPending: payment?.retainerPending === true,
+        balance: payment?.balance ?? '',
+        balancePaid: payment?.balancePaid === true,
+        balancePending: payment?.balancePending === true,
+      })
+    : null
+  const underwayKind = !showOnlinePay
+    ? null
+    : payment?.retainerPending && !payment.retainerPaid
       ? 'retainer'
       : payment?.retainerPaid && payment.balancePending && !payment.balancePaid
         ? 'balance'
@@ -921,6 +928,7 @@ function plannerView(result: PlannerLoadSuccess, preview: BookedServices | null)
     lastUpdated: result.lastUpdated,
     payment: result.payment ?? null,
     contract: result.contract ?? null,
+    plannerPaymentsEnabled: result.plannerPaymentsEnabled === true,
   }
 }
 
@@ -970,6 +978,7 @@ export default function PlannerApp() {
     fixtureKind ? (cachedView?.payment ?? null) : plannerPaymentWithSync(token, cachedView?.payment ?? null),
   )
   const [contract, setContract] = useState<PlannerContract | null>(cachedView?.contract ?? null)
+  const [plannerPaymentsEnabled, setPlannerPaymentsEnabled] = useState(cachedView?.plannerPaymentsEnabled === true)
   const paymentReturn = (() => {
     const params = new URLSearchParams(window.location.search)
     if (params.get('payment') !== 'success') return null
@@ -1122,6 +1131,7 @@ export default function PlannerApp() {
       setBasics(view.basics)
       setPayment(view.payment)
       setContract(view.contract)
+      setPlannerPaymentsEnabled(view.plannerPaymentsEnabled === true)
       setServices(view.services)
       setGenderNeutral(view.genderNeutral)
       setBookingStatus(view.bookingStatus)
@@ -1725,7 +1735,7 @@ export default function PlannerApp() {
                     )}
                   {section.id === 'basics' && (
                     <>
-                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} payment={payment} contract={contract} token={token} fixture={Boolean(fixtureKind)} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} adminEditing={adminEditing} />
+                    <BasicsCard basics={basics} services={services} status={bookingStatus} eventDate={basics.date} lockOverride={lockOverride} lockDays={lockDays} payment={payment} contract={contract} token={token} fixture={Boolean(fixtureKind)} nameLabel={isWeddingGig(gigType) ? 'Names' : 'Client'} adminEditing={adminEditing} plannerPaymentsEnabled={plannerPaymentsEnabled} />
                     {plannerTeamLines(basics.booked).length > 0 && (
                       <section className="planner-team" aria-label="Your Team">
                         <h3>Your Team</h3>
