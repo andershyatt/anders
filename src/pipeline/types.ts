@@ -29,6 +29,10 @@ export interface PipelineCouple {
   gigType: GigType
   moreInfo: string
   leadSource: string
+  /** Contact-form "Who referred you?". Read-only on the Pipeline card. */
+  referredBy?: string
+  /** First brochure open. ET wall time, ISO, or a Sheets serial. Read-only on the Pipeline card. */
+  brochureOpened?: string
   /** Blank uses 7 days for weddings and 3 for party or corporate. */
   lockDays: string
   contractLink: string

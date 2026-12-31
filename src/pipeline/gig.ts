@@ -565,6 +565,8 @@ export function ensureCouple(couple: PipelineCouple): PipelineCouple {
     gigType: couple.gigType ?? gigTypeOf(couple.eventType),
     moreInfo: couple.moreInfo ?? '',
     leadSource: couple.leadSource ?? '',
+    referredBy: couple.referredBy ?? '',
+    brochureOpened: couple.brochureOpened ?? '',
     lockDays: couple.lockDays ?? '',
     contractLink: couple.contractLink ?? '',
     dateBooked: couple.dateBooked ?? '',

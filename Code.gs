@@ -2617,6 +2617,26 @@ function updatedStamp_(v) {
   return timestampIso_(v);
 }
 
+/**
+ * Brochure opened is stored as America/New_York wall time (yyyy-MM-dd HH:mm).
+ * Serials, Date cells, and ISO strings become UTC ISO like Last Updated.
+ * Keep the ET wall-clock text so a later display does not shift the hour.
+ */
+function brochureOpenedOut_(get, txt) {
+  var raw = get('Brochure opened');
+  if (raw instanceof Date || typeof raw === 'number' || (typeof raw === 'string' && isNumericTimestampText_(raw))) {
+    return timestampIso_(raw);
+  }
+  var shown = txt('Brochure opened');
+  var text = shown || String(raw == null ? '' : raw).trim();
+  if (!text) return '';
+  if (isNumericTimestampText_(text)) return timestampIso_(text);
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) || /^\d{4}-\d{2}-\d{2}T/.test(text)) {
+    return timestampIso_(text) || text;
+  }
+  return text;
+}
+
 function coupleSummary_(get, txt, date) {
   var who = String(get('Updated by') || '').trim();
   return {
@@ -2647,7 +2667,7 @@ function coupleSummary_(get, txt, date) {
     moreInfo: txt('More info'),
     leadSource: txt('Lead source'),
     referredBy: txt('Referred by'),
-    brochureOpened: txt('Brochure opened'),
+    brochureOpened: brochureOpenedOut_(get, txt),
     lockDays: String(get('Planner lock days') == null ? '' : get('Planner lock days')).trim(),
     totalFee: txt('Total fee'),
     totalPaid: yesFlag_(get('Total fee paid')),

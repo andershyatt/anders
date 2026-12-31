@@ -38,6 +38,7 @@ import {
 } from './gig'
 import { formatBalanceDueDate, resolvedBalanceDue } from '../planner/balanceDue'
 import type { SongMomentRow } from '../planner/songLine'
+import { formatUpdatedStamp } from '../lib/timestamps'
 import LeadSourceSelect from './LeadSourceSelect'
 import { commitCoupleNames, coupleFirstNames, coupleNamesInputValue, partnerFullNameInput } from './coupleNames'
 import type { PipelineCouple } from './types'
@@ -121,6 +122,8 @@ export default function GigNotebook({
   if (couple.services.photobooth) payValues.push(attendant.pay)
   const referral = couple.leadSource === PSK_LEAD_SOURCE ? pskFee(couple.totalFee, payValues) : ''
   const pdfNote = timelineNote(fields)
+  const referredBy = (couple.referredBy ?? '').trim()
+  const brochureOpened = formatUpdatedStamp(couple.brochureOpened)
 
   function patch(next: Partial<PipelineCouple>, save: NotebookPatch) {
     if (readOnly) return
@@ -280,6 +283,18 @@ export default function GigNotebook({
           disabled={readOnly}
           onChange={(leadSource) => changeField({ leadSource })}
         />
+        {referredBy && (
+          <>
+            <label htmlFor={`referred-${couple.token}`}>Referred by</label>
+            <input id={`referred-${couple.token}`} value={referredBy} readOnly />
+          </>
+        )}
+        {brochureOpened && (
+          <>
+            <label htmlFor={`brochure-opened-${couple.token}`}>Brochure opened</label>
+            <input id={`brochure-opened-${couple.token}`} value={brochureOpened} readOnly />
+          </>
+        )}
         <LockDaysField couple={couple} onChange={change} />
       </Section>
 
