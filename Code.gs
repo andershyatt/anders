@@ -5248,6 +5248,10 @@ function contractSetCoverSpacing_(p, before, after, line) {
 
 function contractTightenCoverParagraph_(p, kind) {
   var text = contractParagraphPlain_(p).trim();
+  if (/Proposal$/.test(text)) {
+    contractSetCoverSpacing_(p, 12, 2, 1);
+    return;
+  }
   contractSetCoverSpacing_(p, 0, 0, 1);
   if (!text) {
     contractSetCoverFontSize_(p, 4);
@@ -5265,9 +5269,6 @@ function contractTightenCoverParagraph_(p, kind) {
   if (text.indexOf('Prepared for ') === 0) {
     contractSetCoverSpacing_(p, 0, 2, 1);
     return;
-  }
-  if (/Proposal$/.test(text)) {
-    contractSetCoverSpacing_(p, 8, 1, 1);
   }
 }
 
@@ -5289,6 +5290,7 @@ function contractTightenCoverCell_(cell, padY) {
 function contractTightenCoverTable_(table) {
   var text = contractCoverTableText_(table);
   var banner = table.getNumRows() === 1 && table.getRow(0).getNumCells() === 1 && text.indexOf('ANDERS HYATT MUSIC') !== -1;
+  if (banner) return;
   var padY = banner ? 8 : 2.5;
   for (var r = 0; r < table.getNumRows(); r++) {
     var row = table.getRow(r);
