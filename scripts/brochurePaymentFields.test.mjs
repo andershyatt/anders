@@ -221,6 +221,33 @@ test('party and corporate brochure submits write the same payment amounts', () =
   }
 })
 
+test('brochure submit stores the photo booth line price used by the contract', () => {
+  const api = loadApi()
+  const mock = mockCouplesSheet({
+    Token: 'gus-kay-0304',
+    'Couple Names': 'Gus & Kay',
+    'Event Date': '2027-03-04',
+    'Event Type': 'Wedding',
+    'Booking status': 'Brochure sent',
+  })
+  bindPipeline(api, mock)
+
+  api.applyBrochurePipeline_({
+    ...weddingBody,
+    photoBooth: true,
+    photoBoothPrice: 1000,
+    estimateTotal: 6500,
+  })
+
+  assert.equal(mock.get('Photo booth price'), 1000)
+  assert.equal(api.brochurePhotoBoothAmount_({
+    photoBooth: true,
+    photoBoothPrice: 1000,
+    photoBoothExtraHour: true,
+    photoBoothExtraHourPrice: 250,
+  }), 1250)
+})
+
 test('photo-booth-only brochure submit writes retainer and remaining balance', () => {
   const api = loadApi()
   const mock = mockCouplesSheet({

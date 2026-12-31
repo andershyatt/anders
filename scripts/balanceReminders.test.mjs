@@ -354,6 +354,42 @@ test('past events never get reminder drafts', () => {
   assert.equal(env.sheet.reminder(), '')
 })
 
+test('whole-dollar balances use a thousands separator and drop .00', () => {
+  const env = loadApi({
+    today: '2027-01-04',
+    rows: [weddingRow({ Balance: 3000, 'Balance due date': '2027-01-11' })],
+  })
+  env.api.processBalanceReminders_('2027-01-04')
+  assert.equal(env.drafts.length, 1)
+  assert.match(env.drafts[0].body, /final balance of \$3,000 /)
+  assert.equal(env.drafts[0].body.includes('$3000'), false)
+  assert.equal(env.drafts[0].body.includes('$3,000.00'), false)
+  assert.match(env.drafts[0].html, /final balance of \$3,000 /)
+
+  const cents = loadApi({
+    today: '2027-01-04',
+    rows: [weddingRow({ Balance: 3000.5, 'Balance due date': '2027-01-11' })],
+  })
+  cents.api.processBalanceReminders_('2027-01-04')
+  assert.match(cents.drafts[0].body, /final balance of \$3,000\.50 /)
+})
+
+test('a late due-date draft names the original due date instead of saying today', () => {
+  const env = loadApi({
+    today: '2026-12-30',
+    rows: [weddingRow({
+      'Event Date': '2027-02-11',
+      'Balance due date': '2026-12-28',
+      Balance: 3000,
+    })],
+  })
+  env.api.processBalanceReminders_('2026-12-30')
+  assert.equal(env.drafts.length, 1)
+  assert.match(env.drafts[0].body, /which was due on December 28/)
+  assert.equal(env.drafts[0].body.includes('which was due today'), false)
+  assert.match(env.drafts[0].html, /which was due on December 28/)
+})
+
 test('when the due date is already past on first sight, skip the 7-day draft', () => {
   const env = loadApi({
     today: '2027-01-15',
@@ -377,6 +413,8 @@ test('when the due date is already past on first sight, skip the 7-day draft', (
   assert.equal(result.drafted, 1)
   assert.equal(env.drafts.length, 1)
   assert.match(env.drafts[0].body, /just checking in/)
+  assert.match(env.drafts[0].body, /which was due on January 11/)
+  assert.equal(env.drafts[0].body.includes('which was due today'), false)
   assert.equal(env.sheet.reminder(), '7d:skipped; due:2027-01-15')
 })
 
