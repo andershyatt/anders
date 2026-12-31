@@ -4259,8 +4259,10 @@ function applyBrochurePipeline_(body) {
   saveBrochureNote_(sh, headers, row, body && body.notes);
   headers = headerRow_(sh);
 
-  var stage = brochureLeadStage_(token, couple.bookingStatus);
-  if (stage === 'Inquiry' || stage === 'Follow up' || stage === 'Brochure sent') {
+  // Use the Couples stage, not the Lead tracking overlay. Brochure submit writes
+  // Lead tracking first so Pipeline does not wait on the queued work.
+  var stage = leadStage_(couple.bookingStatus);
+  if (stage === 'Inquiry' || stage === 'Follow up' || stage === 'Brochure sent' || !String(couple.bookingStatus || '').trim()) {
     brochurePut_(sh, headers, row, 'Booking status', 'Brochure submitted');
     var stageDateCol = headers.indexOf('Stage date');
     if (stageDateCol >= 0) {
@@ -4269,8 +4271,58 @@ function applyBrochurePipeline_(body) {
     }
   }
 
-  try { syncLeadFromCouple_(token); } catch (leadErr) {}
+  try { syncLeadFromCouple_(token); }
+  catch (leadErr) {
+    Logger.log('applyBrochurePipeline_: Lead tracking update failed: ' + (leadErr && leadErr.message ? leadErr.message : leadErr));
+  }
   pushCoupleToCache_(token);
+}
+
+/**
+ * Brochure submit: move the matching Lead tracking row to Brochure submitted
+ * in the same HTTP request. Match the row the same way other stage syncs do
+ * (Pipeline token, then contact name + event date). A Lead tracking write
+ * error is logged and does not fail the submit.
+ */
+function markBrochureSubmittedOnLeadTracking_(body) {
+  var token = String(body && body.token || '').trim();
+  if (!token) return;
+  var couple = null;
+  try { couple = findCouple_(token); } catch (coupleErr) { couple = null; }
+  var names = couple && couple.names ? couple.names : String(body && body.coupleNames || '').trim();
+  var date = couple && couple.date ? couple.date : String(body && body.eventDate || '').trim();
+  var coupleStage = couple ? leadStage_(couple.bookingStatus) : '';
+  var overlay = '';
+  try {
+    var lead = leadRowsByToken_()[norm_(token)];
+    if (lead && lead.stage) overlay = leadStage_(lead.stage);
+  } catch (overlayErr) {}
+  var stage = overlay || coupleStage;
+  if (stage && stage !== 'Inquiry' && stage !== 'Follow up' && stage !== 'Brochure sent' && stage !== 'Brochure submitted') return;
+
+  if (couple && (coupleStage === 'Inquiry' || coupleStage === 'Follow up' || coupleStage === 'Brochure sent' || !String(couple.bookingStatus || '').trim())) {
+    var csh = couplesSheet_();
+    var cheaders = headerRow_(csh);
+    brochurePut_(csh, cheaders, couple.row, 'Booking status', 'Brochure submitted');
+    var coupleStageDateCol = cheaders.indexOf('Stage date');
+    if (coupleStageDateCol >= 0) {
+      csh.getRange(couple.row, coupleStageDateCol + 1).setNumberFormat('@');
+      csh.getRange(couple.row, coupleStageDateCol + 1).setValue(todayIso_());
+    }
+  }
+
+  var sh = leadSheet_();
+  var headers = ensureLeadHeaders_(sh);
+  var row = findLeadRow_(sh, headers, token, names, date);
+  if (!row && couple) {
+    var snapshot = coupleLeadSnapshot_(token);
+    if (snapshot) row = appendLeadRow_(sh, headers, snapshot, 'Brochure submitted');
+  }
+  if (!row) return;
+  putLeadCell_(sh, headers, row, 'Stage', 'Brochure submitted');
+  putLeadCell_(sh, headers, row, 'Stage date', todayIso_());
+  putLeadCell_(sh, headers, row, 'Pipeline token', token);
+  try { SpreadsheetApp.flush(); } catch (flushErr) {}
 }
 
 /**
@@ -4411,6 +4463,11 @@ function brochureSelection_(body) {
   var email = typeof body.email === 'string' ? body.email.trim() : '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return { ok: false, error: 'invalid_email' };
   brochureApplyBoothWindow_(body);
+
+  try { markBrochureSubmittedOnLeadTracking_(body); }
+  catch (leadErr) {
+    try { Logger.log('brochureSelection_: Lead tracking update failed: ' + (leadErr && leadErr.message ? leadErr.message : leadErr)); } catch (ignoreLead) {}
+  }
 
   var queuedKey = '';
   try {
@@ -5858,7 +5915,7 @@ function contractRemoveEitherClientNote_(body) {
   return removed;
 }
 
-var CONTRACT_FORCE_MAJEURE_TEXT = 'Payments are non-refundable. However, if the event cannot take place because of a Force Majeure event, all payments made will be credited toward a rescheduled date within 12 months of the original date, subject to availability.';
+var CONTRACT_FORCE_MAJEURE_TEXT = 'A Force Majeure event is any event beyond either party\'s reasonable control that makes the event impossible, unsafe, or unlawful to hold, such as severe weather, natural disaster, fire, flood, epidemic or pandemic, government order, war, terrorism, or civil unrest. Payments are non-refundable. However, if the event cannot take place because of a Force Majeure event, all payments made will be credited toward a rescheduled date within 12 months of the original date, subject to availability.';
 
 /** Rewrite a copied draft's Force Majeure clause. Master Google Doc templates are unchanged. */
 function contractReplaceForceMajeure_(body) {
@@ -7902,8 +7959,8 @@ function signedContractPaymentEmailBodies_(names, token, payment) {
   var textLine = 'Thank you for signing the contract. To finalize the booking, make the first payment by clicking here (' + link + ').';
   var htmlLine = 'Thank you for signing the contract. To finalize the booking, make the first payment by <a href="' + htmlEscape_(link) + '">clicking here</a>.';
   var payLine = amountLines.length
-    ? 'You can pay by bank transfer (ACH), or by card or Apple Pay.'
-    : 'You can pay by bank transfer (ACH) to save 1%, or by card or Apple Pay.';
+    ? 'You can pay by bank transfer, card, or Apple Pay.'
+    : 'You can pay by bank transfer to save 1%, or by card or Apple Pay.';
   var textParts = [greeting, '', textLine];
   var htmlParts = [htmlEscape_(greeting), '', htmlLine];
   if (amountLines.length) {
@@ -8113,9 +8170,9 @@ function retainerPlannerParagraph_(link, wedding, html) {
   var flow = wedding ? 'wedding' : 'event';
   var rest = ' This is where you can add all the details I\u2019ll need for the day, and it\u2019s also a helpful way to visualize the flow of your ' + flow + '. You can open it on a mobile device or your computer.';
   if (html) {
-    return '<a href="' + htmlEscape_(link) + '">HERE</a> is the link to your ' + page + '.' + rest;
+    return 'Here is the link to <a href="' + htmlEscape_(link) + '">your planner</a>, your ' + page + '.' + rest;
   }
-  return 'Here is the link to your ' + page + ': ' + link + '.' + rest;
+  return 'Here is the link to your planner, your ' + page + ': ' + link + '.' + rest;
 }
 
 function retainerCallParagraph_(html) {

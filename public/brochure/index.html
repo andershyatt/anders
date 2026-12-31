@@ -1208,6 +1208,7 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
     var links = Array.prototype.slice.call(document.querySelectorAll("#prog a[data-target]"));
     var secs = links.map(function(a){ return $(a.getAttribute("data-target")); });
     var fill = $("progFill"), current = -1, ticking = false;
+    var jumpIndex = -1, jumpUntil = 0, observer = null;
     function setActive(i){
       if (i === current) return;
       current = i;
@@ -1218,32 +1219,71 @@ footer .brand{font:var(--hw) calc(1.3rem * var(--hs))/1.2 var(--serif);color:var
       });
       fill.style.width = (i >= secs.length - 1 ? 100 : ((i + 1) * 25)) + "%";
     }
-    function update(){
-      ticking = false;
-      var bar = $("prog").getBoundingClientRect();
-      var line = bar.bottom + 56;   // a section counts as current once its heading reaches just below the bar
+    function barHeight(){
+      var bar = $("prog");
+      return bar ? Math.ceil(bar.getBoundingClientRect().height) : 58;
+    }
+    function spyLine(){
+      // Count a section as current once its top reaches just below the sticky bar,
+      // including the scroll-margin used when a step click lands.
+      return barHeight() + 20;
+    }
+    function sectionInView(){
+      var line = spyLine();
       var i = 0;
       secs.forEach(function(sec, k){
         if (!sec) return;
-        var rect = sec.getBoundingClientRect();
-        if (rect.top <= line) i = k;
+        if (sec.getBoundingClientRect().top <= line) i = k;
       });
       var doc = document.documentElement;
       if (window.innerHeight + window.scrollY >= doc.scrollHeight - 2) i = secs.length - 1;
-      setActive(i);
+      return i;
+    }
+    function jumping(){
+      return jumpIndex >= 0 && Date.now() < jumpUntil;
+    }
+    function clearJump(){
+      jumpIndex = -1;
+      jumpUntil = 0;
+    }
+    function update(){
+      ticking = false;
+      if (jumping()) { setActive(jumpIndex); return; }
+      clearJump();
+      setActive(sectionInView());
     }
     function onScroll(){ if (!ticking){ ticking = true; requestAnimationFrame(update); } }
+    function observeSections(){
+      if (!("IntersectionObserver" in window)) return;
+      if (observer) observer.disconnect();
+      var top = barHeight();
+      observer = new IntersectionObserver(function(){ onScroll(); }, {
+        root: null,
+        rootMargin: "-" + top + "px 0px -45% 0px",
+        threshold: [0, 0.01, 0.25]
+      });
+      secs.forEach(function(sec){ if (sec) observer.observe(sec); });
+    }
     window.addEventListener("scroll", onScroll, {passive:true});
-    window.addEventListener("resize", onScroll);
+    window.addEventListener("resize", function(){ observeSections(); onScroll(); });
     window.addEventListener("load", onScroll);
+    if ("onscrollend" in window) {
+      window.addEventListener("scrollend", function(){
+        if (jumpIndex >= 0) { setActive(jumpIndex); clearJump(); }
+        update();
+      });
+    }
     links.forEach(function(a, k){
       a.addEventListener("click", function(e){
         e.preventDefault();
-        secs[k].scrollIntoView({behavior:"smooth", block:"start"});
+        jumpIndex = k;
+        jumpUntil = Date.now() + 1400;
         setActive(k);
+        if (secs[k]) secs[k].scrollIntoView({behavior:"smooth", block:"start"});
         try { history.replaceState(null, "", "#" + secs[k].id); } catch (x) {}
       });
     });
+    observeSections();
     update();
   })();
 

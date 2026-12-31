@@ -360,7 +360,9 @@ test('post-signing payment emails link to the payment page instead of the planne
     ),
     true,
   )
-  assert.equal(bodies.text.includes('You can pay by bank transfer (ACH), or by card or Apple Pay.'), true)
+  assert.equal(bodies.text.includes('You can pay by bank transfer, card, or Apple Pay.'), true)
+  assert.equal(bodies.text.includes('You can pay by bank transfer (ACH)'), false)
+  assert.equal((bodies.text.match(/bank transfer \(ACH\)/g) || []).length, 1)
   assert.equal(bodies.text.includes('$1,980'), false)
   assert.equal(bodies.html.includes('$1,980'), false)
   assert.equal((bodies.text.match(/1%/g) || []).length, 1)

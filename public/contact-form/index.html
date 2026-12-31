@@ -298,6 +298,7 @@
   var addressLabel = document.getElementById('address-label');
   var addressReq = document.getElementById('address-req');
   var pickedVenueName = '';
+  var venueManualAllowed = false;
 
   function val(name) {
     if (name === 'services') return form.querySelector('input[name=services]:checked') ? 'yes' : '';
@@ -359,7 +360,21 @@
     return fields;
   }
   function emailOk(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
-  function ready() { return (quick || type() !== '') && requiredFields().every(function (n) { return val(n) !== ''; }) && emailOk(val(quick ? 'quick_email' : 'email')); }
+  function venueReady() {
+    if (quick || isPrivateResidence()) return true;
+    if (pickedVenueName && val('event_location') === pickedVenueName) return true;
+    return venueManualAllowed && val('event_location') !== '';
+  }
+  function fieldMissing(n) {
+    if (n === 'event_location') return !venueReady();
+    return val(n) === '' || ((n === 'email' || n === 'quick_email') && val(n) !== '' && !emailOk(val(n)));
+  }
+  function joinNeeded(items) {
+    if (items.length <= 1) return items[0] || '';
+    if (items.length === 2) return items[0] + ' and ' + items[1];
+    return items.slice(0, -1).join(', ') + ', and ' + items[items.length - 1];
+  }
+  function ready() { return (quick || type() !== '') && requiredFields().every(function (n) { return !fieldMissing(n); }) && emailOk(val(quick ? 'quick_email' : 'email')); }
   var FIELD_LABELS = {
     event_type: 'event type',
     partner1_full_name: 'your name',
@@ -377,12 +392,10 @@
     quick_message_text: 'message'
   };
   function missingHint() {
-    var missing = requiredFields().filter(function (n) {
-      return val(n) === '' || ((n === 'email' || n === 'quick_email') && val(n) !== '' && !emailOk(val(n)));
-    }).map(function (n) { return FIELD_LABELS[n] || n; });
+    var missing = requiredFields().filter(fieldMissing).map(function (n) { return FIELD_LABELS[n] || n; });
     if (!missing.length) return '';
     if (missing.length === 1) return 'Add your ' + missing[0] + ' to send.';
-    return 'Still needed: ' + missing.slice(0, -1).join(', ') + ', and ' + missing[missing.length - 1] + '.';
+    return 'Still needed: ' + joinNeeded(missing) + '.';
   }
   function refresh() {
     var ok = ready();
@@ -400,7 +413,7 @@
   function clearFixed() {
     requiredFields().forEach(function (n) {
       var f = fieldFor(n);
-      if (f && f.classList.contains('invalid') && val(n) !== '' && ((n !== 'email' && n !== 'quick_email') || emailOk(val(n)))) f.classList.remove('invalid');
+      if (f && f.classList.contains('invalid') && !fieldMissing(n) && ((n !== 'email' && n !== 'quick_email') || emailOk(val(n)))) f.classList.remove('invalid');
     });
   }
   function showAddressField(show, required) {
@@ -422,6 +435,7 @@
     if (on) {
       venueInput.value = PRIVATE_RESIDENCE;
       pickedVenueName = '';
+      venueManualAllowed = false;
       hideVenueList();
       setVenueStatus('');
       venueCredit.hidden = true;
@@ -437,7 +451,7 @@
   function check() {
     var ok = true;
     requiredFields().forEach(function (n) {
-      var bad = val(n) === '' || ((n === 'email' || n === 'quick_email') && !emailOk(val(n)));
+      var bad = fieldMissing(n) || ((n === 'email' || n === 'quick_email') && !emailOk(val(n)));
       var field = fieldFor(n);
       if (field) field.classList.toggle('invalid', bad);
       if (bad) ok = false;
@@ -464,6 +478,7 @@
     if (!place) return;
     skipVenueSearch = true;
     pickedVenueName = place.name || '';
+    venueManualAllowed = false;
     venueInput.value = pickedVenueName;
     addressInput.value = place.address || '';
     hideVenueList();
@@ -513,20 +528,26 @@
       try { out = JSON.parse(String(txt || '').trim()); } catch (x) { out = null; }
       if (!out || out.ok !== true || !Array.isArray(out.matches)) {
         hideVenueList();
+        venueManualAllowed = true;
         setVenueStatus('Place search is unavailable. You can still type the venue.');
+        refresh();
         return;
       }
       venueMatches = out.matches.filter(function (m) { return m && m.name; }).map(function (m) {
         return { name: String(m.name), address: m.address ? String(m.address) : '' };
       });
       venueActive = venueMatches.length ? 0 : -1;
+      venueManualAllowed = venueMatches.length === 0;
       setVenueStatus(venueMatches.length ? '' : 'No matching places. Keep typing, or enter the venue yourself.');
       venueCredit.hidden = venueMatches.length === 0;
       renderVenueMatches();
+      refresh();
     }).catch(function () {
       if (my !== venueSeq) return;
       hideVenueList();
+      venueManualAllowed = true;
       setVenueStatus('Place search is unavailable. You can still type the venue.');
+      refresh();
     });
   }
   venueInput.addEventListener('input', function () {
@@ -536,6 +557,7 @@
       addressInput.value = '';
       if (!isPrivateResidence()) showAddressField(false, false);
     }
+    venueManualAllowed = false;
     var query = venueInput.value.trim();
     clearTimeout(venueTimer);
     if (isPrivateResidence() || query.length < VENUE_MIN) {
@@ -543,6 +565,7 @@
       setVenueStatus('');
       venueCredit.hidden = true;
       venueSeq++;
+      refresh();
       return;
     }
     venueTimer = setTimeout(function () { searchVenues(query); }, VENUE_DEBOUNCE);

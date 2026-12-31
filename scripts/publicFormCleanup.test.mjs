@@ -34,7 +34,20 @@ test('contact form includes Google, a missing-field hint, and a friendlier sendi
 test('brochure summary keeps prices on one line and progress uses the real bar height', () => {
   assert.match(brochure, /\.lines li span\.amt\{[^}]*white-space:nowrap/)
   assert.match(brochure, /\.totals dd\{flex:none;white-space:nowrap/)
-  assert.equal(brochure.includes('bar.bottom + 56'), true)
+  assert.equal(brochure.includes('bar.bottom + 56'), false)
+  assert.equal(brochure.includes('function spyLine()'), true)
+  assert.equal(brochure.includes('barHeight() + 20'), true)
+  assert.equal(brochure.includes('jumpIndex = k'), true)
+  assert.equal(brochure.includes('IntersectionObserver'), true)
+})
+
+test('contact form waits for a Places venue pick and formats the still-needed list', () => {
+  assert.equal(contact.includes('function venueReady()'), true)
+  assert.equal(contact.includes('venueManualAllowed'), true)
+  assert.equal(contact.includes("items[0] + ' and ' + items[1]"), true)
+  assert.equal(contact.includes("missing.slice(0, -1).join(', ') + ', and '"), false)
+  assert.equal(contact.includes('Place search is unavailable. You can still type the venue.'), true)
+  assert.equal(contact.includes('No matching places. Keep typing, or enter the venue yourself.'), true)
 })
 
 test('Connect stays on the HoneyBook widget', () => {
