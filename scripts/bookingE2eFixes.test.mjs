@@ -242,7 +242,7 @@ test('force majeure replacement text is the approved clause', () => {
   const api = loadApi()
   assert.equal(
     api.CONTRACT_FORCE_MAJEURE_TEXT,
-    'A Force Majeure event is any event beyond either party\'s reasonable control that makes the event impossible, unsafe, or unlawful to hold, such as acts of God, severe weather, natural disaster, fire, flood, epidemic or pandemic, government order, closure of the venue, war, terrorism, civil unrest, or serious illness or injury of the performer. Payments are non-refundable. However, if the event cannot take place because of a Force Majeure event, all payments made will be credited toward a rescheduled date within 12 months of the original date, subject to availability.',
+    'A Force Majeure event is any event beyond either party\'s reasonable control that makes the event impossible, unsafe, or unlawful to hold, such as acts of God, severe weather, natural disaster, fire, flood, epidemic or pandemic, government order, closure of the venue, war, terrorism, or civil unrest. Payments are non-refundable. However, if the event cannot take place because of a Force Majeure event, all payments made will be credited toward a rescheduled date within 12 months of the original date, subject to availability. If Anders Hyatt Music cannot perform due to serious illness, injury, or emergency, we will provide a qualified replacement musician of comparable skill. If no replacement can be found, all payments will be refunded in full.',
   )
   assert.equal(source.includes('contractReplaceForceMajeure_(body)'), true)
 })
