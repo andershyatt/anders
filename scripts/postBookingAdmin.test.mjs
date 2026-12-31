@@ -425,6 +425,58 @@ test('authorizeCalendarAccess touches the default calendar and the three group c
   assert.equal(source.includes('function authorizeCalendarAccess()'), true)
 })
 
+test('preview email lists each skip and failure once', () => {
+  const api = loadApi({ props: { POST_BOOKING_ADMIN_MODE: 'dryrun' } })
+  stubAdminWorld(api)
+  api.runPostBookingAdmin_('jack-sally-0111')
+  const body = api.__emails[0].body
+  const skipMatch = body.match(/No matching Leads calendar event[^\n]*/)
+  assert.equal(Boolean(skipMatch), true)
+  const skip = skipMatch[0]
+  const first = body.indexOf(skip)
+  assert.equal(body.indexOf(skip, first + skip.length), -1)
+  assert.equal(body.includes('SKIP: '), false)
+  assert.equal((body.match(/^Skipped:$/m) || []).length, 1)
+})
+
+test('6-hour bookings default Ben and Angella to $550 when Team pay is blank', () => {
+  const api = loadApi({ props: { POST_BOOKING_ADMIN_MODE: 'live' } })
+  const mock = stubAdminWorld(api, {
+    ...CRM_ROW,
+    Team: 'Anders Hyatt (guitar, vocals, DJ, emcee)\nBen Rogers (violin, vocals, DJ)\nAngella Irwin (percussion, vocals)',
+    'Team pay': '',
+    'Length of Service': '6 hours',
+  })
+  api.runPostBookingAdmin_('jack-sally-0111')
+  const payWrite = [...mock.writes].reverse().find((write) => write.header === 'Team pay')
+  assert.equal(Boolean(payWrite), true)
+  const saved = JSON.parse(payWrite.value)
+  assert.equal(saved['Ben Rogers'].pay, '550')
+  assert.equal(saved['Angella Irwin'].pay, '550')
+  assert.equal(api.__emails[0].body.includes('What should I pay Ben'), false)
+  assert.equal(api.postBookingDefaultPayAmount_({ hours: 6, teamPay: saved }, 'Ben'), '550')
+})
+
+test('existing Team pay is kept, and other lengths ask what to pay', () => {
+  const api = loadApi({ props: { POST_BOOKING_ADMIN_MODE: 'dryrun' } })
+  stubAdminWorld(api, {
+    ...CRM_ROW,
+    'Team pay': '{"Ben Rogers":{"pay":"600","added":false,"paid":false}}',
+    'Length of Service': '6 hours',
+  })
+  api.runPostBookingAdmin_('jack-sally-0111')
+  assert.equal(api.__emails[0].body.includes('What should I pay Ben'), false)
+
+  const short = loadApi({ props: { POST_BOOKING_ADMIN_MODE: 'dryrun' } })
+  stubAdminWorld(short, {
+    ...CRM_ROW,
+    'Team pay': '',
+    'Length of Service': '4 hours',
+  })
+  short.runPostBookingAdmin_('jack-sally-0111')
+  assert.match(short.__emails[0].body, /What should I pay Ben for Jack Prine & Sally Pine \(4 hours\)\? Set it on the card\./)
+})
+
 test('applyPaidRetainer_ calls post-booking admin after the booked draft', () => {
   const bookedAt = source.indexOf('function applyPaidRetainer_')
   const draftAt = source.indexOf('draftCoupleReply_(record.email, retainerReceivedDraftBodies_', bookedAt)

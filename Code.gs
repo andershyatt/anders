@@ -131,7 +131,7 @@ function couplesSheet_() {
     COUPLES_HEADERS.concat(GIG_HEADERS).concat([
       'Partner name', 'Stage date', 'Archive reason', 'Client full name', 'Partner full name',
       'Retainer pending', 'Balance pending',
-      'Team', SHORT_LINK_HEADER, LAST_SECTIONS_HEADER, 'Admin done', 'Photo booth price'
+      'Team', SHORT_LINK_HEADER, LAST_SECTIONS_HEADER, 'Admin done', 'Photo booth price', 'Brochure note'
     ])
   );
 }
@@ -157,6 +157,17 @@ function coupleFacingStage_(value) {
 
 function todayIso_() {
   return Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd');
+}
+
+/** Couples Created stamp in America/New_York wall time, never a UTC Date serial. */
+function coupleCreatedStamp_() {
+  return Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd HH:mm');
+}
+
+function mappedLeadSource_(value) {
+  var text = String(value == null ? '' : value).trim();
+  if (/^google(\s+search)?$/i.test(text)) return 'Google';
+  return text;
 }
 
 function gigTypeOf_(value) {
@@ -218,7 +229,7 @@ function leadSources_() {
     if (hit) {
       try {
         var parsed = JSON.parse(hit);
-        if (Object.prototype.toString.call(parsed) === '[object Array]') return parsed;
+        if (Object.prototype.toString.call(parsed) === '[object Array]') return withGoogleLeadSource_(parsed);
       } catch (parseErr) {}
     }
   } catch (cacheErr) {}
@@ -227,11 +238,26 @@ function leadSources_() {
     try {
       CacheService.getScriptCache().put(LEAD_SOURCES_CACHE_KEY, JSON.stringify(list), LEAD_SOURCES_CACHE_TTL);
     } catch (putErr) {}
-    return list;
+    return withGoogleLeadSource_(list);
   } catch (err) {
     console.error('lead sources failed: ' + err);
-    return [];
+    return ['Google'];
   }
+}
+
+function withGoogleLeadSource_(list) {
+  var options = Array.isArray(list) ? list.slice() : [];
+  var hasGoogle = options.some(function (item) { return /^google$/i.test(String(item || '').trim()); });
+  if (hasGoogle) return options;
+  var insertAt = 0;
+  for (var i = 0; i < options.length; i++) {
+    if (/^internet research$/i.test(String(options[i] || '').trim())) {
+      insertAt = i + 1;
+      break;
+    }
+  }
+  options.splice(insertAt, 0, 'Google');
+  return options;
 }
 
 /** Blank = booked (true); only an explicit No/n/false = false. */
@@ -1483,7 +1509,7 @@ function addCoupleSubmit(obj) {
     var link = PAGE_URL + '?c=' + token;
     var vals = {
       'Token': token, 'Couple Names': names, 'Event Date': dateStr, 'Venue': clean(obj.venue, 300), 'Planner Link': link,
-      'Created': new Date(), 'Last Updated': '', 'Status': 'active',
+      'Created': coupleCreatedStamp_(), 'Last Updated': '', 'Status': 'active',
       'Live music': yn(obj.live), 'DJ': yn(obj.dj), 'Photo booth': yn(obj.photobooth),
       'Event Type': clean(obj.eventType, 100) || 'Wedding', 'Venue Address': clean(obj.venueAddress, 500),
       'Start Time': plannerTime_(clean(obj.startTime, 100)), 'Length of Service': clean(obj.length, 100),
@@ -1498,9 +1524,11 @@ function addCoupleSubmit(obj) {
     var gCol = headers.indexOf('Guest Count') + 1;
     var startCol = headers.indexOf('Start Time') + 1;
     // Plain text so the date never shifts with time zones
+    var createdCol = headers.indexOf('Created') + 1;
     if (dCol > 0) sh.getRange(rowNum, dCol).setNumberFormat('@');
     if (gCol > 0) sh.getRange(rowNum, gCol).setNumberFormat('@');
     if (startCol > 0) sh.getRange(rowNum, startCol).setNumberFormat('@');
+    if (createdCol > 0) sh.getRange(rowNum, createdCol).setNumberFormat('@');
     sh.getRange(rowNum, 1, 1, headers.length).setValues([headers.map(function (h) { return vals.hasOwnProperty(h) ? vals[h] : ''; })]);
     SpreadsheetApp.flush();
     try { syncLeadFromCouple_(token); } catch (leadErr) {}
@@ -1542,6 +1570,29 @@ function searchVenues(q) {
   return matches;
 }
 
+function venueFormattedAddress_(placeId, key) {
+  if (!placeId || !key) return '';
+  var res;
+  try {
+    res = UrlFetchApp.fetch('https://places.googleapis.com/v1/places/' + encodeURIComponent(placeId), {
+      method: 'get',
+      muteHttpExceptions: true,
+      headers: {
+        'X-Goog-Api-Key': key,
+        'X-Goog-FieldMask': 'formattedAddress',
+        'Referer': PLACES_REFERER
+      }
+    });
+  } catch (e) { return ''; }
+  if (!res || res.getResponseCode() !== 200) return '';
+  try {
+    var place = JSON.parse(res.getContentText() || '{}');
+    return String(place.formattedAddress || '').trim();
+  } catch (parseErr) {
+    return '';
+  }
+}
+
 function venueAutocomplete_(q, key) {
   var res;
   try {
@@ -1551,7 +1602,7 @@ function venueAutocomplete_(q, key) {
     muteHttpExceptions: true,
     headers: {
       'X-Goog-Api-Key': key,
-      'X-Goog-FieldMask': 'suggestions.placePrediction.structuredFormat',
+      'X-Goog-FieldMask': 'suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.text',
       'Referer': PLACES_REFERER
     },
     payload: JSON.stringify({
@@ -1566,10 +1617,18 @@ function venueAutocomplete_(q, key) {
   if (res.getResponseCode() !== 200) return null;
   var suggestions = (JSON.parse(res.getContentText()).suggestions) || [];
   return suggestions.map(function (item) {
-    var format = item.placePrediction && item.placePrediction.structuredFormat;
+    var prediction = item.placePrediction || {};
+    var format = prediction.structuredFormat;
     var name = format && format.mainText && format.mainText.text;
     if (!name) return null;
-    return { name: name, address: (format.secondaryText && format.secondaryText.text) || '' };
+    var secondary = (format.secondaryText && format.secondaryText.text) || '';
+    var fullText = prediction.text && prediction.text.text ? String(prediction.text.text).trim() : '';
+    var formatted = venueFormattedAddress_(prediction.placeId, key);
+    var address = formatted || fullText || secondary;
+    if (address && name && address.toLowerCase().indexOf(String(name).toLowerCase()) === 0) {
+      address = address.slice(String(name).length).replace(/^[\s,]+/, '');
+    }
+    return { name: name, address: address };
   }).filter(Boolean).slice(0, 6);
 }
 
@@ -2651,7 +2710,7 @@ function adminAddCouple_(obj) {
     var team = clean(obj.team, 5000);
     var vals = {
       'Token': token, 'Couple Names': names, 'Event Date': dateStr, 'Venue': clean(obj.venue, 300), 'Planner Link': link,
-      'Created': new Date(), 'Last Updated': '', 'Status': 'active',
+      'Created': coupleCreatedStamp_(), 'Last Updated': '', 'Status': 'active',
       'Live music': yn(gig === 'Wedding' || obj.live != null ? obj.live : true), 'DJ': yn(gig === 'Wedding' || obj.dj != null ? obj.dj : false), 'Photo booth': yn(obj.photobooth),
       'Event Type': gig === 'Corporate' ? 'Corporate Event' : gig === 'Party' ? 'Party' : (clean(obj.eventType, 100) || 'Wedding'),
       'Venue Address': clean(obj.venueAddress, 500),
@@ -2668,7 +2727,7 @@ function adminAddCouple_(obj) {
       'Short link': slug,
       'Gig type': gig,
       'More info': gig === 'Wedding' ? '' : clean(obj.moreInfo, 300),
-      'Lead source': clean(obj.leadSource, 200),
+      'Lead source': clean(mappedLeadSource_(obj.leadSource), 200),
       'Planner lock days': String(gig === 'Wedding' ? 7 : 3)
     };
     var headers = headerRow_(sh);
@@ -2676,9 +2735,11 @@ function adminAddCouple_(obj) {
     var dCol = headers.indexOf('Event Date') + 1;
     var gCol = headers.indexOf('Guest Count') + 1;
     var startCol = headers.indexOf('Start Time') + 1;
+    var createdCol = headers.indexOf('Created') + 1;
     if (dCol > 0) sh.getRange(rowNum, dCol).setNumberFormat('@');
     if (gCol > 0) sh.getRange(rowNum, gCol).setNumberFormat('@');
     if (startCol > 0) sh.getRange(rowNum, startCol).setNumberFormat('@');
+    if (createdCol > 0) sh.getRange(rowNum, createdCol).setNumberFormat('@');
     sh.getRange(rowNum, 1, 1, headers.length).setValues([headers.map(function (h) { return vals.hasOwnProperty(h) ? vals[h] : ''; })]);
     SpreadsheetApp.flush();
     try { syncLeadFromCouple_(token); } catch (leadErr) {}
@@ -4092,6 +4153,33 @@ function applyContractPaymentFieldsForDraft_(input, plan) {
   pushCoupleToCache_(couple.token);
 }
 
+/** Save the couple's brochure comments. Prefer a Brochure note column; otherwise append to More info. */
+function saveBrochureNote_(sh, headers, row, notes) {
+  var text = brochureClean_(notes, 5000);
+  if (!text) return;
+  headers = headers || headerRow_(sh);
+  var noteCol = headers.indexOf('Brochure note');
+  if (noteCol < 0) {
+    ensureHeaders_(sh, ['Brochure note']);
+    headers = headerRow_(sh);
+    noteCol = headers.indexOf('Brochure note');
+  }
+  if (noteCol >= 0) {
+    var existing = String(sh.getRange(row, noteCol + 1).getDisplayValue() || '').trim();
+    if (!existing) {
+      sh.getRange(row, noteCol + 1).setValue(text);
+      return;
+    }
+    if (existing.indexOf(text) === -1) sh.getRange(row, noteCol + 1).setValue(existing + '\n' + text);
+    return;
+  }
+  var moreCol = headers.indexOf('More info');
+  if (moreCol < 0) return;
+  var more = String(sh.getRange(row, moreCol + 1).getDisplayValue() || '').trim();
+  if (!more) sh.getRange(row, moreCol + 1).setValue(text);
+  else if (more.indexOf(text) === -1) sh.getRange(row, moreCol + 1).setValue(more + '\n' + text);
+}
+
 /**
  * After a tokenized brochure submit, copy edited Basic details onto the Couples row
  * and advance Inquiry / Follow up / Brochure sent cards to Brochure submitted.
@@ -4148,6 +4236,8 @@ function applyBrochurePipeline_(body) {
   }
 
   applyContractPaymentFields_(sh, row, body);
+  headers = headerRow_(sh);
+  saveBrochureNote_(sh, headers, row, body && body.notes);
   headers = headerRow_(sh);
 
   var stage = brochureLeadStage_(token, couple.bookingStatus);
@@ -4764,13 +4854,42 @@ function gmailDraftOpenUrl_(draft) {
   return 'https://mail.google.com/mail/u/0/#drafts?compose=' + encodeURIComponent(draftMessageId);
 }
 
+function brochureCoupleDraftEmails_(email, hints) {
+  hints = hints || {};
+  var raw = [String(email || '').trim(), String(hints.partnerEmail || '').trim()];
+  var token = String(hints.token || '').trim();
+  if (token) {
+    try {
+      var couple = findCouple_(token);
+      if (couple) {
+        var fields = coupleRowFields_(couple.sheet, couple.row);
+        raw.push(fields.txt('Client email'), fields.txt('Email'), fields.txt('Partner email'));
+      }
+    } catch (lookupErr) {}
+  }
+  return coupleClientEmails_({ clientEmail: raw.filter(Boolean).join(', ') });
+}
+
+function lastCoupleGmailMessage_(thread, emails) {
+  if (!thread) return null;
+  var messages = [];
+  try { messages = thread.getMessages() || []; } catch (err) { return null; }
+  for (var i = messages.length - 1; i >= 0; i--) {
+    try { if (messages[i].isDraft && messages[i].isDraft()) continue; } catch (draftErr) {}
+    if (messageFromCouple_(messages[i], emails)) return messages[i];
+  }
+  return null;
+}
+
 /**
  * Creates a Gmail draft reply for the couple. Never sends.
- * Uses the existing conversation when one is found; otherwise starts a new draft.
- * If Anders sent the last message, reply-all keeps the couple on the draft.
+ * Threads onto the couple's conversation, replies to their latest message when
+ * one exists, and always addresses To the couple. Anders is never in To or Cc.
  */
 function createBrochureSelectionReplyDraft_(email, subject, draftBody, htmlBody, hints) {
   try {
+    var recipients = brochureCoupleDraftEmails_(email, hints);
+    var to = recipients.length ? recipients.join(', ') : String(email || '').trim();
     var thread = null;
     try { thread = findCoupleGmailThread_(email, hints); }
     catch (searchErr) {
@@ -4780,13 +4899,19 @@ function createBrochureSelectionReplyDraft_(email, subject, draftBody, htmlBody,
     var threaded = false;
     var options = htmlBody ? { htmlBody: htmlBody } : null;
     if (thread) {
-      var last = lastNonDraftGmailMessage_(thread);
-      var emails = [String(email || '').trim().toLowerCase()];
-      if (last && messageFromCouple_(last, emails)) draft = options ? thread.createDraftReply(draftBody, options) : thread.createDraftReply(draftBody);
-      else draft = options ? thread.createDraftReplyAll(draftBody, options) : thread.createDraftReplyAll(draftBody);
+      var coupleMessage = lastCoupleGmailMessage_(thread, recipients.length ? recipients : [String(email || '').trim().toLowerCase()]);
+      if (coupleMessage && typeof coupleMessage.createDraftReply === 'function') {
+        draft = options ? coupleMessage.createDraftReply(draftBody, options) : coupleMessage.createDraftReply(draftBody);
+      } else {
+        var last = lastNonDraftGmailMessage_(thread);
+        var emails = recipients.length ? recipients : [String(email || '').trim().toLowerCase()];
+        if (last && messageFromCouple_(last, emails)) draft = options ? thread.createDraftReply(draftBody, options) : thread.createDraftReply(draftBody);
+        else draft = options ? thread.createDraftReplyAll(draftBody, options) : thread.createDraftReplyAll(draftBody);
+      }
       threaded = true;
+      draft = addressCoupleDraft_(draft, to, subject, draftBody, htmlBody);
     } else {
-      draft = options ? GmailApp.createDraft(email, subject, draftBody, options) : GmailApp.createDraft(email, subject, draftBody);
+      draft = options ? GmailApp.createDraft(to, subject, draftBody, options) : GmailApp.createDraft(to, subject, draftBody);
     }
     return {
       created: true,
@@ -5714,6 +5839,25 @@ function contractRemoveEitherClientNote_(body) {
   return removed;
 }
 
+var CONTRACT_FORCE_MAJEURE_TEXT = 'Payments are non-refundable. However, if the event cannot take place because of a Force Majeure event, all payments made will be credited toward a rescheduled date within 12 months of the original date, subject to availability.';
+
+/** Rewrite a copied draft's Force Majeure clause. Master Google Doc templates are unchanged. */
+function contractReplaceForceMajeure_(body) {
+  if (!body) return 0;
+  var replaced = 0;
+  for (var i = 0; i < body.getNumChildren(); i++) {
+    var child = body.getChild(i);
+    var text = contractParagraphText_(child);
+    if (text === null) continue;
+    if (!/force majeure/i.test(text)) continue;
+    if (/^force majeure\b[:\s]*$/i.test(text.trim())) continue;
+    if (text.indexOf(CONTRACT_FORCE_MAJEURE_TEXT) !== -1 && !/refund/i.test(text.replace(CONTRACT_FORCE_MAJEURE_TEXT, ''))) continue;
+    child.asParagraph().setText(CONTRACT_FORCE_MAJEURE_TEXT);
+    replaced++;
+  }
+  return replaced;
+}
+
 // Every distinct {{TOKEN}} still in the document (body, header, footer).
 function contractScanLeftovers_(doc) {
   var parts = [doc.getBody().getText()];
@@ -5778,6 +5922,10 @@ function generateContractDraft_(input) {
     var v = plan.values[token];
     if (v === '' || v == null) continue;
     filled[token] = contractReplaceTokenSafe_(body, token, String(v));
+  }
+  try { contractReplaceForceMajeure_(body); }
+  catch (fmErr) {
+    try { Logger.log('generateContractDraft_: force majeure replace failed: ' + (fmErr && fmErr.message ? fmErr.message : fmErr)); } catch (ignoreFm) {}
   }
   var proposalServicesFilled = contractFillProposalServices_(body, plan.proposalServices || []);
   try { contractTightenProposalCover_(body); }
@@ -6124,13 +6272,159 @@ function writePrivateNotes_(token, notes) {
   sh.getRange(couple.row, col + 1).setValue(String(notes == null ? '' : notes).slice(0, 8000));
 }
 
+var CONTACT_QUEUE_PREFIX = 'CONTACT_QUEUE_';
+
+function contactInquiryQueueJson_(body) {
+  var copy = {};
+  for (var k in body) if (Object.prototype.hasOwnProperty.call(body, k)) copy[k] = body[k];
+  return JSON.stringify(copy);
+}
+
+function enqueueContactInquiry_(body) {
+  var json = contactInquiryQueueJson_(body);
+  if (!json) return '';
+  var key = CONTACT_QUEUE_PREFIX + new Date().getTime() + '_' + Utilities.getUuid();
+  PropertiesService.getScriptProperties().setProperty(key, json);
+  return key;
+}
+
+function contactQueueTriggerExists_() {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'processContactInquiryQueue_') return true;
+  }
+  return false;
+}
+
+function scheduleContactQueueTrigger_() {
+  if (contactQueueTriggerExists_()) return;
+  ScriptApp.newTrigger('processContactInquiryQueue_').timeBased().after(1000).create();
+}
+
+function deleteContactQueueTriggers_() {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'processContactInquiryQueue_') ScriptApp.deleteTrigger(triggers[i]);
+  }
+}
+
+function contactQueueKeys_(props) {
+  var all = props.getProperties();
+  var keys = [];
+  for (var k in all) {
+    if (Object.prototype.hasOwnProperty.call(all, k) && k.indexOf(CONTACT_QUEUE_PREFIX) === 0) keys.push(k);
+  }
+  keys.sort();
+  return keys;
+}
+
+function notifyContactInquiryFailure_(body, err) {
+  var message = err && err.message ? err.message : String(err || 'unknown error');
+  try { Logger.log('contactInquiry_: slow work failed: ' + message); } catch (logErr) {}
+  try {
+    MailApp.sendEmail({
+      to: NOTIFY_EMAIL,
+      subject: 'Contact form inquiry failed to finish saving',
+      body: [
+        'A contact form inquiry was accepted, but the follow-up save did not finish.',
+        'Error: ' + message,
+        '',
+        'Submitted fields:',
+        JSON.stringify(body || {}, null, 2)
+      ].join('\n')
+    });
+  } catch (mailErr) {
+    try { Logger.log('contactInquiry_: failure notice failed: ' + (mailErr && mailErr.message ? mailErr.message : mailErr)); } catch (ignore) {}
+  }
+}
+
+function processContactInquiryQueue_() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    try { scheduleContactQueueTrigger_(); } catch (busyErr) {
+      Logger.log('processContactInquiryQueue_: could not reschedule after lock timeout: ' + (busyErr && busyErr.message ? busyErr.message : busyErr));
+    }
+    return;
+  }
+  try {
+    deleteContactQueueTriggers_();
+    var props = PropertiesService.getScriptProperties();
+    var keys = contactQueueKeys_(props);
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      var raw = props.getProperty(key);
+      if (!raw) {
+        props.deleteProperty(key);
+        continue;
+      }
+      try {
+        var result = contactInquiryWork_(JSON.parse(raw));
+        if (!result || result.ok !== true) throw new Error((result && (result.error || result.message)) || 'save_failed');
+        props.deleteProperty(key);
+      } catch (workErr) {
+        notifyContactInquiryFailure_(JSON.parse(raw), workErr);
+        props.deleteProperty(key);
+      }
+    }
+    if (contactQueueKeys_(props).length) {
+      try { scheduleContactQueueTrigger_(); } catch (againErr) {
+        Logger.log('processContactInquiryQueue_: leftover queue could not be rescheduled: ' + (againErr && againErr.message ? againErr.message : againErr));
+      }
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /**
- * Public contact-form intake. Creates a Lead tracking row and a Pipeline card at Inquiry.
- * After a successful save, creates a Gmail reply draft for the visitor and emails Anders
- * a notification with the submitted fields. Honeypot submissions are ignored and send nothing.
- * The live HoneyBook form is unchanged.
+ * Public contact-form intake. Validates immediately, queues the slow Pipeline /
+ * Lead / draft / notification work, and returns so the thank-you can show at once.
+ * Honeypot submissions are ignored and send nothing.
  */
 function contactInquiry_(body) {
+  body = body || {};
+  if (cleanInquiry_(body.company || body.website, 200)) return { ok: true, ignored: true };
+  var email = cleanInquiry_(body.email, 200);
+  var leadType = cleanInquiry_(body.eventType || body.leadType || 'Wedding', 80) || 'Wedding';
+  var gig = leadType.toLowerCase().indexOf('corporate') >= 0 ? 'Corporate' : leadType.toLowerCase().indexOf('party') >= 0 ? 'Party' : 'Wedding';
+  var wedding = gig === 'Wedding';
+  var partner1 = cleanInquiry_(body.partner1FullName || body.clientFullName || body.fullName || body.names || body.contactName, 200);
+  var partner2 = wedding ? cleanInquiry_(body.partner2FullName || body.partnerFullName || body.partnerName, 200) : '';
+  var dateStr = String(body.date || body.eventDate || '').trim();
+  if (wedding && partner1 && !partner2) {
+    var split = splitCoupleFullNames_(partner1, '');
+    if (split.partner) partner2 = split.partner;
+  }
+  if (!partner1) return { ok: false, error: 'Name is required.' };
+  if (wedding && (body.partner1FullName || body.partner2FullName) && !partner2) {
+    return { ok: false, error: 'Partner 2 full name is required.' };
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'A valid email is required.' };
+  if (!/^(\d{4})-(\d{2})-(\d{2})$/.test(dateStr)) return { ok: false, error: 'Event date is required (YYYY-MM-DD).' };
+
+  var queuedKey = '';
+  try {
+    queuedKey = enqueueContactInquiry_(body);
+    if (queuedKey) {
+      try {
+        scheduleContactQueueTrigger_();
+        return { ok: true, queued: true };
+      } catch (trigErr) {
+        try { PropertiesService.getScriptProperties().deleteProperty(queuedKey); } catch (delErr) {}
+        throw trigErr;
+      }
+    }
+  } catch (queueErr) {
+    try { Logger.log('contactInquiry_: queue failed, running synchronously: ' + (queueErr && queueErr.message ? queueErr.message : queueErr)); } catch (ignore) {}
+  }
+  return contactInquiryWork_(body);
+}
+
+/**
+ * Slow contact-form work: Pipeline card, Lead tracking row, Gmail reply draft,
+ * and Anders's notification. Called from the queue trigger, or inline if the queue fails.
+ */
+function contactInquiryWork_(body) {
   body = body || {};
   if (cleanInquiry_(body.company || body.website, 200)) return { ok: true, ignored: true };
   var email = cleanInquiry_(body.email, 200);
@@ -6138,7 +6432,7 @@ function contactInquiry_(body) {
   var dateStr = String(body.date || body.eventDate || '').trim();
   var venue = cleanInquiry_(body.venue || body.eventLocation, 300);
   var venueAddress = cleanInquiry_(body.venueAddress, 300);
-  var leadSource = cleanInquiry_(body.leadSource || body.source, 200);
+  var leadSource = mappedLeadSource_(cleanInquiry_(body.leadSource || body.source, 200));
   var leadType = cleanInquiry_(body.eventType || body.leadType || 'Wedding', 80) || 'Wedding';
   var guestCount = cleanInquiry_(body.guestCount, 50);
   var moreInfo = cleanInquiry_(body.moreInfo, 300);
@@ -7534,36 +7828,80 @@ function fillCoupleFieldsFromSignedContract_(couple, blob) {
 
 var SIGNED_CONTRACT_PAYMENT_SUBJECT = 'Next step to finalize your booking: First payment';
 
-function signedContractPaymentEmailBodies_(names, token) {
+function paymentMoneyLabel_(value) {
+  var text = String(value == null ? '' : value).replace(/[$,\s]/g, '').trim();
+  if (!text) return '';
+  var n = Number(text);
+  if (!isFinite(n)) return '';
+  return '$' + contractAmount_(n);
+}
+
+function signedContractPaymentDetails_(token, fields) {
+  fields = fields || null;
+  if (!fields && token) {
+    try {
+      var couple = findCouple_(token);
+      if (couple) fields = coupleRowFields_(couple.sheet, couple.row);
+    } catch (lookupErr) { fields = null; }
+  }
+  if (!fields) return {};
+  var eventIso = dayOf_(fields.get('Event Date'), fields.txt('Event Date'));
+  var eventType = String(fields.txt('Event Type') || fields.txt('Gig type') || 'Wedding').trim();
+  var due = String(fields.txt('Balance due date') || '').trim() || contractDefaultBalanceDue_(eventIso, eventType);
+  return {
+    retainer: fields.txt('Retainer') || fields.get('Retainer'),
+    balance: fields.txt('Balance') || fields.get('Balance'),
+    balanceDue: due,
+    eventIso: eventIso,
+    eventType: eventType
+  };
+}
+
+function signedContractPaymentAmountLines_(payment) {
+  payment = payment || {};
+  var retainer = paymentMoneyLabel_(payment.retainer);
+  var balance = paymentMoneyLabel_(payment.balance);
+  if (!retainer && String(payment.balance == null ? '' : payment.balance).replace(/[$,\s]/g, '') === '0') balance = '$0';
+  if (!retainer) return [];
+  var dueRaw = String(payment.balanceDue || '').trim();
+  if (!dueRaw && payment.eventIso) dueRaw = contractDefaultBalanceDue_(payment.eventIso, payment.eventType);
+  var dueLabel = /^upon signing$/i.test(dueRaw) ? 'upon signing' : contractLongDate_(dueRaw);
+  var lines = [
+    'Your retainer is ' + retainer + ', and you can save 1% by paying with bank transfer (ACH).'
+  ];
+  if (balance && dueLabel) {
+    lines[0] += ' The remaining balance of ' + balance + (dueLabel === 'upon signing' ? ' is due upon signing.' : ' is due ' + dueLabel + '.');
+  }
+  return lines;
+}
+
+function signedContractPaymentEmailBodies_(names, token, payment) {
   var greeting = brochureDraftGreeting_(null, names);
   var link = couplePayLink_(token);
-  var textLine = 'Thank you for signing the contract. To finalize the booking, make the first payment by clicking here (' + link + ') \u2014 you can pay by bank transfer (ACH) to save 1%, or by card or Apple Pay.';
-  var htmlLine = 'Thank you for signing the contract. To finalize the booking, make the first payment by <a href="' + htmlEscape_(link) + '">clicking here</a> \u2014 you can pay by bank transfer (ACH) to save 1%, or by card or Apple Pay.';
-  var text = [
-    greeting,
-    '',
-    textLine,
-    '',
-    'Best,',
-    'Anders'
-  ].join('\n');
-  var html = [
-    htmlEscape_(greeting),
-    '',
-    htmlLine,
-    '',
-    'Best,',
-    'Anders'
-  ].join('<br>');
-  return { text: text, html: html, subject: SIGNED_CONTRACT_PAYMENT_SUBJECT };
+  var details = payment || signedContractPaymentDetails_(token);
+  var amountLines = signedContractPaymentAmountLines_(details);
+  var textLine = 'Thank you for signing the contract. To finalize the booking, make the first payment by clicking here (' + link + ').';
+  var htmlLine = 'Thank you for signing the contract. To finalize the booking, make the first payment by <a href="' + htmlEscape_(link) + '">clicking here</a>.';
+  var payLine = amountLines.length
+    ? 'You can pay by bank transfer (ACH), or by card or Apple Pay.'
+    : 'You can pay by bank transfer (ACH) to save 1%, or by card or Apple Pay.';
+  var textParts = [greeting, '', textLine];
+  var htmlParts = [htmlEscape_(greeting), '', htmlLine];
+  if (amountLines.length) {
+    textParts.push(amountLines[0]);
+    htmlParts.push(htmlEscape_(amountLines[0]));
+  }
+  textParts.push(payLine, '', 'Best,', 'Anders');
+  htmlParts.push(htmlEscape_(payLine), '', 'Best,', 'Anders');
+  return { text: textParts.join('\n'), html: htmlParts.join('<br>'), subject: SIGNED_CONTRACT_PAYMENT_SUBJECT };
 }
 
 /** Sends a new standalone payment email. Does not thread onto the inquiry conversation. */
-function sendSignedContractPaymentEmail_(email, names, token) {
+function sendSignedContractPaymentEmail_(email, names, token, payment) {
   var want = String(email || '').trim();
   var coupleToken = String(token || '').trim();
   if (!want || !coupleToken) return { sent: false };
-  var bodies = signedContractPaymentEmailBodies_(names, coupleToken);
+  var bodies = signedContractPaymentEmailBodies_(names, coupleToken, payment || signedContractPaymentDetails_(coupleToken));
   GmailApp.sendEmail(want, bodies.subject, bodies.text, { htmlBody: bodies.html });
   return { sent: true, subject: bodies.subject };
 }
@@ -7809,14 +8147,16 @@ function retainerReceivedDraftBodies_(names, token, booking) {
 function coupleReplyCc_(toField, ccField, coupleEmail) {
   var skip = {};
   skip[String(NOTIFY_EMAIL || '').trim().toLowerCase()] = true;
-  skip[String(coupleEmail || '').trim().toLowerCase()] = true;
+  coupleClientEmails_({ clientEmail: coupleEmail }).forEach(function (address) { skip[address] = true; });
   var kept = [];
   String(toField || '').concat(',', String(ccField || '')).split(/[,;]+/).forEach(function (part) {
     var text = String(part || '').trim();
     if (!text) return;
     var angle = /<([^>]+)>/.exec(text);
     var address = String(angle ? angle[1] : text).trim().toLowerCase();
-    if (!address || skip[address] || recipientsHaveEmail_(text, NOTIFY_EMAIL) || recipientsHaveEmail_(text, coupleEmail)) return;
+    if (!address || skip[address] || recipientsHaveEmail_(text, NOTIFY_EMAIL)) return;
+    var coupleHit = coupleClientEmails_({ clientEmail: coupleEmail }).some(function (email) { return recipientsHaveEmail_(text, email); });
+    if (coupleHit) return;
     skip[address] = true;
     kept.push(text);
   });
@@ -7870,7 +8210,7 @@ function findCoupleConversationThread_(email) {
 
 function addressCoupleDraft_(draft, email, fallbackSubject, draftBody, htmlBody) {
   if (!draft) return draft;
-  var recipient = String(email || '').trim();
+  var recipient = coupleClientEmails_({ clientEmail: email }).join(', ') || String(email || '').trim();
   if (!recipient) return draft;
   try {
     var message = draft.getMessage();
@@ -8057,7 +8397,7 @@ function syncSignedContractsUnlocked_() {
       SpreadsheetApp.flush();
       advanceCoupleToContractSent_(couple);
       var email = firstCoupleEmail_(coupleRowFields_(couple.sheet, couple.row));
-      if (email && token) sendSignedContractPaymentEmail_(email, couple.names || parsed.names, token);
+      if (email && token) sendSignedContractPaymentEmail_(email, couple.names || parsed.names, token, signedContractPaymentDetails_(token, coupleRowFields_(couple.sheet, couple.row)));
       rememberProcessedId_(PROCESSED_ESIGN_MSG_IDS, id);
       processed[id] = true;
       saved++;
@@ -8330,6 +8670,7 @@ function applyPaidRetainer_(record, method) {
   var sh = record.couple.sheet;
   var row = record.couple.row;
   putCoupleField_(sh, row, 'Retainer paid', 'Yes');
+  if (!yesFlag_(coupleRowFields_(sh, row).get('Balance paid'))) putCoupleField_(sh, row, 'Total fee paid', 'No');
   setCouplePendingFlag_(record, 'retainer', false);
   clearPendingPayment_(record.token, 'retainer');
   var status = leadStage_(record.fields.get('Booking status'));
@@ -9574,14 +9915,80 @@ function postBookingNote_(report, line) {
 
 function postBookingSkip_(report, line) {
   report.skipped.push(line);
-  report.lines.push('SKIP: ' + line);
 }
 
 function postBookingFail_(report, step, err) {
   var message = step + ': ' + (err && err.message ? err.message : err);
   report.failed.push(message);
-  report.lines.push('FAIL: ' + message);
   Logger.log('runPostBookingAdmin_: ' + message);
+}
+
+function postBookingHoursLabel_(hours) {
+  var n = Number(hours);
+  if (!isFinite(n) || n <= 0) return 'hours unknown';
+  return n + (n === 1 ? ' hour' : ' hours');
+}
+
+function postBookingPayQuestion_(who, couple, hours) {
+  return 'What should I pay ' + who + ' for ' + couple + ' (' + postBookingHoursLabel_(hours) + ')? Set it on the card.';
+}
+
+function postBookingTeamPeople_(team) {
+  var lines = String(team || '').split(/\r?\n/).map(function (line) { return line.trim(); }).filter(Boolean);
+  var people = [];
+  lines.forEach(function (line) {
+    var name = barePayName_(line.replace(/\s*\([^)]*\)\s*$/, '').trim()) || barePayName_(line);
+    if (name) people.push(name);
+  });
+  return people;
+}
+
+function postBookingDefaultPayAmount_(gig, who) {
+  var names = who === 'Ben' ? ['Ben', 'Ben Rogers'] : ['Angella', 'Angella Irwin'];
+  var existing = payAmountFor_(gig.teamPay, names);
+  if (existing) return existing;
+  if (Number(gig.hours) === 6 && (who === 'Ben' || who === 'Angella')) return '550';
+  return '';
+}
+
+function applyPostBookingDefaultPay_(couple, gig, live, report) {
+  var map = canonicalPayObject_(gig.teamPay);
+  var changed = false;
+  function ensurePay_(label, aliases) {
+    var existing = payAmountFor_(map, aliases);
+    if (existing) return existing;
+    if (Number(gig.hours) !== 6) return '';
+    var keyName = label;
+    Object.keys(map).forEach(function (name) {
+      if (payKey_(name) === payKey_(label) || aliases.some(function (alias) { return payKey_(name) === payKey_(alias); })) keyName = name;
+    });
+    map[keyName] = { pay: '550', added: map[keyName] ? map[keyName].added : false, paid: map[keyName] ? map[keyName].paid : false };
+    changed = true;
+    return '550';
+  }
+  if (gig.hasBen) ensurePay_('Ben Rogers', ['Ben', 'Ben Rogers']);
+  if (gig.hasAngella) ensurePay_('Angella Irwin', ['Angella', 'Angella Irwin']);
+  gig.teamPay = map;
+  if (changed) {
+    postBookingNote_(report, (live ? 'Set' : 'Would set') + ' default 6-hour pay of $550 for booked duo musicians');
+    if (live) putCoupleField_(couple.sheet, couple.row, 'Team pay', JSON.stringify(map));
+  }
+
+  var asked = {};
+  function ask_(who) {
+    var key = String(who || '').toLowerCase();
+    if (!key || asked[key]) return;
+    asked[key] = true;
+    report.flags.push(postBookingPayQuestion_(who, gig.names, gig.hours));
+  }
+  if (gig.hasBen && !postBookingDefaultPayAmount_(gig, 'Ben')) ask_('Ben');
+  if (gig.hasAngella && !postBookingDefaultPayAmount_(gig, 'Angella')) ask_('Angella');
+  postBookingTeamPeople_(gig.team).forEach(function (name) {
+    var key = payKey_(name);
+    if (!key || key.indexOf('anders') === 0 || key.indexOf('ben') === 0 || key.indexOf('angella') === 0) return;
+    if (/photo\s*booth|attendant/.test(key)) return;
+    if (!payAmountFor_(gig.teamPay, [name])) ask_(firstNameOf_(name) || name);
+  });
 }
 
 function runPostBookingContractStep_(gig, live, report) {
@@ -9678,8 +10085,8 @@ function gigLogRowValues_(gig, headers, rowNumber, neighborRow, sh) {
   put('Contract', 'Google Docs');
   put('DJ', gig.dj ? valueLikeNeighbor_(neighbor('DJ'), 'flag', true) : '');
   put('PhotoBooth', gig.photobooth ? valueLikeNeighbor_(neighbor('PhotoBooth'), 'flag', true) : '');
-  var benPay = gig.hasBen ? payAmountFor_(gig.teamPay, ['Ben', 'Ben Rogers']) : '';
-  var angellaPay = gig.hasAngella ? payAmountFor_(gig.teamPay, ['Angella', 'Angella Irwin']) : '';
+  var benPay = gig.hasBen ? postBookingDefaultPayAmount_(gig, 'Ben') : '';
+  var angellaPay = gig.hasAngella ? postBookingDefaultPayAmount_(gig, 'Angella') : '';
   var ryanPay = payAmountFor_(gig.teamPay, ['Ryan Cook']);
   var terynnPay = payAmountFor_(gig.teamPay, ['Teryn']);
   var others = otherTeamPayTotal_(gig.teamPay);
@@ -9715,8 +10122,6 @@ function runPostBookingGigLogStep_(gig, live, report) {
   var rowNumber = index + 2;
   var neighborRow = rowNumber <= sh.getLastRow() ? rowNumber : Math.max(sh.getLastRow(), 2);
   var built = gigLogRowValues_(gig, headers, rowNumber, neighborRow, sh);
-  if (gig.hasBen && !built.benPay) report.flags.push('Ben pay is unknown; Gig log Ben cell left blank');
-  if (gig.hasAngella && !built.angellaPay) report.flags.push('Angella pay is unknown; Gig log Angella cell left blank');
   if (!gig.paidVia) report.flags.push('Stripe payment method is unknown; Gig log Paid via left blank');
   postBookingNote_(report, (live ? 'Inserted' : 'Would insert') + ' Gig log row ' + rowNumber + ' for ' + gig.gigLogClient + ' on ' + gig.date);
   if (!live) return;
@@ -9742,9 +10147,7 @@ function musicianSheetRow_(gig, headers, who) {
   put('Start', gig.start);
   put('End', gig.end);
   if (gig.hasBen && gig.hasAngella) put('Trio?', 'Yes');
-  var pay = who === 'Ben'
-    ? payAmountFor_(gig.teamPay, ['Ben', 'Ben Rogers'])
-    : payAmountFor_(gig.teamPay, ['Angella', 'Angella Irwin']);
+  var pay = postBookingDefaultPayAmount_(gig, who);
   put('Pay', pay);
   return { values: values, pay: pay };
 }
@@ -9775,7 +10178,6 @@ function runPostBookingMusicianSheetStep_(gig, live, report, who) {
   var rowNumber = index + 2;
   var neighborRow = sh.getLastRow() >= 2 ? Math.min(Math.max(rowNumber - 1, 2), sh.getLastRow()) : 2;
   var built = musicianSheetRow_(gig, headers, who);
-  if (!built.pay) report.flags.push(who + ' pay is unknown; ' + who + ' gigs Pay left blank');
   postBookingNote_(report, (live ? 'Inserted' : 'Would insert') + ' ' + who + ' gigs row ' + rowNumber + ' for ' + gig.date);
   if (!live) return;
   if (rowNumber <= sh.getLastRow()) sh.insertRowsBefore(rowNumber, 1);
@@ -9968,6 +10370,8 @@ function runPostBookingAdmin_(token, modeOverride, methodHint) {
     gig.plannerUrl = POST_BOOKING_PLANNER_ORIGIN + slug;
   }
   var report = { lines: [], skipped: [], failed: [], flags: [] };
+  try { applyPostBookingDefaultPay_(couple, gig, live, report); }
+  catch (defaultPayErr) { postBookingFail_(report, 'default pay', defaultPayErr); }
   var steps = [
     ['contract', function () { runPostBookingContractStep_(gig, live, report); }],
     ['main calendar', function () { runPostBookingMainCalendarStep_(gig, live, report); }],

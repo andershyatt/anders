@@ -36,7 +36,9 @@
   .error { color: #b3261e; font-size: 13px; margin-top: 6px; display: none; }
   .field.invalid .error { display: block; }
   .field.invalid input, .field.invalid select { border-bottom-color: #b3261e; }
-  .actions { display: flex; justify-content: flex-end; }
+  .actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+  .send-hint { margin: 0; font-size: 13px; color: #555; text-align: right; max-width: 100%; }
+  .send-hint[hidden] { display: none; }
   button.send { background: #cfe0b8; color: #fff; border: 0; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 12px 22px; font-size: 15px; cursor: not-allowed; }
   button.send.ready { background: #1da356; cursor: pointer; }
   .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
@@ -232,6 +234,7 @@
       <select id="heard_about" name="heard_about" required>
       <option value="">Select an option</option>
         <option>Internet research</option>
+        <option>Google</option>
         <option>Terrain</option>
         <option>HollyHedge Estate</option>
         <option>The Farm Bakery and Events</option>
@@ -259,7 +262,10 @@
     <div class="hp" aria-hidden="true"><label>Leave this empty <input id="website" type="text" name="website" tabindex="-1" autocomplete="off" /></label></div>
 
     <p class="status err hidden" id="form-error" role="alert"></p>
-    <div class="actions"><button class="send" type="submit" id="send" disabled>Send</button></div>
+    <div class="actions">
+      <p class="send-hint" id="send-hint" hidden></p>
+      <button class="send" type="submit" id="send" disabled>Send</button>
+    </div>
     </div>
   </form>
 
@@ -354,7 +360,40 @@
   }
   function emailOk(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
   function ready() { return (quick || type() !== '') && requiredFields().every(function (n) { return val(n) !== ''; }) && emailOk(val(quick ? 'quick_email' : 'email')); }
-  function refresh() { var ok = ready(); send.disabled = !ok; send.classList.toggle('ready', ok); }
+  var FIELD_LABELS = {
+    event_type: 'event type',
+    partner1_full_name: 'your name',
+    partner2_full_name: "your partner's name",
+    full_name: 'full name',
+    email: 'email address',
+    event_date: 'event date',
+    event_location: 'event location',
+    venue_address: 'address',
+    guest_count: 'guest count',
+    services: 'at least one service',
+    heard_about: 'how you heard about Anders',
+    quick_name: 'name',
+    quick_email: 'email address',
+    quick_message_text: 'message'
+  };
+  function missingHint() {
+    var missing = requiredFields().filter(function (n) {
+      return val(n) === '' || ((n === 'email' || n === 'quick_email') && val(n) !== '' && !emailOk(val(n)));
+    }).map(function (n) { return FIELD_LABELS[n] || n; });
+    if (!missing.length) return '';
+    if (missing.length === 1) return 'Add your ' + missing[0] + ' to send.';
+    return 'Still needed: ' + missing.slice(0, -1).join(', ') + ', and ' + missing[missing.length - 1] + '.';
+  }
+  function refresh() {
+    var ok = ready();
+    send.disabled = !ok;
+    send.classList.toggle('ready', ok);
+    var hintEl = document.getElementById('send-hint');
+    if (!hintEl) return;
+    var show = !ok && (quick || type() !== '');
+    hintEl.hidden = !show;
+    hintEl.textContent = show ? missingHint() : '';
+  }
   function fieldFor(n) {
     return form.querySelector('[data-name="' + (n === 'quick_message_text' ? 'quick_message' : n) + '"]');
   }
@@ -571,7 +610,9 @@
     if (!check()) return;
     formError.classList.add('hidden');
     send.disabled = true;
-    send.textContent = 'Sending';
+    send.textContent = 'Sending your inquiry…';
+    var hintEl = document.getElementById('send-hint');
+    if (hintEl) { hintEl.hidden = true; hintEl.textContent = ''; }
     fetch(SUBMIT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -606,7 +647,15 @@
     var current = sel.value;
     sel.innerHTML = '';
     var first = document.createElement('option'); first.value = ''; first.textContent = 'Select an option'; sel.appendChild(first);
-    options.forEach(function (o) { var op = document.createElement('option'); op.textContent = String(o); sel.appendChild(op); });
+    var list = options.slice();
+    if (!list.some(function (o) { return String(o).toLowerCase() === 'google'; })) {
+      var at = 0;
+      for (var i = 0; i < list.length; i++) {
+        if (String(list[i]).toLowerCase() === 'internet research') { at = i + 1; break; }
+      }
+      list.splice(at, 0, 'Google');
+    }
+    list.forEach(function (o) { var op = document.createElement('option'); op.textContent = String(o); sel.appendChild(op); });
     sel.value = current;
   }
 
