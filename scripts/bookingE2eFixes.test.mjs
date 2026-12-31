@@ -222,7 +222,11 @@ test('first payment email includes the full retainer, one 1% ACH mention, and th
   })
   assert.match(bodies.text, /Your retainer is \$2,000, and you can save 1% by paying with bank transfer \(ACH\)\./)
   assert.match(bodies.text, /The remaining balance of \$3,000 is due upon signing\./)
-  assert.equal(bodies.text.includes('You can pay by bank transfer (ACH), or by card or Apple Pay.'), true)
+  assert.equal(bodies.text.includes('You can pay by bank transfer, card, or Apple Pay.'), true)
+  assert.equal(bodies.text.includes('You can pay by bank transfer (ACH)'), false)
+  assert.equal(bodies.html.includes('You can pay by bank transfer, card, or Apple Pay.'), true)
+  assert.equal((bodies.text.match(/bank transfer \(ACH\)/g) || []).length, 1)
+  assert.equal((bodies.html.match(/bank transfer \(ACH\)/g) || []).length, 1)
   assert.equal(bodies.text.includes('$1,980'), false)
   assert.equal(bodies.html.includes('$1,980'), false)
   assert.equal((bodies.text.match(/1%/g) || []).length, 1)
@@ -238,7 +242,96 @@ test('force majeure replacement text is the approved clause', () => {
   const api = loadApi()
   assert.equal(
     api.CONTRACT_FORCE_MAJEURE_TEXT,
-    'Payments are non-refundable. However, if the event cannot take place because of a Force Majeure event, all payments made will be credited toward a rescheduled date within 12 months of the original date, subject to availability.',
+    'A Force Majeure event is any event beyond either party\'s reasonable control that makes the event impossible, unsafe, or unlawful to hold, such as severe weather, natural disaster, fire, flood, epidemic or pandemic, government order, war, terrorism, or civil unrest. Payments are non-refundable. However, if the event cannot take place because of a Force Majeure event, all payments made will be credited toward a rescheduled date within 12 months of the original date, subject to availability.',
   )
   assert.equal(source.includes('contractReplaceForceMajeure_(body)'), true)
+})
+
+function bindBrochureLead(api, { leadError = false } = {}) {
+  const leadWrites = []
+  const coupleWrites = []
+  const logs = []
+  api.Logger = { log(message) { logs.push(String(message)) } }
+  api.findCouple_ = () => ({
+    row: 2,
+    token: 'tok-jack',
+    names: 'Jack Prine & Sally Pine',
+    date: '2027-01-11',
+    bookingStatus: 'Brochure sent',
+  })
+  api.leadRowsByToken_ = () => ({ 'tok-jack': { stage: 'Brochure sent' } })
+  api.couplesSheet_ = () => ({
+    getRange() {
+      return {
+        setNumberFormat() {},
+        setValue(value) {
+          coupleWrites.push(value)
+        },
+      }
+    },
+  })
+  api.headerRow_ = () => ['Booking status', 'Stage date']
+  api.brochurePut_ = (_sh, _headers, _row, name, value) => {
+    coupleWrites.push({ name, value })
+  }
+  api.leadSheet_ = () => {
+    if (leadError) throw new Error('lead sheet unavailable')
+    return { name: 'Data' }
+  }
+  api.ensureLeadHeaders_ = () => ['Stage', 'Stage date', 'Pipeline token']
+  api.findLeadRow_ = (_sh, _headers, token, names, date) => {
+    assert.equal(token, 'tok-jack')
+    assert.equal(names, 'Jack Prine & Sally Pine')
+    assert.equal(date, '2027-01-11')
+    return 4
+  }
+  api.putLeadCell_ = (_sh, _headers, row, name, value) => {
+    leadWrites.push({ row, name, value })
+  }
+  return { leadWrites, coupleWrites, logs }
+}
+
+test('brochure submit updates Lead tracking to Brochure submitted in the same request', () => {
+  const api = loadApi()
+  const bound = bindBrochureLead(api)
+  let queuedWork = 0
+  api.runBrochureSelectionWork_ = () => {
+    queuedWork += 1
+    return { ok: true }
+  }
+
+  const result = api.brochureSelection_({
+    email: 'jack@example.com',
+    token: 'tok-jack',
+    coupleNames: 'Jack Prine & Sally Pine',
+    eventDate: '2027-01-11',
+  })
+
+  assert.equal(result.ok, true)
+  assert.equal(result.queued, true)
+  assert.equal(queuedWork, 0)
+  assert.equal(
+    bound.leadWrites.some((write) => write.row === 4 && write.name === 'Stage' && write.value === 'Brochure submitted'),
+    true,
+  )
+  assert.equal(
+    bound.coupleWrites.some((write) => write.name === 'Booking status' && write.value === 'Brochure submitted'),
+    true,
+  )
+  assert.equal(source.includes('findLeadRow_(sh, headers, token, names, date)'), true)
+  assert.equal(source.includes('markBrochureSubmittedOnLeadTracking_(body)'), true)
+})
+
+test('brochure submit still succeeds when the Lead tracking write fails', () => {
+  const api = loadApi()
+  const bound = bindBrochureLead(api, { leadError: true })
+  const result = api.brochureSelection_({
+    email: 'jack@example.com',
+    token: 'tok-jack',
+    coupleNames: 'Jack Prine & Sally Pine',
+    eventDate: '2027-01-11',
+  })
+  assert.equal(result.ok, true)
+  assert.equal(result.queued, true)
+  assert.equal(bound.logs.some((line) => line.includes('Lead tracking update failed') && line.includes('lead sheet unavailable')), true)
 })

@@ -47,14 +47,14 @@ const api = loadApi()
 
 function plannerText(wedding) {
   return wedding
-    ? 'Here is the link to your wedding music planning page: ' + PLANNER_URL + '.' + PLANNER_REST_WEDDING
-    : 'Here is the link to your event music planning page: ' + PLANNER_URL + '.' + PLANNER_REST_EVENT
+    ? 'Here is the link to your planner, your wedding music planning page: ' + PLANNER_URL + '.' + PLANNER_REST_WEDDING
+    : 'Here is the link to your planner, your event music planning page: ' + PLANNER_URL + '.' + PLANNER_REST_EVENT
 }
 
 function plannerHtml(wedding) {
   return wedding
-    ? '<a href="' + PLANNER_URL + '">HERE</a> is the link to your wedding music planning page.' + PLANNER_REST_WEDDING
-    : '<a href="' + PLANNER_URL + '">HERE</a> is the link to your event music planning page.' + PLANNER_REST_EVENT
+    ? 'Here is the link to <a href="' + PLANNER_URL + '">your planner</a>, your wedding music planning page.' + PLANNER_REST_WEDDING
+    : 'Here is the link to <a href="' + PLANNER_URL + '">your planner</a>, your event music planning page.' + PLANNER_REST_EVENT
 }
 
 function expectedBodies({ greeting, htmlGreeting, wedding, thanks }) {
@@ -100,10 +100,12 @@ function assertDraft(actual, expected) {
   assert.equal(/honeybook/i.test(actual.html), false)
   assert.equal(actual.text.includes(CALL_URL), true)
   assert.equal(actual.html.includes(CALL_URL), true)
-  assert.equal(actual.html.includes('<a href="' + PLANNER_URL + '">HERE</a>'), true)
+  assert.equal(actual.html.includes('<a href="' + PLANNER_URL + '">your planner</a>'), true)
+  assert.equal(actual.html.includes('>HERE</a>'), false)
+  assert.equal(actual.text.includes('HERE'), false)
 }
 
-test('wedding retainer draft uses the new copy, planner HERE link, and Planning Call URL', () => {
+test('wedding retainer draft uses the new copy, planner link, and Planning Call URL', () => {
   const bodies = api.retainerReceivedDraftBodies_('Al Green & Kat Preen', 'couple-token')
   assertDraft(
     bodies,
