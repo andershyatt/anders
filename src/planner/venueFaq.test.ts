@@ -2,11 +2,16 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   TEAM_DIETARY,
+  VENUE_FAQ_INTRO,
   arrivalAnswer,
   arrivalTimeLabel,
   dietaryLinesForTeam,
   venueFaqAnswers,
 } from './venueFaq.ts'
+
+test('venue FAQ intro uses the couple-facing share line', () => {
+  assert.equal(VENUE_FAQ_INTRO, 'If they ask about any of these subjects, you can share these answers.')
+})
 
 test('dietary notes stay in one editable constant', () => {
   assert.deepEqual(

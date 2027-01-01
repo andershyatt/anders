@@ -20,7 +20,7 @@ export const TEAM_DIETARY: ReadonlyArray<{
 export const VENUE_FAQ_TITLE = 'Questions your venue or planner may ask'
 
 export const VENUE_FAQ_INTRO =
-  'If your venue or planner asks about us, you can share these answers.'
+  'If they ask about any of these subjects, you can share these answers.'
 
 export const COI_ANSWER =
   'Yes. We can provide a certificate of insurance on request, with the venue listed as additionally insured.'
