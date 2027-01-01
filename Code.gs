@@ -2668,6 +2668,7 @@ function coupleSummary_(get, txt, date) {
     leadSource: txt('Lead source'),
     referredBy: txt('Referred by'),
     brochureOpened: brochureOpenedOut_(get, txt),
+    tip: txt('Tip'),
     lockDays: String(get('Planner lock days') == null ? '' : get('Planner lock days')).trim(),
     totalFee: txt('Total fee'),
     totalPaid: yesFlag_(get('Total fee paid')),

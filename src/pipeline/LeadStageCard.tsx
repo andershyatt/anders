@@ -41,7 +41,7 @@ export default function LeadStageCard({
   const lines = leadCardLines(couple)
   return (
     <div className={`pipeline-lead-card${stage === 'Archive' ? ' is-archive' : ''}${collapsed ? ' is-collapsed' : ''}`}>
-      <span className={`pipeline-lead-card__stage is-${tone}`}>{stage}</span>
+      <span className={`pipeline-lead-card__stage ${tone}`}>{stage}</span>
       <h2>{coupleLabel(couple)}</h2>
       <p className="pipeline-lead-card__event">{eventLine(couple)}</p>
       <ul className="pipeline-lead-card__lines">

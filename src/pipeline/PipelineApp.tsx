@@ -44,7 +44,8 @@ import { prefetchBookedPlanners } from './prefetchPlanners'
 import { couplePlaylistName, playlistChoices, playlistSongCountLabel } from './songs'
 import type { PendingPlaylist, SpotifyPlaylistResult } from './spotify'
 import { stageOf, type BookingStage, type PipelineCouple, type PipelineDetail } from './types'
-import { LEAD_STAGES, isBookedGig, nextLeadStage, stageTone } from './leadStage'
+import { LEAD_STAGES, coupleLabel, formatLeadDate, isBookedGig, nextLeadStage, stageTone } from './leadStage'
+import { readCardToken, urlWithCard } from './cardRoute'
 import LeadStageCard from './LeadStageCard'
 import { useStandalone } from '../standalone'
 import ThemeToggle from '../lib/ThemeToggle'
@@ -266,11 +267,11 @@ export default function PipelineApp() {
   const addFormRef = useRef<HTMLFormElement>(null)
   const [spotifyReady, setSpotifyReady] = useState(spotifySessionReady)
   const [createdPlaylist, setCreatedPlaylist] = useState<SpotifyPlaylistResult | null>(null)
-  const [expandedCards, setExpandedCards] = useState<Set<string>>(() => {
-    if (fixture?.card === 'wedding' || fixture?.card === 'wedding-open') return new Set(['wedding-preview'])
-    if (fixture?.card === 'party') return new Set(['party-preview'])
-    return new Set()
-  })
+  const [openToken, setOpenToken] = useState(() => readCardToken(typeof window === 'undefined' ? '' : window.location.search))
+  const listScroll = useRef(0)
+  const pushedCard = useRef(false)
+  const openTokenRef = useRef(openToken)
+  openTokenRef.current = openToken
 
   const visible = useMemo(
     () => sortCouples(couples, activeStage === 'Completed' ? 'desc' : 'asc').filter((couple) => matchesStages(couple, activeStage)),
@@ -560,6 +561,63 @@ export default function PipelineApp() {
     for (const guard of dirty) guard.revert()
     return true
   }
+  function restoreListScroll() {
+    const top = listScroll.current
+    window.requestAnimationFrame(() => {
+      window.scrollTo(0, top)
+    })
+  }
+  function openCard(token: string) {
+    if (!token || token === openTokenRef.current) return
+    if (openTokenRef.current && !confirmLeave()) return
+    if (!openTokenRef.current) listScroll.current = window.scrollY
+    const next = urlWithCard(window.location.href, token)
+    if (openTokenRef.current) window.history.replaceState({ pipelineCard: token }, '', next)
+    else {
+      window.history.pushState({ pipelineCard: token }, '', next)
+      pushedCard.current = true
+    }
+    setOpenToken(token)
+    window.scrollTo(0, 0)
+  }
+  const closingCard = useRef(false)
+  const closeCardRef = useRef<(fromHistory?: boolean) => void>(() => undefined)
+  function finishClose() {
+    setOpenToken('')
+    pushedCard.current = false
+    restoreListScroll()
+  }
+  function closeCard(fromHistory = false) {
+    if (!openTokenRef.current) return
+    if (!fromHistory) {
+      if (!confirmLeave()) return
+      closingCard.current = true
+      if (pushedCard.current) {
+        window.history.back()
+        return
+      }
+      window.history.replaceState({}, '', urlWithCard(window.location.href, ''))
+      closingCard.current = false
+      finishClose()
+      return
+    }
+    if (closingCard.current) {
+      closingCard.current = false
+      finishClose()
+      return
+    }
+    const dirty = [...cardGuards.current.values()].filter((guard) => guard.dirty)
+    if (dirty.length > 0) {
+      if (!window.confirm('You have unsaved changes. Leave without saving?')) {
+        window.history.pushState({ pipelineCard: openTokenRef.current }, '', urlWithCard(window.location.href, openTokenRef.current))
+        pushedCard.current = true
+        return
+      }
+      for (const guard of dirty) guard.revert()
+    }
+    finishClose()
+  }
+  closeCardRef.current = closeCard
   function registerGuard(token: string, guard: { dirty: boolean; saving: boolean; revert: () => void } | null) {
     if (!guard) cardGuards.current.delete(token)
     else cardGuards.current.set(token, guard)
@@ -700,6 +758,38 @@ export default function PipelineApp() {
     }
   }, [activeStage])
 
+  useEffect(() => {
+    const token = readCardToken(window.location.search)
+    if (!token) return
+    const cardHref = urlWithCard(window.location.href, token)
+    const listHref = urlWithCard(window.location.href, '')
+    window.history.replaceState({ pipelineList: true }, '', listHref)
+    window.history.pushState({ pipelineCard: token }, '', cardHref)
+    pushedCard.current = true
+  }, [])
+
+  useEffect(() => {
+    const onPop = () => {
+      const token = readCardToken(window.location.search)
+      if (token) {
+        setOpenToken(token)
+        window.scrollTo(0, 0)
+        return
+      }
+      closeCardRef.current(true)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  useEffect(() => {
+    if (status !== 'ready' || !openToken) return
+    if (couples.some((couple) => couple.token === openToken)) return
+    if (copy === 'updating') return
+    setOpenToken('')
+    window.history.replaceState({}, '', urlWithCard(window.location.href, ''))
+  }, [status, openToken, couples, copy])
+
   async function withDetail(couple: PipelineCouple, task: (detail: PipelineDetail) => Promise<void>) {
     showNotice('')
     setError('')
@@ -712,7 +802,7 @@ export default function PipelineApp() {
   }
 
   return (
-    <div className="pipeline">
+    <div className={`pipeline${openToken ? ' is-card-open' : ''}`}>
       {createToast && (
         <div className={`pipeline-toast is-${createToast.kind}`} role={createToast.kind === 'error' ? 'alert' : 'status'}>
           <p>
@@ -736,6 +826,7 @@ export default function PipelineApp() {
           )}
         </div>
       )}
+      {!openToken && (
       <div className="pipeline-pin">
       <header className="pipeline-top">
         <div className="pipeline-brand">
@@ -820,6 +911,7 @@ export default function PipelineApp() {
         </p>
       )}
       </div>
+      )}
       <main className="pipeline-main">
         {status === 'gate' && (
           <form
@@ -1074,50 +1166,78 @@ export default function PipelineApp() {
                 )}
               </form>
             )}
-            <div className="pipeline-cards">
-              {visible.map((couple) => (
-                <CoupleCard
-                  key={couple.token}
-                  couple={couple}
-                  adminKey={key}
-                  spotifyReady={spotifyReady}
-                  onChange={(next) => setCouples((current) => current.map((item) => (item.token === next.token ? next : item)))}
-                  onSaved={rememberSavedCard}
-                  onReplace={(next) => {
-                    const previous = serverList.current.find((item) => item.token === next.token)
-                    const photo =
-                      next.photoKey && previous?.photoKey && next.photoKey !== previous.photoKey
-                        ? next.photo
-                        : keepCachedPhoto(next.photo, previous?.photo)
-                    const merged = { ...next, photo, photoKey: next.photoKey || previous?.photoKey }
-                    setCouples((current) => current.map((item) => (item.token === merged.token ? merged : item)))
-                    serverList.current = serverList.current.map((item) => (item.token === merged.token ? merged : item))
-                    if (!serverList.current.some((item) => item.token === merged.token)) serverList.current = [...serverList.current, merged]
-                    writePipelineCache(serverList.current)
-                  }}
-                  onRemove={(token) => setCouples((current) => current.filter((item) => item.token !== token))}
-                  onNotice={showNotice}
-                  onError={setError}
-                  onCreated={setCreatedPlaylist}
-                  run={withDetail}
-                  standalone={standalone}
-                  collapsed={!expandedCards.has(couple.token)}
-                  leadSources={leadSources}
-                  notebookOpen={fixture?.card === 'wedding-open'}
-                  onGuard={registerGuard}
-                  readOnly={copy === 'offline' || copy === 'unreachable'}
-                  onToggle={() =>
-                    setExpandedCards((current) => {
-                      const next = new Set(current)
-                      if (next.has(couple.token)) next.delete(couple.token)
-                      else next.add(couple.token)
-                      return next
-                    })
+            {(() => {
+              const openCouple = openToken ? couples.find((couple) => couple.token === openToken) : undefined
+              const cardProps = {
+                adminKey: key,
+                spotifyReady,
+                onChange: (next: PipelineCouple) => setCouples((current) => current.map((item) => (item.token === next.token ? next : item))),
+                onSaved: rememberSavedCard,
+                onReplace: (next: PipelineCouple) => {
+                  const previous = serverList.current.find((item) => item.token === next.token)
+                  const photo =
+                    next.photoKey && previous?.photoKey && next.photoKey !== previous.photoKey
+                      ? next.photo
+                      : keepCachedPhoto(next.photo, previous?.photo)
+                  const merged = { ...next, photo, photoKey: next.photoKey || previous?.photoKey }
+                  setCouples((current) => current.map((item) => (item.token === merged.token ? merged : item)))
+                  serverList.current = serverList.current.map((item) => (item.token === merged.token ? merged : item))
+                  if (!serverList.current.some((item) => item.token === merged.token)) serverList.current = [...serverList.current, merged]
+                  writePipelineCache(serverList.current)
+                },
+                onRemove: (token: string) => {
+                  setCouples((current) => current.filter((item) => item.token !== token))
+                  if (openTokenRef.current === token) {
+                    setOpenToken('')
+                    window.history.replaceState({}, '', urlWithCard(window.location.href, ''))
+                    restoreListScroll()
                   }
-                />
-              ))}
-            </div>
-            {visible.length === 0 && <p>No gigs in this view.</p>}
+                },
+                onNotice: showNotice,
+                onError: setError,
+                onCreated: setCreatedPlaylist,
+                run: withDetail,
+                standalone,
+                leadSources,
+                notebookOpen: fixture?.card === 'wedding-open',
+                onGuard: registerGuard,
+                readOnly: copy === 'offline' || copy === 'unreachable',
+              }
+              if (openToken && !openCouple) return <p>Opening card…</p>
+              if (openCouple) {
+                return (
+                  <div className="pipeline-cards">
+                    <CoupleCard
+                      key={openCouple.token}
+                      couple={openCouple}
+                      {...cardProps}
+                      collapsed={false}
+                      page
+                      onToggle={() => undefined}
+                      onBack={() => closeCard()}
+                    />
+                  </div>
+                )
+              }
+              return (
+                <>
+                  <div className="pipeline-cards">
+                    {visible.map((couple) => (
+                      <CoupleCard
+                        key={couple.token}
+                        couple={couple}
+                        {...cardProps}
+                        collapsed
+                        page={false}
+                        onToggle={() => openCard(couple.token)}
+                        onBack={() => undefined}
+                      />
+                    ))}
+                  </div>
+                  {visible.length === 0 && <p>No gigs in this view.</p>}
+                </>
+              )
+            })()}
             {createdPlaylist && (
               <div className="pipeline-dialog-backdrop" onClick={() => setCreatedPlaylist(null)}>
                 <div
@@ -1182,9 +1302,11 @@ function CoupleCard({
   run,
   standalone,
   collapsed,
+  page,
   leadSources,
   notebookOpen,
   onToggle,
+  onBack,
   onGuard,
   readOnly,
 }: {
@@ -1201,9 +1323,11 @@ function CoupleCard({
   run: (couple: PipelineCouple, task: (detail: PipelineDetail) => Promise<void>) => Promise<void>
   standalone: boolean
   collapsed: boolean
+  page: boolean
   leadSources: string[]
   notebookOpen: boolean
   onToggle: () => void
+  onBack: () => void
   onGuard: (token: string, guard: { dirty: boolean; saving: boolean; revert: () => void } | null) => void
   readOnly: boolean
 }) {
@@ -1295,10 +1419,7 @@ function CoupleCard({
   }
 
   function requestToggle() {
-    if (!collapsed && cardWarnsOnLeave(unsaved)) {
-      if (!window.confirm('This card has unsaved changes. Leave without saving?')) return
-      revert()
-    }
+    if (page) return
     onToggle()
   }
 
@@ -1674,12 +1795,12 @@ function CoupleCard({
 
   return (
     <article
-      className={`pipeline-card${collapsed ? ' is-collapsed' : ''}${notesOnly ? ' is-completed' : ''}${leadCard ? ' is-lead' : ''}${tone === 'Archive' ? ' is-archive' : ''}`}
-      role="button"
-      tabIndex={0}
-      aria-expanded={!collapsed}
+      className={`pipeline-card${collapsed ? ' is-collapsed' : ''}${page ? ' is-page' : ''}${notesOnly ? ' is-completed' : ''}${leadCard ? ' is-lead' : ''}${tone === 'Archive' ? ' is-archive' : ''}`}
+      role={page ? undefined : 'button'}
+      tabIndex={page ? undefined : 0}
+      aria-expanded={page ? undefined : !collapsed}
       onPointerDown={(event) => {
-        if (cardControl(event.target)) return
+        if (page || cardControl(event.target)) return
         cardPointer.current = { x: event.clientX, y: event.clientY, id: event.pointerId }
         cardMoved.current = false
       }}
@@ -1689,18 +1810,84 @@ function CoupleCard({
         if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) cardMoved.current = true
       }}
       onPointerUp={(event) => {
+        if (page) return
         const start = cardPointer.current
         cardPointer.current = null
         if (!start || event.pointerId !== start.id || cardMoved.current || cardControl(event.target)) return
         requestToggle()
       }}
       onKeyDown={(event) => {
-        if (cardControl(event.target)) return
+        if (page || cardControl(event.target)) return
         if (event.key !== 'Enter' && event.key !== ' ') return
         event.preventDefault()
         requestToggle()
       }}
     >
+      {page && (
+        <div className="pipeline-card-page__pin">
+          <div className="pipeline-card-page__top">
+            <button type="button" className="pipeline-card-page__back" onClick={onBack}>
+              Back
+            </button>
+            <div className="pipeline-card-page__who">
+              <h2>{coupleLabel(couple)}</h2>
+              <p>{formatLeadDate(couple.date) || 'Date TBD'}</p>
+            </div>
+          </div>
+          <div className="pipeline-actions">
+            <a
+              className="pipeline-open"
+              href={plannerLink(couple.token, true)}
+              {...(standalone ? {} : { target: '_blank', rel: 'noopener' })}
+            >
+              Open planner
+            </a>
+            <button
+              type="button"
+              className={!conflict && saveState === 'saved' && !unsaved ? 'gold is-saved' : 'gold'}
+              disabled={cardSaveDisabled({ readOnly, unsaved, saving: saveState === 'saving' })}
+              onClick={() => void saveCard()}
+            >
+              {cardSaveLabel(saveState, unsaved, conflict)}
+            </button>
+            <button
+              type="button"
+              aria-expanded={makeOpen}
+              aria-haspopup="menu"
+              disabled={readOnly}
+              onClick={() => {
+                setMakeOpen((current) => !current)
+                setMenu('')
+              }}
+            >
+              Make
+            </button>
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => {
+                const next = locked ? 'Unlocked' : ''
+                onChange({ ...couple, lockOverride: next })
+                void save({ lockOverride: next }).catch((reason: unknown) => onError(messageFor(reason)))
+              }}
+            >
+              {locked ? 'Unlock' : 'Lock'}
+            </button>
+            <button
+              type="button"
+              className="pipeline-delete"
+              disabled={readOnly || busy === 'delete'}
+              onClick={() => {
+                setSaveBeforeDelete(true)
+                setDeleteError('')
+                setConfirming(true)
+              }}
+            >
+              Delete
+            </button>
+          </div>
+        </div>
+      )}
       {leadCard ? (
         <>
           <LeadStageCard couple={couple} collapsed={collapsed} />
@@ -1790,6 +1977,7 @@ function CoupleCard({
             setPendingVenue((current) => (current && current.id === place.id ? { ...current, ...place } : place))
           }}
         />
+        {!page && (
         <div className="pipeline-actions">
           <a
             className="pipeline-open"
@@ -1842,6 +2030,7 @@ function CoupleCard({
             Delete
           </button>
         </div>
+        )}
         {saveState === 'error' && saveError && (
           <p className="pipeline-card-save-error" role="alert">
             {saveError}

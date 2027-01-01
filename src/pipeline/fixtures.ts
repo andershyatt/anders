@@ -75,6 +75,7 @@ export const FIXTURE_COUPLES: PipelineCouple[] = [
     leadSource: 'PSK (Pat & Sean Kelly)',
     referredBy: 'Pat & Sean Kelly',
     brochureOpened: '2026-12-31 14:15',
+    tip: '75',
     services: { live: true, dj: true, photobooth: true },
     team: 'Anders\nBen\nPhoto booth attendant',
     contractLink: 'https://example.com/contracts/jordan-sam',
@@ -120,6 +121,7 @@ export const FIXTURE_COUPLES: PipelineCouple[] = [
       'Crowd party rating': '8',
       'How late is the photographer scheduled?': 'Through the sparkler exit',
       Photographer: 'Northlight Photo',
+      'Wedding website': 'averyjordan.example.com',
       'Cocktail hour songs': JSON.stringify([
         { title: 'Lovely Day', artist: 'Bill Withers', artwork: '', mustPlay: true, note: '' },
         { title: 'September', artist: 'Earth, Wind & Fire', artwork: '', mustPlay: false, note: '' },
@@ -196,6 +198,7 @@ export const FIXTURE_COUPLES: PipelineCouple[] = [
     bookingStatus: 'Inquiry',
     leadSource: 'The Knot',
     clientEmail: 'jordan.sam@example.com',
+    clientPhone: '(215) 555-0142',
     stageDate: '2026-12-20',
     guestCount: '',
     services: { live: false, dj: false, photobooth: false },
@@ -299,7 +302,7 @@ export const FIXTURE_COUPLES: PipelineCouple[] = [
 
 export interface FixtureMode {
   add: '' | 'type' | 'wedding' | 'party'
-  card: '' | 'wedding' | 'wedding-open' | 'party'
+  card: string
   stage: string
 }
 
@@ -308,10 +311,11 @@ export function fixtureMode(): FixtureMode | null {
   const params = new URLSearchParams(window.location.search)
   if (params.get('fixture') !== '1') return null
   const add = params.get('add')
-  const card = params.get('card')
+  const card = params.get('card') ?? ''
+  const fixtureCard = card === 'wedding' || card === 'wedding-open' || card === 'party' ? card : ''
   return {
     add: add === 'type' || add === 'wedding' || add === 'party' ? add : '',
-    card: card === 'wedding' || card === 'wedding-open' || card === 'party' ? card : '',
+    card: fixtureCard || card,
     stage: params.get('stage') ?? '',
   }
 }

@@ -179,6 +179,7 @@ function coupleOf(value: unknown): PipelineCouple | null {
     leadSource: text(record.leadSource),
     referredBy: text(record.referredBy),
     brochureOpened: text(record.brochureOpened),
+    tip: text(record.tip),
     lockDays: text(record.lockDays),
     contractLink: text(record.contractLink),
     dateBooked: text(record.dateBooked),
