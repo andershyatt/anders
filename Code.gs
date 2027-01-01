@@ -2065,27 +2065,34 @@ function backfillShortLinks_() {
 }
 
 function resolveSlug_(slug) {
-  var needle = String(slug || '').trim().replace(/^\/+|\/+$/g, '').toLowerCase();
-  if (!/^\d{6}[a-z]+planner\d*$/.test(needle)) return json_({ ok: false, error: 'not_found' });
-  function findToken() {
-    var sh = couplesSheet_();
-    var headers = headerRow_(sh);
-    var col = headers.indexOf(SHORT_LINK_HEADER);
-    var tokenCol = headers.indexOf('Token');
-    if (col < 0 || tokenCol < 0 || sh.getLastRow() < 2) return '';
-    var values = sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getValues();
-    for (var i = 0; i < values.length; i++) {
-      if (String(values[i][col] || '').trim().toLowerCase() === needle) return String(values[i][tokenCol] || '').trim();
+  try {
+    var needle = String(slug || '').trim().replace(/^\/+|\/+$/g, '').toLowerCase();
+    if (!/^\d{6}[a-z]+planner\d*$/.test(needle)) return json_({ ok: false, error: 'not_found' });
+    function findToken() {
+      var sh = couplesSheet_();
+      var headers = headerRow_(sh);
+      var col = headers.indexOf(SHORT_LINK_HEADER);
+      var tokenCol = headers.indexOf('Token');
+      var last = sh.getLastRow();
+      if (col < 0 || tokenCol < 0 || last < 2) return '';
+      var rows = last - 1;
+      var slugs = sh.getRange(2, col + 1, rows, 1).getValues();
+      var tokens = sh.getRange(2, tokenCol + 1, rows, 1).getValues();
+      for (var i = 0; i < slugs.length; i++) {
+        if (String(slugs[i][0] || '').trim().toLowerCase() === needle) return String(tokens[i][0] || '').trim();
+      }
+      return '';
     }
-    return '';
+    var token = findToken();
+    if (!token) {
+      backfillShortLinks_();
+      token = findToken();
+    }
+    if (!token) return json_({ ok: false, error: 'not_found' });
+    return json_({ ok: true, token: token });
+  } catch (err) {
+    return json_({ ok: false, error: 'server_error' });
   }
-  var token = findToken();
-  if (!token) {
-    backfillShortLinks_();
-    token = findToken();
-  }
-  if (!token) return json_({ ok: false, error: 'not_found' });
-  return json_({ ok: true, token: token });
 }
 
 /* ---------- playlist import ---------- */
