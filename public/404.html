@@ -2,62 +2,126 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
     <title>Anders Hyatt Music</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@100..700&family=Open+Sans:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        background: #f8f7f4;
+        color: #1a1a1a;
+        font-family: "Open Sans", Arial, sans-serif;
+        font-size: 16px;
+        line-height: 1.55;
+      }
+      main {
+        max-width: 640px;
+        margin: 0 auto;
+        padding: 18vh 24px 48px;
+        text-align: center;
+      }
+      .brand {
+        margin: 0 0 18px;
+        font-family: "Josefin Sans", "Avenir Next", sans-serif;
+        font-weight: 400;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #243746;
+        font-size: 14px;
+      }
+      h1 {
+        margin: 0 0 16px;
+        font-family: "Josefin Sans", "Avenir Next", sans-serif;
+        font-weight: 340;
+        font-size: clamp(28px, 6vw, 42px);
+        line-height: 1.2;
+        color: #243746;
+      }
+      p { margin: 0 0 1em; }
+      .note { color: #555; }
+      a { color: #607234; }
+      button.try-again {
+        display: inline-block;
+        margin: 8px 0 22px;
+        padding: 0.7rem 1.5rem;
+        background: #243746;
+        color: #fff;
+        font-family: "Open Sans", Arial, sans-serif;
+        font-size: 14px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        border: 0;
+        border-radius: 2px;
+        cursor: pointer;
+      }
+      button.try-again:hover { background: #1b2c38; }
+      .fallback { padding: 24px; }
+      #opening, #problem { display: none; }
+      html.planner-slug #opening { display: block; }
+      html.planner-slug .fallback { display: none; }
+      html.planner-slug-failed #opening { display: none; }
+      html.planner-slug-failed #problem { display: block; }
+    </style>
     <script>
       (function () {
-        var pages = {
-          '/': true,
-          '/live-music': true,
-          '/duo-angella': true,
-          '/duo-ben': true,
-          '/trio': true,
-          '/song-list': true,
-          '/dj': true,
-          '/photo-booth': true,
-          '/connect': true,
-        }
-        var aliases = {
-          '/songlist': '/song-list/',
-          '/playlist': '/song-list/',
-          '/faq': '/live-music/#faq',
-          '/dj-faq': '/dj/#faq',
-          '/events': '/live-music/#events',
-          '/home': '/',
-        }
         var path = location.pathname.replace(/\/index\.html$/, '').replace(/\/+$/, '') || '/'
-        if (path === '/planner' || path.indexOf('/planner/') === 0) return
-        if (path === '/pipeline' || path.indexOf('/pipeline/') === 0) return
-        if (path === '/pay' || path.indexOf('/pay/') === 0) return
-        if (path === '/brochure' || path.indexOf('/brochure/') === 0) return
-        if (path === '/inquiry' || path.indexOf('/inquiry/') === 0) return
-        if (path === '/inquiry-review' || path.indexOf('/inquiry-review/') === 0) return
-        if (path === '/contact-form' || path.indexOf('/contact-form/') === 0) return
         var slug = path.replace(/^\//, '')
         if (/^\d{6}[A-Za-z]+Planner\d*$/i.test(slug)) {
-          fetch('https://script.google.com/macros/s/AKfycbweDhJdOC9RAn3TFy2G9ez4W0vyaMWF4MyNoyyE3KZvxLd0M8mZD-58X9ez9PqEf45GDQ/exec', {
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'resolveSlug', slug: slug }),
-          })
-            .then(function (response) { return response.json() })
-            .then(function (data) {
-              if (data && data.ok && data.token) location.replace('/planner/?c=' + encodeURIComponent(data.token))
-              else location.replace('/')
-            })
-            .catch(function () { location.replace('/') })
-          return
+          document.documentElement.classList.add('planner-slug')
+          document.title = 'Opening your planner… · Anders Hyatt Music'
         }
-        var target = aliases[path] || (pages[path] ? (path === '/' ? '/' : path + '/') : '/')
-        var meta = document.createElement('meta')
-        meta.httpEquiv = 'refresh'
-        meta.content = '0; url=' + target
-        document.head.appendChild(meta)
-        location.replace(target)
       })()
     </script>
   </head>
   <body>
-    <p><a href="/">Anders Hyatt Music</a></p>
+    <main id="opening">
+      <p class="brand">Anders Hyatt Music</p>
+      <h1>Opening your planner…</h1>
+    </main>
+    <main id="problem" hidden>
+      <p class="brand">Anders Hyatt Music</p>
+      <h1>We couldn't open your planner right now</h1>
+      <p>
+        <button type="button" class="try-again" id="try-again">Try again</button>
+      </p>
+      <p class="note">
+        If this keeps happening, reply to Anders's email or use the
+        <a href="https://andershyattmusic.com/contact-form/">contact form</a>.
+      </p>
+    </main>
+    <p class="fallback"><a href="/">Anders Hyatt Music</a></p>
+    <script src="/resolve-planner-slug.js"></script>
+    <script>
+      (function () {
+        var tryAgain = document.getElementById('try-again')
+        function run() {
+          if (!window.PlannerSlugResolve) {
+            document.documentElement.classList.add('planner-slug')
+            document.documentElement.classList.add('planner-slug-failed')
+            var opening = document.getElementById('opening')
+            var problem = document.getElementById('problem')
+            if (opening) opening.hidden = true
+            if (problem) problem.hidden = false
+            return
+          }
+          window.PlannerSlugResolve.start()
+        }
+        if (tryAgain) {
+          tryAgain.addEventListener('click', function () {
+            run()
+          })
+        }
+        run()
+      })()
+    </script>
   </body>
 </html>
