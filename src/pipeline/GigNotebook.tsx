@@ -41,6 +41,9 @@ import type { SongMomentRow } from '../planner/songLine'
 import { formatUpdatedStamp } from '../lib/timestamps'
 import LeadSourceSelect from './LeadSourceSelect'
 import { commitCoupleNames, coupleFirstNames, coupleNamesInputValue, partnerFullNameInput } from './coupleNames'
+import { mailtoHref, smsHref, telHref } from './contactLinks'
+import { formatTip } from './tip'
+import { websiteHref } from './websiteLink'
 import type { PipelineCouple } from './types'
 
 const NotebookReadOnly = createContext(false)
@@ -124,6 +127,10 @@ export default function GigNotebook({
   const pdfNote = timelineNote(fields)
   const referredBy = (couple.referredBy ?? '').trim()
   const brochureOpened = formatUpdatedStamp(couple.brochureOpened)
+  const tipLabel = formatTip(couple.tip)
+  const emailHref = mailtoHref(couple.clientEmail)
+  const callHref = telHref(couple.clientPhone)
+  const textHref = smsHref(couple.clientPhone)
 
   function patch(next: Partial<PipelineCouple>, save: NotebookPatch) {
     if (readOnly) return
@@ -344,6 +351,13 @@ export default function GigNotebook({
               readOnly={readOnly}
               onChange={(event) => changeField({ clientEmail: event.target.value })}
             />
+            {emailHref && (
+              <div className="pipeline-contact-actions">
+                <a className="pipeline-contact-btn" href={emailHref}>
+                  Email
+                </a>
+              </div>
+            )}
           </div>
           <div>
             <label htmlFor={`phone-${couple.token}`}>Client phone</label>
@@ -356,6 +370,16 @@ export default function GigNotebook({
               readOnly={readOnly}
               onChange={(event) => changeField({ clientPhone: event.target.value })}
             />
+            {callHref && (
+              <div className="pipeline-contact-actions">
+                <a className="pipeline-contact-btn" href={callHref}>
+                  Call
+                </a>
+                <a className="pipeline-contact-btn" href={textHref}>
+                  Text
+                </a>
+              </div>
+            )}
           </div>
         </div>
         <MoneyRow
@@ -397,6 +421,11 @@ export default function GigNotebook({
           onAmount={(balance) => changeField({ balance })}
           onPaid={(balancePaid) => patch({ balancePaid }, { balancePaid })}
         />
+        {tipLabel && (
+          <p className="pipeline-note pipeline-tip">
+            Tip {tipLabel}
+          </p>
+        )}
         {(() => {
           const due = formatBalanceDueDate(
             resolvedBalanceDue(couple.balanceDueDate, couple.date, couple.eventType || couple.gigType),
@@ -822,7 +851,15 @@ function ReadRows({ rows, empty }: { rows: Array<{ label: string; value: string 
       {rows.map((row) => (
         <div key={`${row.label}-${row.value}`}>
           {row.label && <dt>{row.label}</dt>}
-          <dd>{row.value}</dd>
+          <dd>
+            {row.label === 'Wedding website' && websiteHref(row.value) ? (
+              <a href={websiteHref(row.value)} target="_blank" rel="noopener noreferrer">
+                {row.value}
+              </a>
+            ) : (
+              row.value
+            )}
+          </dd>
         </div>
       ))}
     </dl>

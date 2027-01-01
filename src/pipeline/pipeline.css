@@ -230,21 +230,69 @@ body {
   padding: 0.4rem 0.55rem;
 }
 
-.pipeline-stage__menu button.booked {
-  background: #d5debe;
+.pipeline-stage__menu button.inquiry,
+.pipeline-filters button.is-on.inquiry,
+.pipeline-pill.inquiry,
+.pipeline-lead-card__stage.inquiry {
+  background: #cfe0f5;
+  border-color: #2b5f96;
+  color: #1b334d;
 }
 
-.pipeline-stage__menu button.pending {
+.pipeline-stage__menu button.follow-up,
+.pipeline-filters button.is-on.follow-up,
+.pipeline-pill.follow-up,
+.pipeline-lead-card__stage.follow-up {
   background: #f6e3b0;
+  border-color: #8a5a12;
+  color: #292929;
 }
 
-.pipeline-stage__menu button.done {
+.pipeline-stage__menu button.brochure-sent,
+.pipeline-filters button.is-on.brochure-sent,
+.pipeline-pill.brochure-sent,
+.pipeline-lead-card__stage.brochure-sent {
+  background: #f8d4b8;
+  border-color: #a05620;
+  color: #3d2414;
+}
+
+.pipeline-stage__menu button.brochure-submitted,
+.pipeline-filters button.is-on.brochure-submitted,
+.pipeline-pill.brochure-submitted,
+.pipeline-lead-card__stage.brochure-submitted {
+  background: #c5e6dc;
+  border-color: #1f6b58;
+  color: #163d34;
+}
+
+.pipeline-stage__menu button.contract-sent,
+.pipeline-filters button.is-on.contract-sent,
+.pipeline-pill.contract-sent,
+.pipeline-lead-card__stage.contract-sent {
+  background: #e2d0ef;
+  border-color: #6a3d8a;
+  color: #3a2450;
+}
+
+.pipeline-stage__menu button.booked,
+.pipeline-lead-card__stage.booked {
+  background: #d5debe;
+  border-color: #607234;
+  color: #292929;
+}
+
+.pipeline-stage__menu button.done,
+.pipeline-lead-card__stage.done {
   background: #e8d9cc;
+  border-color: #6b5344;
+  color: #292929;
 }
 
 .pipeline-stage__menu button.archive,
 .pipeline-filters button.is-on.archive,
-.pipeline-pill.archive {
+.pipeline-pill.archive,
+.pipeline-lead-card__stage.archive {
   background: #efe6d6;
   border-color: #8a7a62;
   color: #292929;
@@ -274,12 +322,6 @@ body {
 .pipeline-filters button.is-on.booked {
   background: #d5debe;
   border-color: #607234;
-  color: #292929;
-}
-
-.pipeline-filters button.is-on.pending {
-  background: #f6e3b0;
-  border-color: #8a5a12;
   color: #292929;
 }
 
@@ -826,12 +868,6 @@ body {
   color: #292929;
 }
 
-.pipeline-pill.pending {
-  background: #f6e3b0;
-  border-color: #8a5a12;
-  color: #292929;
-}
-
 .pipeline-pill.done {
   background: #e8d9cc;
   border-color: #6b5344;
@@ -860,6 +896,7 @@ body {
   display: inline-block;
   margin-bottom: 0.2rem;
   padding: 0.08rem 0.45rem;
+  border: 1px solid #948c84;
   border-radius: 999px;
   background: var(--pipeline-stage-bg);
   color: var(--pipeline-stage-text);
@@ -1731,23 +1768,62 @@ html[data-theme='dark'] .pipeline-stage__menu button.booked,
 html[data-theme='dark'] .pipeline-filters button.is-on.booked,
 html[data-theme='dark'] .pipeline-pill.booked,
 html[data-theme='dark'] .pipeline-pill-menu button.booked,
+html[data-theme='dark'] .pipeline-lead-card__stage.booked,
 html[data-theme='dark'] .pipeline-service-toggles button.is-on {
   background: #3d4a32;
   border-color: #8aa35a;
   color: #f4efe6;
 }
 
-html[data-theme='dark'] .pipeline-stage__menu button.pending,
-html[data-theme='dark'] .pipeline-filters button.is-on.pending,
-html[data-theme='dark'] .pipeline-pill.pending {
+html[data-theme='dark'] .pipeline-stage__menu button.inquiry,
+html[data-theme='dark'] .pipeline-filters button.is-on.inquiry,
+html[data-theme='dark'] .pipeline-pill.inquiry,
+html[data-theme='dark'] .pipeline-lead-card__stage.inquiry {
+  background: #24384c;
+  border-color: #7eadd6;
+  color: #e4eef8;
+}
+
+html[data-theme='dark'] .pipeline-stage__menu button.follow-up,
+html[data-theme='dark'] .pipeline-filters button.is-on.follow-up,
+html[data-theme='dark'] .pipeline-pill.follow-up,
+html[data-theme='dark'] .pipeline-lead-card__stage.follow-up {
   background: #5a4a28;
   border-color: #c4a24a;
   color: #f3e6c4;
 }
 
+html[data-theme='dark'] .pipeline-stage__menu button.brochure-sent,
+html[data-theme='dark'] .pipeline-filters button.is-on.brochure-sent,
+html[data-theme='dark'] .pipeline-pill.brochure-sent,
+html[data-theme='dark'] .pipeline-lead-card__stage.brochure-sent {
+  background: #4a3224;
+  border-color: #d4925a;
+  color: #f6e4d0;
+}
+
+html[data-theme='dark'] .pipeline-stage__menu button.brochure-submitted,
+html[data-theme='dark'] .pipeline-filters button.is-on.brochure-submitted,
+html[data-theme='dark'] .pipeline-pill.brochure-submitted,
+html[data-theme='dark'] .pipeline-lead-card__stage.brochure-submitted {
+  background: #1f3d36;
+  border-color: #6cb8a4;
+  color: #d8f0ea;
+}
+
+html[data-theme='dark'] .pipeline-stage__menu button.contract-sent,
+html[data-theme='dark'] .pipeline-filters button.is-on.contract-sent,
+html[data-theme='dark'] .pipeline-pill.contract-sent,
+html[data-theme='dark'] .pipeline-lead-card__stage.contract-sent {
+  background: #3a2c48;
+  border-color: #b48ad0;
+  color: #efe4f6;
+}
+
 html[data-theme='dark'] .pipeline-stage__menu button.done,
 html[data-theme='dark'] .pipeline-filters button.is-on.done,
-html[data-theme='dark'] .pipeline-pill.done {
+html[data-theme='dark'] .pipeline-pill.done,
+html[data-theme='dark'] .pipeline-lead-card__stage.done {
   background: #4a3c34;
   border-color: #c4a890;
   color: #f4efe6;
@@ -1756,6 +1832,7 @@ html[data-theme='dark'] .pipeline-pill.done {
 html[data-theme='dark'] .pipeline-stage__menu button.archive,
 html[data-theme='dark'] .pipeline-filters button.is-on.archive,
 html[data-theme='dark'] .pipeline-pill.archive,
+html[data-theme='dark'] .pipeline-lead-card__stage.archive,
 html[data-theme='dark'] .pipeline-card.is-archive {
   background: #3a342c;
   border-color: #8a7a62;
@@ -1933,4 +2010,109 @@ html[data-theme='dark'] .pipeline-actions button.is-saved:disabled:hover {
   border-color: #8aa35a;
   background: #3d6b34;
   color: #f4efe6;
+}
+
+.pipeline-contact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+.pipeline-contact-btn {
+  display: inline-block;
+  border: 1px solid #948c84;
+  border-radius: 999px;
+  background: #fffdf8;
+  color: #292929;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 0.22rem 0.6rem;
+  text-decoration: none;
+}
+
+.pipeline-tip {
+  font-weight: 700;
+}
+
+.pipeline-readout a {
+  color: #4e5d2a;
+  text-decoration: underline;
+}
+
+.pipeline-card.is-page {
+  cursor: default;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.pipeline-card-page__pin {
+  position: sticky;
+  top: 0;
+  z-index: 7;
+  display: grid;
+  gap: 0.55rem;
+  margin: 0 0 0.75rem;
+  padding: calc(0.65rem + env(safe-area-inset-top)) 0 0.7rem;
+  background: #f8f7f4;
+}
+
+.pipeline-card-page__top {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+}
+
+.pipeline-card-page__back {
+  flex: 0 0 auto;
+  border: 1px solid #948c84;
+  border-radius: 999px;
+  background: #fffdf8;
+  color: #292929;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 0.35rem 0.8rem;
+  cursor: pointer;
+}
+
+.pipeline-card-page__who {
+  min-width: 0;
+}
+
+.pipeline-card-page__who h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.2;
+}
+
+.pipeline-card-page__who p {
+  margin: 0.15rem 0 0;
+  color: #5d626b;
+  font-size: 14px;
+}
+
+.pipeline-card-page__pin .pipeline-actions {
+  padding-bottom: 0.1rem;
+}
+
+html[data-theme='dark'] .pipeline-contact-btn,
+html[data-theme='dark'] .pipeline-card-page__back {
+  background: #2a2521;
+  color: #f4efe6;
+  border-color: #6f675e;
+}
+
+html[data-theme='dark'] .pipeline-card-page__pin {
+  background: #1c1916;
+}
+
+html[data-theme='dark'] .pipeline-card-page__who p {
+  color: #c4bbb0;
+}
+
+html[data-theme='dark'] .pipeline-readout a {
+  color: #c5d4a0;
 }
