@@ -73,6 +73,7 @@ import {
   processionalId,
   processionalTitle,
   parentDanceFormatOptions,
+  WEDDING_WEBSITE_FIELD,
   type BookedServices,
   type PlannerBasics,
   type PlannerField,
@@ -118,6 +119,8 @@ import {
 } from './repertoire'
 import SongField from './SongField'
 import WelcomeInfo from './WelcomeInfo'
+import VenueFaq from './VenueFaq'
+import { weddingWebsiteHref } from './weddingWebsite'
 import { LearnLiveProvider } from './LearnLiveOffer'
 import { type LearnLivePick } from './learnLiveContext'
 import { LEARN_LIVE_FIELD, LEARN_LIVE_LIMIT, learnRequestsClosed, parseLearnLive, requestForMoment, serializeLearnLive, syncLearnLiveNotes } from './learnLive'
@@ -866,20 +869,30 @@ function FieldControl({
     )
   }
 
+  const websiteHref = field.key === WEDDING_WEBSITE_FIELD ? weddingWebsiteHref(value) : null
   return (
-    <label className="planner-field" htmlFor={id}>
-      {!field.hideLabel && <span>{field.label}</span>}
-      {field.help && <p className="planner-field__help">{field.help}</p>}
-      <input
-        id={id}
-        type="text"
-        value={value}
-        placeholder={field.placeholder}
-        aria-label={field.hideLabel ? field.label : undefined}
-        autoComplete="off"
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </label>
+    <div>
+      <label className="planner-field" htmlFor={id}>
+        {!field.hideLabel && <span>{field.label}</span>}
+        {field.help && <p className="planner-field__help">{field.help}</p>}
+        <input
+          id={id}
+          type="text"
+          value={value}
+          placeholder={field.placeholder}
+          aria-label={field.hideLabel ? field.label : undefined}
+          autoComplete="off"
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </label>
+      {websiteHref && (
+        <p className="planner-website-link">
+          <a href={websiteHref} target="_blank" rel="noopener noreferrer">
+            Open wedding website
+          </a>
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -1772,6 +1785,7 @@ export default function PlannerApp() {
                         </ul>
                       </section>
                     )}
+                    <VenueFaq eventType={basics.eventType || gigType} startTime={basics.startTime} team={basics.booked} />
                     </>
                   )}
                   {section.id === 'photo-booth' && (

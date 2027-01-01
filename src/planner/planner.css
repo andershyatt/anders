@@ -1879,6 +1879,71 @@
   line-height: 1.4;
 }
 
+.planner-venue-faq {
+  margin: 1rem 0 0;
+  padding: 0.9rem 1rem 1rem;
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+}
+
+.planner-venue-faq h3 {
+  margin: 0 0 0.45rem;
+  color: var(--color-accent-dark);
+  font-family: var(--font-nav);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.planner-venue-faq__intro {
+  margin: 0 0 0.85rem;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.planner-venue-faq dl {
+  margin: 0;
+}
+
+.planner-venue-faq dl > div {
+  padding: 0.7rem 0;
+  border-top: 1px solid #e4dfd2;
+}
+
+.planner-venue-faq dt {
+  margin: 0 0 0.25rem;
+  color: var(--color-muted);
+  font-family: var(--font-nav);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.planner-venue-faq dd {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.planner-venue-faq ul {
+  margin: 0;
+  padding: 0 0 0 1.1rem;
+}
+
+.planner-venue-faq li {
+  margin: 0.15rem 0;
+}
+
+.planner-website-link {
+  margin: -0.35rem 0 0.95rem;
+}
+
+.planner-website-link a {
+  font-weight: 700;
+}
+
 .planner-savebar {
   position: fixed;
   left: 0;
@@ -3187,8 +3252,18 @@ html[data-theme='dark'] .planner-team {
   background: #2a2622;
 }
 
-html[data-theme='dark'] .planner-team h3 {
+html[data-theme='dark'] .planner-team h3,
+html[data-theme='dark'] .planner-venue-faq h3 {
   color: #f4efe6;
+}
+
+html[data-theme='dark'] .planner-venue-faq {
+  background: #2a2622;
+  border-color: #4a433c;
+}
+
+html[data-theme='dark'] .planner-venue-faq dl > div {
+  border-color: #4a433c;
 }
 
 html[data-theme='dark'] .planner-contract h3,
