@@ -2732,6 +2732,7 @@ function adminCouple_(token) {
   var fields = plannerFieldsFor_(couple.token);
   var summary = coupleSummary_(get, txt, couple.date);
   summary.photo = '';
+  summary.photoKey = photoKey_(fields[PHOTO_FIELD] || '');
   return json_({ ok: true, couple: summary, fields: fields });
 }
 
@@ -3349,10 +3350,11 @@ function listThumb_(url) {
     var m = /\/d\/([\w-]{10,})/.exec(String(url || '')) || /[?&]id=([\w-]{10,})/.exec(String(url || ''));
     if (!m) return '';
     var file = DriveApp.getFileById(m[1]);
+    var type = String(file.getMimeType() || '');
+    // Original first when it can be inlined, so a 501px source is not replaced by a 160px Drive thumb.
+    if (file.getSize() > 0 && file.getSize() <= PHOTO_INLINE_MAX && !/heic|heif/i.test(type)) return dataUrl_(file.getBlob());
     var wide = wideThumbDataUrl_(file);
     if (wide) return wide;
-    var type = String(file.getMimeType() || '');
-    if (file.getSize() > 0 && file.getSize() <= PHOTO_INLINE_MAX && !/heic|heif/i.test(type)) return dataUrl_(file.getBlob());
     return thumbDataUrl_(file) || '';
   } catch (e) {
     return '';
@@ -9406,6 +9408,9 @@ function syncCachePull() {
       cacheLog_('syncCachePull skipped: a Pipeline card save just ran');
       return;
     }
+    try { linkPlanningCallNotes_(); } catch (notesErr) {
+      cacheLog_('planning call notes failed: ' + (notesErr && notesErr.message ? notesErr.message : notesErr));
+    }
     triggerFullCachePull_();
   } catch (err) {
     cacheLog_('syncCachePull failed: ' + (err && err.message ? err.message : err));
@@ -9560,6 +9565,433 @@ function installCacheSyncTriggers() {
   }
   cacheLog_('Installed onSheetEditSyncCache for Planner, Lead sources, and Lead tracking.');
   cacheLog_('Installed syncCachePull to run every 5 minutes.');
+}
+
+/* ---------- Planning call Gemini notes ---------- */
+
+var PLANNING_CALL_NOTES_SEED_ID = '1tCecg5vaC14mgqsg5nxFF09EpWR-5quULG9RhECNZzY';
+var PLANNING_CALL_NOTES_SEED_KEY = 'planningCallNotesSeed';
+var PLANNING_CALL_NOTES_STATE_PREFIX = 'planningCallNotes:';
+var PLANNING_CALL_NOTES_DOC_MIME = 'application/vnd.google-apps.document';
+var PLANNING_CALL_NOTES_MAX = 8000;
+var PLANNING_CALL_NOTES_OWNER_EMAIL = 'anders@andershyattmusic.com';
+var PLANNING_CALL_NOTES_CHECK_MINUTES = [15, 60, 180];
+var PLANNING_CALL_NOTES_GIVE_UP_MS = 24 * 60 * 60 * 1000;
+var PLANNING_CALL_NOTES_LOOKBACK_MS = 26 * 60 * 60 * 1000;
+
+function planningCallNotesLog_(message) {
+  try { Logger.log(message); } catch (ignore) {}
+}
+
+/** Case, curly/straight apostrophes, and accents do not affect couple matching. */
+function normalizePersonName_(value) {
+  var text = String(value == null ? '' : value);
+  try {
+    if (typeof text.normalize === 'function') text = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  } catch (normErr) {}
+  return text
+    .replace(/[\u2018\u2019\u201A\u201B\u2032\u02BC\u0060\u00B4]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function planningCallFirstNameOf_(value) {
+  var normalized = normalizePersonName_(value);
+  if (!normalized) return '';
+  return normalized.split(' ')[0] || '';
+}
+
+function planningCallTitleMatch_(title) {
+  var text = String(title || '').trim();
+  if (text.indexOf('Planning call') !== 0) return null;
+  if (!/Notes by Gemini$/.test(text)) return null;
+  var m = /^Planning call \((.+)\) - (\d{4})\/(\d{2})\/(\d{2})\b/.exec(text);
+  if (!m) return null;
+  return { name: String(m[1] || '').trim(), year: m[2], month: m[3], day: m[4] };
+}
+
+function planningCallNoteDateLabel_(year, month, day) {
+  var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var idx = Number(month) - 1;
+  var mon = months[idx] || month;
+  return mon + ' ' + String(Number(day)) + ', ' + year;
+}
+
+function planningCallDocUrl_(file) {
+  try {
+    var url = String(file.getUrl() || '').trim();
+    if (url) return url;
+  } catch (e) {}
+  try {
+    return 'https://docs.google.com/document/d/' + file.getId() + '/edit';
+  } catch (idErr) {
+    return '';
+  }
+}
+
+function notesAlreadyHaveDoc_(notes, docId) {
+  var id = String(docId || '').trim();
+  return Boolean(id) && String(notes || '').indexOf(id) !== -1;
+}
+
+function appendPlanningCallNoteLine_(existing, line) {
+  var current = String(existing == null ? '' : existing);
+  if (!current) return line;
+  if (/\n$/.test(current)) return current + line;
+  return current + '\n' + line;
+}
+
+function coupleNameHasFirst_(couple, first) {
+  if (!first) return false;
+  if (planningCallFirstNameOf_(couple.clientFullName) === first || planningCallFirstNameOf_(couple.partnerFullName) === first) return true;
+  var parts = normalizePersonName_(couple.names).split(/[^a-z0-9']+/);
+  for (var i = 0; i < parts.length; i++) {
+    if (parts[i] === first) return true;
+  }
+  return false;
+}
+
+function coupleRowsForPlanningNotes_() {
+  var sh = couplesSheet_();
+  var headers = headerRow_(sh);
+  var last = sh.getLastRow();
+  var rows = [];
+  if (last < 2) return rows;
+  var values = sh.getRange(2, 1, last - 1, headers.length).getValues();
+  var display = sh.getRange(2, 1, last - 1, headers.length).getDisplayValues();
+  var tokenCol = headers.indexOf('Token');
+  var statusCol = headers.indexOf('Status');
+  var namesCol = headers.indexOf('Couple Names');
+  var dateCol = headers.indexOf('Event Date');
+  var clientCol = headers.indexOf('Client full name');
+  var partnerFullCol = headers.indexOf('Partner full name');
+  var partnerCol = headers.indexOf('Partner name');
+  var emailCol = headers.indexOf('Client email');
+  var notesCol = headers.indexOf(PRIVATE_NOTES_HEADER);
+  for (var i = 0; i < values.length; i++) {
+    var token = String(values[i][tokenCol] || '').trim();
+    if (!token) continue;
+    if (statusCol >= 0 && norm_(values[i][statusCol]) === 'closed') continue;
+    var date = dayOf_(dateCol >= 0 ? values[i][dateCol] : '', dateCol >= 0 ? display[i][dateCol] : '');
+    var partnerFull = partnerFullCol >= 0 ? String(display[i][partnerFullCol] || '').trim() : '';
+    if (!partnerFull && partnerCol >= 0) partnerFull = String(display[i][partnerCol] || '').trim();
+    rows.push({
+      token: token,
+      row: i + 2,
+      names: namesCol >= 0 ? String(display[i][namesCol] || values[i][namesCol] || '').trim() : '',
+      date: date,
+      clientFullName: clientCol >= 0 ? String(display[i][clientCol] || '').trim() : '',
+      partnerFullName: partnerFull,
+      clientEmail: emailCol >= 0 ? String(display[i][emailCol] || values[i][emailCol] || '').trim() : '',
+      notes: notesCol >= 0 ? String(values[i][notesCol] == null ? '' : values[i][notesCol]) : ''
+    });
+  }
+  return rows;
+}
+
+function matchPlanningCallCouple_(personName, couples, todayIso) {
+  var wanted = normalizePersonName_(personName);
+  if (!wanted) return { couple: null, reason: 'empty_name' };
+  var fullHits = [];
+  for (var i = 0; i < couples.length; i++) {
+    var couple = couples[i];
+    if (normalizePersonName_(couple.clientFullName) === wanted || normalizePersonName_(couple.partnerFullName) === wanted) {
+      fullHits.push(couple);
+    }
+  }
+  if (fullHits.length === 1) return { couple: fullHits[0], reason: 'full_name' };
+  var first = planningCallFirstNameOf_(personName);
+  var firstHits = [];
+  for (var j = 0; j < couples.length; j++) {
+    if (!coupleNameHasFirst_(couples[j], first)) continue;
+    var eventDate = String(couples[j].date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate) || eventDate < todayIso) continue;
+    firstHits.push(couples[j]);
+  }
+  if (firstHits.length === 1) return { couple: firstHits[0], reason: 'first_name_upcoming' };
+  if (fullHits.length > 1) return { couple: null, reason: 'ambiguous_full_name' };
+  if (firstHits.length > 1) return { couple: null, reason: 'ambiguous_first_name' };
+  return { couple: null, reason: 'no_match' };
+}
+
+function planningCallNotesProps_() {
+  return PropertiesService.getScriptProperties();
+}
+
+function readPlanningCallState_(eventId) {
+  try {
+    var raw = planningCallNotesProps_().getProperty(PLANNING_CALL_NOTES_STATE_PREFIX + eventId);
+    if (!raw) return { status: 'pending', attempts: 0, lastAttempt: 0 };
+    var parsed = JSON.parse(raw);
+    return {
+      status: String(parsed.status || 'pending'),
+      attempts: Number(parsed.attempts || 0),
+      lastAttempt: Number(parsed.lastAttempt || 0),
+      docId: String(parsed.docId || '')
+    };
+  } catch (err) {
+    return { status: 'pending', attempts: 0, lastAttempt: 0 };
+  }
+}
+
+function writePlanningCallState_(eventId, state) {
+  try {
+    planningCallNotesProps_().setProperty(PLANNING_CALL_NOTES_STATE_PREFIX + eventId, JSON.stringify(state || {}));
+  } catch (err) {
+    planningCallNotesLog_('planning call notes: could not save state for ' + eventId);
+  }
+}
+
+function planningCallCheckDue_(state, endedAt, nowMs) {
+  if (!state || state.status === 'linked' || state.status === 'gaveup') return false;
+  var elapsed = nowMs - endedAt;
+  if (elapsed < PLANNING_CALL_NOTES_CHECK_MINUTES[0] * 60 * 1000) return false;
+  if (elapsed >= PLANNING_CALL_NOTES_GIVE_UP_MS) return true;
+  var attempts = Number(state.attempts || 0);
+  if (attempts <= 0) return elapsed >= PLANNING_CALL_NOTES_CHECK_MINUTES[0] * 60 * 1000;
+  if (attempts === 1) return elapsed >= PLANNING_CALL_NOTES_CHECK_MINUTES[1] * 60 * 1000;
+  if (attempts === 2) return elapsed >= PLANNING_CALL_NOTES_CHECK_MINUTES[2] * 60 * 1000;
+  return nowMs - Number(state.lastAttempt || 0) >= 60 * 60 * 1000;
+}
+
+function isPlanningCallEvent_(event) {
+  var title = '';
+  try { title = String(event.getTitle() || ''); } catch (err) { title = ''; }
+  return /planning call/i.test(title);
+}
+
+function planningCallEventName_(event) {
+  var title = '';
+  try { title = String(event.getTitle() || '').trim(); } catch (err) { title = ''; }
+  var paren = /\((.+)\)/.exec(title);
+  if (paren && paren[1]) return String(paren[1]).trim();
+  var desc = '';
+  try { desc = String(event.getDescription() || ''); } catch (descErr) { desc = ''; }
+  var booked = /Booked by\s*<\/b>\s*([^\n<]+)/i.exec(desc) || /Booked by\s*([^\n<]+)/i.exec(desc);
+  if (booked && booked[1]) return String(booked[1]).replace(/<[^>]+>/g, '').trim();
+  return title.replace(/planning call/ig, '').replace(/[-:]+/g, ' ').trim();
+}
+
+function planningCallGuestEmails_(event) {
+  var emails = [];
+  var seen = {};
+  function add(value) {
+    var email = String(value || '').trim().toLowerCase();
+    if (!email || seen[email] || email === PLANNING_CALL_NOTES_OWNER_EMAIL) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return;
+    seen[email] = true;
+    emails.push(email);
+  }
+  try {
+    var guests = event.getGuestList() || [];
+    for (var i = 0; i < guests.length; i++) add(guests[i].getEmail());
+  } catch (guestErr) {}
+  var desc = '';
+  try { desc = String(event.getDescription() || ''); } catch (descErr) { desc = ''; }
+  var found = desc.match(/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/gi) || [];
+  for (var j = 0; j < found.length; j++) add(found[j]);
+  return emails;
+}
+
+function matchPlanningCallEvent_(event, couples, todayIso) {
+  var emails = planningCallGuestEmails_(event);
+  var emailHits = [];
+  for (var i = 0; i < couples.length; i++) {
+    var stored = coupleClientEmails_({ clientEmail: couples[i].clientEmail });
+    var hit = false;
+    for (var e = 0; e < emails.length; e++) {
+      if (stored.indexOf(emails[e]) !== -1) { hit = true; break; }
+    }
+    if (hit) emailHits.push(couples[i]);
+  }
+  if (emailHits.length === 1) return { couple: emailHits[0], reason: 'guest_email' };
+  if (emailHits.length > 1) return { couple: null, reason: 'ambiguous_guest_email' };
+  return matchPlanningCallCouple_(planningCallEventName_(event), couples, todayIso);
+}
+
+function planningCallDocFromDescription_(event) {
+  var desc = '';
+  try { desc = String(event.getDescription() || ''); } catch (err) { return null; }
+  var m = /https:\/\/docs\.google\.com\/document\/d\/([a-zA-Z0-9_-]{10,})/i.exec(desc);
+  if (!m) return null;
+  try {
+    var file = DriveApp.getFileById(m[1]);
+    return { file: file, id: m[1] };
+  } catch (fileErr) {
+    return { file: null, id: m[1], url: m[0] };
+  }
+}
+
+function searchPlanningCallDoc_(event, personName) {
+  var fromDesc = planningCallDocFromDescription_(event);
+  if (fromDesc) return fromDesc;
+  if (!DriveApp.searchFiles) return null;
+  var start = null;
+  try { start = event.getStartTime(); } catch (startErr) { start = null; }
+  var since = start ? Utilities.formatDate(start, 'America/New_York', 'yyyy-MM-dd') : '';
+  var query = "mimeType = '" + PLANNING_CALL_NOTES_DOC_MIME +
+    "' and title contains 'Planning call' and title contains 'Notes by Gemini' and trashed = false";
+  if (since) query += " and modifiedDate > '" + since + "'";
+  var it = DriveApp.searchFiles(query);
+  var hits = [];
+  var wanted = normalizePersonName_(personName);
+  while (it && it.hasNext()) {
+    var file = it.next();
+    var title = '';
+    try { title = String(file.getName() || ''); } catch (nameErr) { title = ''; }
+    if (!/Notes by Gemini$/i.test(title)) continue;
+    if (title.toLowerCase().indexOf('planning call') !== 0) continue;
+    if (wanted && normalizePersonName_(title).indexOf(wanted) === -1) continue;
+    hits.push(file);
+  }
+  if (hits.length === 1) return { file: hits[0], id: hits[0].getId() };
+  if (hits.length > 1) {
+    planningCallNotesLog_('planning call notes: ambiguous Drive hits for ' + personName);
+  }
+  return null;
+}
+
+function planningCallEventDateLabel_(event) {
+  var start = null;
+  try { start = event.getStartTime(); } catch (err) { start = new Date(); }
+  var iso = Utilities.formatDate(start, 'America/New_York', 'yyyy-MM-dd');
+  var parts = String(iso || '').split('-');
+  if (parts.length !== 3) return iso;
+  return planningCallNoteDateLabel_(parts[0], parts[1], parts[2]);
+}
+
+function backfillPlanningCallSeed_(couples, wrote) {
+  try {
+    if (planningCallNotesProps_().getProperty(PLANNING_CALL_NOTES_SEED_KEY) === 'done') return;
+  } catch (propErr) {}
+  var file;
+  try {
+    file = DriveApp.getFileById(PLANNING_CALL_NOTES_SEED_ID);
+  } catch (seedErr) {
+    planningCallNotesLog_('planning call notes: seed doc unavailable: ' + seedErr);
+    return;
+  }
+  var title = '';
+  try { title = String(file.getName() || ''); } catch (nameErr) { title = ''; }
+  var parsed = planningCallTitleMatch_(title);
+  var today = Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd');
+  var match = matchPlanningCallCouple_(parsed ? parsed.name : 'Alana O’Grady', couples, today);
+  if (!match.couple) {
+    planningCallNotesLog_('planning call notes: seed doc unmatched: ' + match.reason);
+    return;
+  }
+  if (notesAlreadyHaveDoc_(match.couple.notes, PLANNING_CALL_NOTES_SEED_ID)) {
+    try { planningCallNotesProps_().setProperty(PLANNING_CALL_NOTES_SEED_KEY, 'done'); } catch (doneErr) {}
+    return;
+  }
+  var label = parsed ? planningCallNoteDateLabel_(parsed.year, parsed.month, parsed.day) : 'Dec 31, 2026';
+  var line = 'Planning call notes (' + label + '): ' + planningCallDocUrl_(file);
+  if (!writePlanningCallNote_(match.couple, line, PLANNING_CALL_NOTES_SEED_ID)) return;
+  wrote.push(match.couple.token);
+  try { planningCallNotesProps_().setProperty(PLANNING_CALL_NOTES_SEED_KEY, 'done'); } catch (saveErr) {}
+  planningCallNotesLog_('planning call notes: linked seed doc to ' + match.couple.token);
+}
+
+function writePlanningCallNote_(couple, line, docId) {
+  var sh = couplesSheet_();
+  ensureHeaders_(sh, [PRIVATE_NOTES_HEADER]);
+  var headers = headerRow_(sh);
+  var col = headers.indexOf(PRIVATE_NOTES_HEADER);
+  if (col < 0) return false;
+  var cell = sh.getRange(couple.row, col + 1);
+  var current = String(cell.getValue() == null ? '' : cell.getValue());
+  if (notesAlreadyHaveDoc_(current, docId)) return false;
+  var next = appendPlanningCallNoteLine_(current, line);
+  if (next.length > PLANNING_CALL_NOTES_MAX) {
+    planningCallNotesLog_('planning call notes: skip ' + couple.token + ' because Private notes would exceed ' + PLANNING_CALL_NOTES_MAX + ' characters');
+    return false;
+  }
+  if (/^[=+\-@]/.test(next)) next = "'" + next;
+  cell.setValue(next);
+  couple.notes = next;
+  return true;
+}
+
+/**
+ * After a Planning Call ends, look for its Gemini notes and append a Private notes link.
+ * CalendarApp and DriveApp are already authorized. Attachments are not on CalendarApp,
+ * and Advanced Calendar would be a new service, so Drive is searched only when a check is due.
+ */
+function linkPlanningCallNotes_() {
+  var couples = coupleRowsForPlanningNotes_();
+  var today = Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd');
+  var wrote = [];
+  backfillPlanningCallSeed_(couples, wrote);
+  if (typeof CalendarApp === 'undefined' || !CalendarApp.getDefaultCalendar) {
+    if (wrote.length) {
+      try { SpreadsheetApp.flush(); } catch (flushErr) {}
+      pushCouplesToCache_(wrote);
+    }
+    return { ok: true, linked: wrote.length, scanned: 0 };
+  }
+  var now = new Date();
+  var nowMs = now.getTime();
+  var cal = CalendarApp.getDefaultCalendar();
+  var events = [];
+  try {
+    events = cal.getEvents(new Date(nowMs - PLANNING_CALL_NOTES_LOOKBACK_MS), now) || [];
+  } catch (calErr) {
+    planningCallNotesLog_('planning call notes: calendar read failed: ' + calErr);
+    events = [];
+  }
+  var scanned = 0;
+  for (var i = 0; i < events.length; i++) {
+    var event = events[i];
+    if (!isPlanningCallEvent_(event)) continue;
+    var ended = null;
+    try { ended = event.getEndTime(); } catch (endErr) { ended = null; }
+    if (!ended || ended.getTime() > nowMs) continue;
+    var eventId = '';
+    try { eventId = String(event.getId() || ''); } catch (idErr) { eventId = ''; }
+    if (!eventId) continue;
+    var state = readPlanningCallState_(eventId);
+    if (state.status === 'linked' || state.status === 'gaveup') continue;
+    if (!planningCallCheckDue_(state, ended.getTime(), nowMs)) continue;
+    scanned++;
+    if (nowMs - ended.getTime() >= PLANNING_CALL_NOTES_GIVE_UP_MS) {
+      writePlanningCallState_(eventId, { status: 'gaveup', attempts: state.attempts, lastAttempt: nowMs });
+      planningCallNotesLog_('planning call notes: gave up on ' + eventId);
+      continue;
+    }
+    var match = matchPlanningCallEvent_(event, couples, today);
+    if (!match.couple) {
+      writePlanningCallState_(eventId, { status: 'pending', attempts: state.attempts + 1, lastAttempt: nowMs });
+      planningCallNotesLog_('planning call notes: skip ' + eventId + ': ' + match.reason);
+      continue;
+    }
+    var found = searchPlanningCallDoc_(event, planningCallEventName_(event) || match.couple.clientFullName);
+    if (!found || !found.id) {
+      writePlanningCallState_(eventId, { status: 'pending', attempts: state.attempts + 1, lastAttempt: nowMs });
+      planningCallNotesLog_('planning call notes: notes doc not ready for ' + eventId);
+      continue;
+    }
+    var url = found.file ? planningCallDocUrl_(found.file) : (found.url || ('https://docs.google.com/document/d/' + found.id + '/edit'));
+    var line = 'Planning call notes (' + planningCallEventDateLabel_(event) + '): ' + url;
+    if (!notesAlreadyHaveDoc_(match.couple.notes, found.id)) {
+      if (!writePlanningCallNote_(match.couple, line, found.id)) {
+        writePlanningCallState_(eventId, { status: 'pending', attempts: state.attempts + 1, lastAttempt: nowMs });
+        continue;
+      }
+      wrote.push(match.couple.token);
+    }
+    writePlanningCallState_(eventId, { status: 'linked', attempts: state.attempts + 1, lastAttempt: nowMs, docId: found.id });
+    planningCallNotesLog_('planning call notes: linked ' + found.id + ' to ' + match.couple.token);
+  }
+  if (wrote.length) {
+    try { SpreadsheetApp.flush(); } catch (flush2) {}
+    pushCouplesToCache_(wrote);
+  }
+  return { ok: true, linked: wrote.length, scanned: scanned };
+}
+
+function linkPlanningCallNotes() {
+  return linkPlanningCallNotes_();
 }
 
 /* ---------- Post-booking admin (CRM eSignature + Stripe) ---------- */

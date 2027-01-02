@@ -100,6 +100,22 @@ test('blank photoKey cache records need a refresh', () => {
   assert.deepEqual(tokensNeedingPhotoFetch(couples, cached), ['blank'])
 })
 
+test('a cached 501px original is current and does not need a refresh', () => {
+  const original = jpegDataUrl(501, 501)
+  const couples = [{ token: 'alana-aidan-0313', photoKey: 'file-a', photo: original }]
+  const cached = {
+    'alana-aidan-0313': {
+      token: 'alana-aidan-0313',
+      photoKey: 'file-a',
+      dataUrl: original,
+      v: PHOTO_CACHE_VERSION,
+      width: 501,
+      height: 501,
+    },
+  }
+  assert.deepEqual(tokensNeedingPhotoFetch(couples, cached), [])
+})
+
 test('low-resolution cached records need a refresh', () => {
   const couples = [{ token: 'tiny', photoKey: 'file-a', photo: TINY }]
   const cached = {
@@ -132,10 +148,18 @@ test('hydrate keeps a cached photo when the list omitted the photo key', () => {
   assert.equal(hydrated.photoKey, 'file-a')
 })
 
-test('hydrate still shows an untagged cached photo as a placeholder', () => {
+test('hydrate hides a tiny Drive fallback so a card hero cannot stretch it', () => {
   const cached = { token: 'keep', photoKey: 'file-a', dataUrl: TINY }
   const hydrated = hydrateCouplePhoto({ token: 'keep', photoKey: 'file-a', photo: '' }, cached)
-  assert.equal(hydrated.photo, TINY)
+  assert.equal(hydrated.photo, '')
+  assert.equal(hydrated.photoKey, 'file-a')
+})
+
+test('hydrate keeps a 501px original, which is the full Alana photo', () => {
+  const original = jpegDataUrl(501, 501)
+  const cached = { token: 'alana-aidan-0313', photoKey: 'file-a', dataUrl: original }
+  const hydrated = hydrateCouplePhoto({ token: 'alana-aidan-0313', photoKey: 'file-a', photo: '' }, cached)
+  assert.equal(hydrated.photo, original)
 })
 
 test('hydrate hides a card photo when the backend says the couple has none, without needing a cache delete', () => {
@@ -171,6 +195,17 @@ test('low-res thumbnails are not persisted and cannot overwrite a sharp cached p
   const kept = await writeCachedPhoto('token-sharp', 'file-a', TINY)
   assert.equal(kept?.dataUrl, SHARP)
   assert.equal((await readCachedPhoto('token-sharp', 'file-a'))?.dataUrl, SHARP)
+})
+
+test('a 501px original is persisted and replaces a tiny cached fallback', async () => {
+  const original = jpegDataUrl(501, 501)
+  const stored = await writeCachedPhoto('alana-aidan-0313', 'file-a', original)
+  assert.equal(stored?.dataUrl, original)
+  assert.equal(stored?.width, 501)
+
+  await writeCachedPhoto('token-upgrade', 'file-a', TINY)
+  const upgraded = await writeCachedPhoto('token-upgrade', 'file-a', original)
+  assert.equal(upgraded?.dataUrl, original)
 })
 
 test('injected dimension inspector rejects tiny photos in environments without Image', async () => {

@@ -39,6 +39,7 @@ import {
 } from './gig'
 import { formatBalanceDueDate, resolvedBalanceDue } from '../planner/balanceDue'
 import type { SongMomentRow } from '../planner/songLine'
+import { noteLinks } from './noteLinks'
 import { formatUpdatedStamp } from '../lib/timestamps'
 import LeadSourceSelect from './LeadSourceSelect'
 import { commitCoupleNames, coupleFirstNames, coupleNamesInputValue, partnerFullNameInput } from './coupleNames'
@@ -628,6 +629,21 @@ export default function GigNotebook({
           readOnly={readOnly}
           onChange={(privateNotes) => changeField({ privateNotes })}
         />
+        {noteLinks(couple.privateNotes).length > 0 && (
+          <div className="pipeline-note-links">
+            {noteLinks(couple.privateNotes).map((link) => (
+              <a
+                key={link.href}
+                className="pipeline-note-link"
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {link.label}
+              </a>
+            ))}
+          </div>
+        )}
       </Section>
 
       <Section title="Songs to learn" tag="shared with planner" summary={learnSongSummary(fields['Songs to learn'])} defaultOpen={false}>

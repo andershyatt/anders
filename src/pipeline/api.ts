@@ -2,7 +2,7 @@ import { plannerLink } from '../planner/config'
 import { fetchScript, LIST_TIMEOUT_MS } from '../planner/scriptFetch'
 import { gigTypeOf, type GigType } from '../planner/gigType'
 import { normalizePlannerTime, normalizePlannerTimes } from '../planner/format'
-import { inlinePhotoIsSharp, inlinePhotoLongEdge, photoSizeFromDataUrl } from '../photoCache'
+import { inlinePhotoIsSharp, inlinePhotoLongEdge, photoKeyFromSource, photoSizeFromDataUrl } from '../photoCache'
 import { thumbnailDataUrl } from './thumbs'
 import { ensureCouple, normalizeBookingTasks } from './gig'
 import { canonicalPayMap } from './payKey'
@@ -264,14 +264,17 @@ function photoKeysOf(value: unknown): Record<string, string> {
   return keys
 }
 
-async function loadCouplePhoto(token: string): Promise<string> {
+export async function loadCouplePhoto(token: string): Promise<{ photo: string; photoKey: string }> {
   try {
     const data = await postAdmin({ action: 'loadPhoto', c: token })
     const photo = asRecord(data.photo)
     const dataUrl = text(photo?.dataUrl)
-    return dataUrl.startsWith('data:image') ? dataUrl : ''
+    return {
+      photo: dataUrl.startsWith('data:image') ? dataUrl : '',
+      photoKey: text(data.photoKey).trim(),
+    }
   } catch {
-    return ''
+    return { photo: '', photoKey: '' }
   }
 }
 
@@ -279,11 +282,11 @@ async function sharperPhoto(token: string, photo: string): Promise<string> {
   const sized = photo.startsWith('data:image') ? await thumbnailDataUrl(photo) : photo
   if (!sized.startsWith('data:image')) return sized
   if (inlinePhotoIsSharp(sized)) return sized
-  // Only spend a second Drive read when the batch thumb is known to be small.
+  // Only spend a second Drive read when the batch thumb is known to be a tiny Drive fallback.
   if (!photoSizeFromDataUrl(sized)) return sized
   const full = await loadCouplePhoto(token)
-  if (full && inlinePhotoLongEdge(full) > inlinePhotoLongEdge(sized)) {
-    return full.startsWith('data:image') ? await thumbnailDataUrl(full) : full
+  if (full.photo && inlinePhotoLongEdge(full.photo) > inlinePhotoLongEdge(sized)) {
+    return full.photo.startsWith('data:image') ? await thumbnailDataUrl(full.photo) : full.photo
   }
   return sized
 }
@@ -340,8 +343,9 @@ export async function adminCouple(key: string, token: string): Promise<PipelineD
   for (const [name, value] of Object.entries(raw)) {
     if (typeof value === 'string') fields[name] = value
   }
-  // Cache adminCouple drops photoKey. Keep a blank so callers can fall back to the card already on screen.
-  return { ...couple, photo: '', photoKey: couple.photoKey, fields: normalizePlannerTimes(fields) }
+  // Cache adminCouple drops photoKey. Fall back to the planner Couple photo URL, then the card already on screen.
+  const photoKey = couple.photoKey || photoKeyFromSource(fields['Couple photo']) || couple.photoKey
+  return { ...couple, photo: '', photoKey, fields: normalizePlannerTimes(fields) }
 }
 
 export interface NewCoupleInput {
