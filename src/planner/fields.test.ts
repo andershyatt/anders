@@ -26,7 +26,8 @@ const DJ_ONLY: BookedServices = {
   venueQuestions: false,
 }
 
-const FOLLOW_UPS = ['Private last dance', 'Private last dance format', 'Private last dance notes'] as const
+const FOLLOW_UPS = ['Private last dance', 'Private last dance notes'] as const
+const LIVE_DJ_FOLLOW_UPS = ['Private last dance', 'Private last dance format', 'Private last dance notes'] as const
 
 function receptionKeys(services: BookedServices, fields: Record<string, string>): string[] {
   const sections = applyRemovedSections(visibleSections(services, fields), fields)
@@ -57,11 +58,37 @@ test('private last dance follow-ups show only after Yes', () => {
       'Private last dance notes': 'Photographer stays.',
     }
     const keys = receptionKeys(services, yes)
-    for (const key of FOLLOW_UPS) {
+    const shown = services.live && services.dj ? LIVE_DJ_FOLLOW_UPS : FOLLOW_UPS
+    for (const key of shown) {
       assert.equal(fieldAnswerVisible(key, services, yes), true)
       assert.equal(keys.includes(key), true)
     }
+    if (!(services.live && services.dj)) {
+      assert.equal(fieldAnswerVisible('Private last dance format', services, yes), false)
+      assert.equal(keys.includes('Private last dance format'), false)
+      assert.equal(keys.includes('Last song format'), false)
+    } else {
+      assert.equal(keys.includes('Last song format'), true)
+    }
   }
+})
+
+test('last song length stays stored and is not asked on DJ-only planners', () => {
+  const fields = {
+    'Last song of the night with guests': "Don't Stop Believin' – Journey",
+    'Last song format': 'Full',
+    'Private last dance wanted': 'Yes',
+    'Private last dance': 'God Only Knows – The Beach Boys',
+    'Private last dance format': 'Shortened',
+  }
+  const djKeys = receptionKeys(DJ_ONLY, fields)
+  assert.equal(djKeys.includes('Last song format'), false)
+  assert.equal(djKeys.includes('Private last dance format'), false)
+  const saved = fieldsForSave(fields, DJ_ONLY)
+  assert.equal('Last song format' in saved, false)
+  assert.equal('Private last dance format' in saved, false)
+  assert.equal(fields['Last song format'], 'Full')
+  assert.equal(fields['Private last dance format'], 'Shortened')
 })
 
 test('hidden last dance answers stay saved and stay out of progress', () => {

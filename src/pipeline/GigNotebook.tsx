@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { fitNotesTextarea } from './growNotes'
 import VenueField from '../planner/VenueField'
 import type { VenueMatch } from '../planner/venueSearch'
 import type { NotebookPatch } from './api'
@@ -50,6 +51,57 @@ const NotebookReadOnly = createContext(false)
 
 function useNotebookReadOnly() {
   return useContext(NotebookReadOnly)
+}
+
+function NotesTextarea({
+  id,
+  value,
+  readOnly,
+  onChange,
+}: {
+  id: string
+  value: string
+  readOnly: boolean
+  onChange: (value: string) => void
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+
+  useLayoutEffect(() => {
+    if (ref.current) fitNotesTextarea(ref.current)
+  }, [value])
+
+  useEffect(() => {
+    const textarea = ref.current
+    if (!textarea) return
+    const fit = () => fitNotesTextarea(textarea)
+    const details = textarea.closest('details')
+    details?.addEventListener('toggle', fit)
+    window.addEventListener('resize', fit)
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null
+    if (textarea.parentElement) observer?.observe(textarea.parentElement)
+    fit()
+    return () => {
+      details?.removeEventListener('toggle', fit)
+      window.removeEventListener('resize', fit)
+      observer?.disconnect()
+    }
+  }, [])
+
+  return (
+    <textarea
+      ref={ref}
+      id={id}
+      className="pipeline-notes-grow"
+      aria-label="Private notes"
+      rows={3}
+      value={value}
+      readOnly={readOnly}
+      onChange={(event) => {
+        onChange(event.target.value)
+        fitNotesTextarea(event.currentTarget)
+      }}
+    />
+  )
 }
 
 function Section({
@@ -570,13 +622,11 @@ export default function GigNotebook({
       </Section>
 
       <Section title="Private notes" tag="pipeline only" summary={writtenSummary(couple.privateNotes)} defaultOpen={false} className="pipeline-notes-only">
-        <textarea
+        <NotesTextarea
           id={`private-${couple.token}`}
-          aria-label="Private notes"
-          rows={3}
           value={couple.privateNotes ?? ''}
           readOnly={readOnly}
-          onChange={(event) => changeField({ privateNotes: event.target.value })}
+          onChange={(privateNotes) => changeField({ privateNotes })}
         />
       </Section>
 
