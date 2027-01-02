@@ -737,6 +737,7 @@ function FieldControl({
     const parsed = parseDanceFormat(value)
     const performanceLegend = 'Performance style'
     const repeatedLabel = field.label.trim().toLowerCase() === performanceLegend.toLowerCase()
+    const hideLength = field.key === 'Last song format' || field.key === 'Private last dance format'
     return (
       <div className="planner-dance">
         {!repeatedLabel && (
@@ -751,13 +752,15 @@ function FieldControl({
           value={parsed.performance}
           onChange={(performance) => onChange(formatDance(performance, parsed.length))}
         />
-        <ChoiceGroup
-          name={`${id}-length`}
-          legend="Length"
-          options={DANCE_LENGTH}
-          value={parsed.length}
-          onChange={(length) => onChange(formatDance(parsed.performance, length))}
-        />
+        {!hideLength && (
+          <ChoiceGroup
+            name={`${id}-length`}
+            legend="Length"
+            options={DANCE_LENGTH}
+            value={parsed.length}
+            onChange={(length) => onChange(formatDance(parsed.performance, length))}
+          />
+        )}
       </div>
     )
   }

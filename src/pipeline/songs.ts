@@ -207,15 +207,13 @@ export function playlistSongCountLabel(count: number): string {
 /** Day-of cheat sheet lines for a private last dance. Blank unless the couple said Yes. */
 export function privateLastDanceCheatLines(detail: PipelineDetail): string[] {
   if (!privateLastDanceWanted(detail.fields)) return []
-  const format = field(detail, 'Private last dance format')
   const songs = parseSongList(field(detail, 'Private last dance'))
   const lines = songs.length
-    ? songs.map(songLine).map((line) => (format ? `${line} [${format}]` : line))
+    ? songs.map(songLine)
     : field(detail, 'Private last dance')
         .split(/\n+/)
         .map((line) => line.trim())
         .filter(Boolean)
-        .map((line) => (format ? `${line} [${format}]` : line))
   const notes = field(detail, 'Private last dance notes')
   if (notes) lines.push(notes)
   return lines

@@ -138,6 +138,12 @@ body {
   padding: 1rem calc(1rem + env(safe-area-inset-right)) calc(3rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
 }
 
+.pipeline.is-card-open .pipeline-main {
+  padding-top: 0;
+  padding-left: 0;
+  padding-right: 0;
+}
+
 .pipeline-gate,
 .pipeline-panel {
   background: #fffdf8;
@@ -1234,6 +1240,12 @@ body {
   white-space: pre-wrap;
 }
 
+.pipeline textarea.pipeline-notes-grow {
+  min-height: calc(3 * 1.35em + 1.1rem + 2px);
+  overflow: hidden;
+  resize: none;
+}
+
 .pipeline-photo {
   display: grid;
   place-items: center;
@@ -2045,7 +2057,7 @@ html[data-theme='dark'] .pipeline-actions button.is-saved:disabled:hover {
   cursor: default;
   border: 0;
   background: transparent;
-  padding: 0;
+  padding: 0 calc(14px + env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
 }
 
 .pipeline-card-page__pin {
@@ -2054,8 +2066,8 @@ html[data-theme='dark'] .pipeline-actions button.is-saved:disabled:hover {
   z-index: 7;
   display: grid;
   gap: 0.55rem;
-  margin: 0 0 0.75rem;
-  padding: calc(0.65rem + env(safe-area-inset-top)) 0 0.7rem;
+  margin: 0 calc(-14px - env(safe-area-inset-right)) 0.75rem calc(-14px - env(safe-area-inset-left));
+  padding: calc(0.65rem + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 0.7rem calc(14px + env(safe-area-inset-left));
   background: #f8f7f4;
 }
 

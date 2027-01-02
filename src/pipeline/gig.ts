@@ -409,8 +409,9 @@ export function otherDetailRows(fields: Record<string, string>, gigType: GigType
   }
   for (const [key, raw] of Object.entries(fields)) {
     if (SKIP_OTHER.has(key) || key.startsWith('Photo Booth:')) continue
+    if (key === 'Last song format' || key === 'Private last dance format') continue
     if (
-      (key === 'Private last dance notes' || key === 'Private last dance format' || key === 'Private last dance') &&
+      (key === 'Private last dance notes' || key === 'Private last dance') &&
       !privateLastDanceWanted(fields)
     ) {
       continue
@@ -548,8 +549,9 @@ export function otherDetailSummary(couple: PipelineCouple): string {
   if (displayValue(fields.Notes ?? '')) filled += 1
   for (const [key, raw] of Object.entries(fields)) {
     if (SKIP_OTHER.has(key) || key.startsWith('Photo Booth:')) continue
+    if (key === 'Last song format' || key === 'Private last dance format') continue
     if (
-      (key === 'Private last dance notes' || key === 'Private last dance format' || key === 'Private last dance') &&
+      (key === 'Private last dance notes' || key === 'Private last dance') &&
       !privateLastDanceWanted(fields)
     ) {
       continue

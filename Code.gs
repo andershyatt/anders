@@ -3819,7 +3819,6 @@ function infoNodes_(detail) {
     addSection_(nodes, 'Last song of the night', last);
     if (sf_(detail, 'Private last dance wanted').toLowerCase() === 'yes') {
       var priv = [];
-      pushText_(priv, 'bullet', sf_(detail, 'Private last dance format'));
       songLines_(sf_(detail, 'Private last dance')).forEach(function (line) { pushText_(priv, 'bullet', line); });
       pushText_(priv, 'bullet', sf_(detail, 'Private last dance notes'));
       addSection_(nodes, 'Private last dance', priv);
@@ -4003,10 +4002,7 @@ function cheatNodes_(detail) {
     ['LAST SONG OF THE NIGHT', songLines_(sf_(detail, 'Last song of the night with guests'))],
     ['PRIVATE LAST DANCE', (function () {
       if (String(sf_(detail, 'Private last dance wanted')).toLowerCase() !== 'yes') return [];
-      var format = sf_(detail, 'Private last dance format');
-      var lines = songLines_(sf_(detail, 'Private last dance')).map(function (line) {
-        return format ? line + ' [' + format + ']' : line;
-      });
+      var lines = songLines_(sf_(detail, 'Private last dance'));
       var notes = sf_(detail, 'Private last dance notes');
       if (notes) lines.push(notes);
       return lines;
