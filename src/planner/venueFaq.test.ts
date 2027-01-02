@@ -1,16 +1,45 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { visibleSections, type BookedServices } from './fields.ts'
 import {
   TEAM_DIETARY,
   VENUE_FAQ_INTRO,
   arrivalAnswer,
   arrivalTimeLabel,
   dietaryLinesForTeam,
+  plannerShowsVenueFaq,
   venueFaqAnswers,
 } from './venueFaq.ts'
 
+const LIVE: BookedServices = {
+  live: true,
+  dj: false,
+  photobooth: false,
+  knownVenue: true,
+  venueQuestions: false,
+}
+
 test('venue FAQ intro uses the couple-facing share line', () => {
   assert.equal(VENUE_FAQ_INTRO, 'If they ask about any of these subjects, you can share these answers.')
+})
+
+test('venue FAQ shows only on wedding planners', () => {
+  assert.equal(plannerShowsVenueFaq('Wedding'), true)
+  assert.equal(plannerShowsVenueFaq('Party'), false)
+  assert.equal(plannerShowsVenueFaq('Corporate'), false)
+  const wedding = visibleSections({ ...LIVE, dj: true }, {}, false, 'Wedding').map((section) => section.id)
+  assert.equal(wedding[0], 'basics')
+  assert.equal(wedding[1], 'wedding-details')
+})
+
+test('party and corporate planners do not get a Details section or the venue FAQ card', () => {
+  for (const gig of ['Party', 'Corporate'] as const) {
+    const ids = visibleSections(LIVE, {}, false, gig).map((section) => section.id)
+    assert.equal(plannerShowsVenueFaq(gig), false)
+    assert.equal(ids.includes('details'), false)
+    assert.equal(ids.includes('wedding-details'), false)
+    assert.deepEqual(ids.slice(0, 2), ['basics', 'timeline'])
+  }
 })
 
 test('dietary notes stay in one editable constant', () => {
