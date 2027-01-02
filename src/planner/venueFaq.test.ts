@@ -7,6 +7,7 @@ import {
   arrivalAnswer,
   arrivalTimeLabel,
   dietaryLinesForTeam,
+  plannerShowsVenueFaq,
   venueFaqAnswers,
 } from './venueFaq.ts'
 
@@ -22,13 +23,22 @@ test('venue FAQ intro uses the couple-facing share line', () => {
   assert.equal(VENUE_FAQ_INTRO, 'If they ask about any of these subjects, you can share these answers.')
 })
 
-test('venue FAQ lives on Details for weddings, parties, and corporate events', () => {
+test('venue FAQ shows only on wedding planners', () => {
+  assert.equal(plannerShowsVenueFaq('Wedding'), true)
+  assert.equal(plannerShowsVenueFaq('Party'), false)
+  assert.equal(plannerShowsVenueFaq('Corporate'), false)
   const wedding = visibleSections({ ...LIVE, dj: true }, {}, false, 'Wedding').map((section) => section.id)
   assert.equal(wedding[0], 'basics')
   assert.equal(wedding[1], 'wedding-details')
+})
+
+test('party and corporate planners do not get a Details section or the venue FAQ card', () => {
   for (const gig of ['Party', 'Corporate'] as const) {
     const ids = visibleSections(LIVE, {}, false, gig).map((section) => section.id)
-    assert.deepEqual(ids.slice(0, 2), ['basics', 'details'])
+    assert.equal(plannerShowsVenueFaq(gig), false)
+    assert.equal(ids.includes('details'), false)
+    assert.equal(ids.includes('wedding-details'), false)
+    assert.deepEqual(ids.slice(0, 2), ['basics', 'timeline'])
   }
 })
 

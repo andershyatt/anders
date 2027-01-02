@@ -19,6 +19,11 @@ export const TEAM_DIETARY: ReadonlyArray<{
 
 export const VENUE_FAQ_TITLE = 'Questions your venue or planner may ask'
 
+/** The venue FAQ card is wedding-only. Party and corporate planners do not show it. */
+export function plannerShowsVenueFaq(gig: GigType): boolean {
+  return gig === 'Wedding'
+}
+
 export const VENUE_FAQ_INTRO =
   'If they ask about any of these subjects, you can share these answers.'
 

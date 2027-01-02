@@ -120,6 +120,7 @@ import {
 import SongField from './SongField'
 import WelcomeInfo from './WelcomeInfo'
 import VenueFaq from './VenueFaq'
+import { plannerShowsVenueFaq } from './venueFaq'
 import { weddingWebsiteHref } from './weddingWebsite'
 import { LearnLiveProvider } from './LearnLiveOffer'
 import { type LearnLivePick } from './learnLiveContext'
@@ -2093,7 +2094,7 @@ export default function PlannerApp() {
                     </Fragment>
                     )
                   })}
-                  {(section.id === 'wedding-details' || section.id === 'details') && (
+                  {section.id === 'wedding-details' && plannerShowsVenueFaq(gigType) && (
                     <VenueFaq eventType={basics.eventType || gigType} startTime={basics.startTime} team={basics.booked} />
                   )}
                   </div>
