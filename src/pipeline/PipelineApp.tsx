@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { shortPlannerUrl } from '../planner/config'
 import { plannerLocked } from '../planner/format'
 import { formatUpdatedStamp } from '../lib/timestamps'
 import '../planner/planner.css'
@@ -145,9 +144,9 @@ function closePreview(preview: Window | null) {
   }
 }
 
-function PlannerLinkButton({ slug, token }: { slug?: string; token: string }) {
+function PlannerLinkButton({ token }: { token: string }) {
   const [copied, setCopied] = useState(false)
-  const link = slug ? shortPlannerUrl(slug) : plannerLink(token, true)
+  const link = plannerLink(token)
   return (
     <button
       type="button"
@@ -1787,7 +1786,7 @@ function CoupleCard({
           </div>
         )}
       </div>
-      <PlannerLinkButton slug={couple.slug} token={couple.token} />
+      <PlannerLinkButton token={couple.token} />
     </div>
   )
   const cardPointer = useRef<{ x: number; y: number; id: number } | null>(null)

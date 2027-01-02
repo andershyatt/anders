@@ -23,7 +23,7 @@ import {
   FIRST_PAYMENT_BOOKED_DETAIL,
   FIRST_PAYMENT_PENDING_DETAIL,
 } from './checkout.ts'
-import { payLink, payPageHref } from './config.ts'
+import { payLink, payPageHref, plannerLink } from './config.ts'
 
 test('ACH checkout is 1% off and card checkout is the full amount', () => {
   assert.equal(checkoutCents(1000, 'card'), 100000)
@@ -185,6 +185,11 @@ test('payment page defaults to the amount currently due and honors a valid kind'
   assert.equal(payPageDue({ ...unpaidBalance, balancePaid: true }), null)
   assert.equal(paymentsComplete({ retainer: '1000', retainerPaid: true, balance: '2200', balancePaid: true }), true)
   assert.equal(paymentsComplete({ retainer: '1000', retainerPaid: true, balance: '2200', balancePaid: false }), false)
+})
+
+test('couple planner links use the direct token URL', () => {
+  assert.equal(plannerLink('couple-token'), 'https://andershyattmusic.com/planner/?c=couple-token')
+  assert.equal(plannerLink('couple-token', true), 'https://andershyattmusic.com/planner/?c=couple-token&from=pipeline')
 })
 
 test('planner payment buttons open the dedicated payment page', () => {

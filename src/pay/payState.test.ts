@@ -85,5 +85,8 @@ test('first payment confirmation hides the planner link and Pipeline still opens
   assert.equal(payApp.includes('payPageShowsPlannerLink'), true)
   assert.equal(payApp.includes('showPlannerLink ?'), true)
   assert.equal(payApp.includes('Open your planner'), true)
+  assert.equal(payApp.includes('/planner/?c='), true)
   assert.equal(pipelineApp.includes('Open planner'), true)
+  assert.equal(pipelineApp.includes('shortPlannerUrl'), false)
+  assert.equal(pipelineApp.includes('plannerLink(token)'), true)
 })

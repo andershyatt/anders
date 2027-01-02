@@ -414,7 +414,7 @@ export interface NotebookPatch {
 export async function adminAddCouple(key: string, couple: NewCoupleInput): Promise<{ token: string; link: string }> {
   const data = await postAdmin({ action: 'adminAddCouple', key, couple })
   const token = text(data.token)
-  // The script may still return a github.io link. Couples get the apex URL.
+  // Always hand couples the direct apex planner URL.
   const link = token ? plannerLink(token) : text(data.link)
   if (!token) throw new Error('missing_token')
   return { token, link }
