@@ -2,6 +2,7 @@ import heroPhoto from '../assets/images/duo-ben-01.jpg'
 import type { GigType } from '../planner/gigType'
 import type { PipelineCouple } from './types'
 import { EMPTY_ATTENDANT } from './types'
+import { etTodayIso, type PipelineReminder } from './reminders'
 
 function soonIso(daysAhead: number): string {
   const date = new Date()
@@ -304,6 +305,117 @@ export interface FixtureMode {
   add: '' | 'type' | 'wedding' | 'party'
   card: string
   stage: string
+}
+
+function reminder(partial: Partial<PipelineReminder> & Pick<PipelineReminder, 'id' | 'title' | 'date'>): PipelineReminder {
+  return {
+    allDay: true,
+    time: '',
+    description: '',
+    token: '',
+    plannerUrl: '',
+    coupleName: '',
+    done: false,
+    pastDue: false,
+    recurring: false,
+    ...partial,
+  }
+}
+
+function plannerDescription(label: string, token: string, detail: string): string {
+  return `${label}. ${detail}\nPlanner: https://andershyattmusic.com/planner/?c=${token}`
+}
+
+function etSoonIso(daysAhead: number, today = etTodayIso()): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(today)
+  if (!match) return today
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + daysAhead))
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(date.getUTCDate()).padStart(2, '0')
+  return `${date.getUTCFullYear()}-${month}-${day}`
+}
+
+/** Fixture reminders relative to today so preview URLs always show past due, today, and upcoming. */
+export function fixtureReminders(today = etTodayIso()): PipelineReminder[] {
+  const past = etSoonIso(-2, today)
+  const yesterday = etSoonIso(-1, today)
+  const upcoming = etSoonIso(5, today)
+  const later = etSoonIso(18, today)
+  return [
+    reminder({
+      id: 'fix-past-checkin',
+      title: 'Check in with Avery & Jordan: planner',
+      date: past,
+      token: 'wedding-preview',
+      coupleName: 'Avery & Jordan',
+      plannerUrl: 'https://andershyattmusic.com/planner/?c=wedding-preview',
+      description: plannerDescription('3 months out', 'wedding-preview', "Avery & Jordan's wedding"),
+      pastDue: past < today,
+    }),
+    reminder({
+      id: 'fix-yesterday-alex',
+      title: 'Check in with Alexandra & Elijah: planner',
+      date: yesterday,
+      token: 'dj-emcee',
+      coupleName: 'Alexandra & Elijah',
+      plannerUrl: 'https://andershyattmusic.com/planner/?c=dj-emcee',
+      description: plannerDescription('1 month out', 'dj-emcee', "Alexandra & Elijah's wedding"),
+      pastDue: yesterday < today,
+    }),
+    reminder({
+      id: 'fix-today-attendant',
+      title: 'Find photo booth attendant: Avery & Jordan 05/15',
+      date: today,
+      token: 'wedding-preview',
+      coupleName: 'Avery & Jordan',
+      plannerUrl: 'https://andershyattmusic.com/planner/?c=wedding-preview',
+      description: plannerDescription('weekly until the day before the gig', 'wedding-preview', "Avery & Jordan's wedding"),
+      recurring: true,
+    }),
+    reminder({
+      id: 'fix-today-northwind',
+      title: 'Check in with Northwind: planner',
+      date: today,
+      token: 'corporate-preview',
+      coupleName: 'Northwind',
+      plannerUrl: 'https://andershyattmusic.com/planner/?c=corporate-preview',
+      description: plannerDescription('3-week check-in', 'corporate-preview', 'Northwind event'),
+    }),
+    reminder({
+      id: 'fix-upcoming-checkin',
+      title: 'Check in with Avery & Jordan: planner',
+      date: upcoming,
+      token: 'wedding-preview',
+      coupleName: 'Avery & Jordan',
+      plannerUrl: 'https://andershyattmusic.com/planner/?c=wedding-preview',
+      description: plannerDescription('1 month out', 'wedding-preview', "Avery & Jordan's wedding"),
+    }),
+    reminder({
+      id: 'fix-upcoming-attendant',
+      title: 'Find photo booth attendant: Avery & Jordan 05/15',
+      date: later,
+      token: 'wedding-preview',
+      coupleName: 'Avery & Jordan',
+      plannerUrl: 'https://andershyattmusic.com/planner/?c=wedding-preview',
+      description: plannerDescription('1 month out', 'wedding-preview', "Avery & Jordan's wedding"),
+    }),
+    reminder({
+      id: 'fix-no-token',
+      title: 'Call venue about load-in',
+      date: etSoonIso(1, today),
+      coupleName: '',
+      description: 'Office note with no planner link.',
+    }),
+    reminder({
+      id: 'fix-done',
+      title: 'Check in with Avery & Jordan: planner',
+      date: yesterday,
+      token: 'wedding-preview',
+      coupleName: 'Avery & Jordan',
+      done: true,
+      description: plannerDescription('2 weeks out', 'wedding-preview', "Avery & Jordan's wedding"),
+    }),
+  ]
 }
 
 export function fixtureMode(): FixtureMode | null {

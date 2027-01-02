@@ -18,6 +18,8 @@ import {
   adminList,
   adminListFromScript,
   adminPhotos,
+  adminReminderDone,
+  adminReminders,
   adminSetStatus,
   makeClientDoc,
   clearAdminKey,
@@ -44,7 +46,19 @@ import { couplePlaylistName, playlistChoices, playlistSongCountLabel } from './s
 import type { PendingPlaylist, SpotifyPlaylistResult } from './spotify'
 import { stageOf, type BookingStage, type PipelineCouple, type PipelineDetail } from './types'
 import { LEAD_STAGES, coupleLabel, formatLeadDate, isBookedGig, nextLeadStage, stageTone } from './leadStage'
-import { readCardToken, urlWithCard } from './cardRoute'
+import { readCardToken, readRemindersView, urlWithCard, urlWithList, urlWithRemindersView } from './cardRoute'
+import { RemindersButton, RemindersDropdown, RemindersPage } from './RemindersPanel'
+import {
+  clearReminderCache,
+  dueReminderCount,
+  etTodayIso,
+  markReminderDoneLocal,
+  occurrenceKey,
+  readReminderCache,
+  reminderCacheFresh,
+  writeReminderCache,
+  type PipelineReminder,
+} from './reminders'
 import LeadStageCard from './LeadStageCard'
 import { useStandalone } from '../standalone'
 import ThemeToggle from '../lib/ThemeToggle'
@@ -66,7 +80,7 @@ import { TASK_SAVE_COALESCE_MS, createSaveChain, createTaskSaveScheduler, isBook
 import { cardHeading } from './gig'
 import { gigTypeLabel, resolvedLockDays } from '../planner/gigType'
 import LeadSourceSelect from './LeadSourceSelect'
-import { FIXTURE_COUPLES, FIXTURE_SOURCES, fixtureMode } from './fixtures'
+import { FIXTURE_COUPLES, FIXTURE_SOURCES, fixtureMode, fixtureReminders } from './fixtures'
 import type { NotebookPatch } from './api'
 
 const STAGES: BookingStage[] = [...LEAD_STAGES]
@@ -267,10 +281,22 @@ export default function PipelineApp() {
   const [spotifyReady, setSpotifyReady] = useState(spotifySessionReady)
   const [createdPlaylist, setCreatedPlaylist] = useState<SpotifyPlaylistResult | null>(null)
   const [openToken, setOpenToken] = useState(() => readCardToken(typeof window === 'undefined' ? '' : window.location.search))
+  const [remindersOpen, setRemindersOpen] = useState(() => readRemindersView(typeof window === 'undefined' ? '' : window.location.search))
+  const [reminderMenu, setReminderMenu] = useState(false)
+  const [reminders, setReminders] = useState<PipelineReminder[]>(() => (fixture ? fixtureReminders() : readReminderCache()?.reminders ?? []))
+  const [reminderToday, setReminderToday] = useState(() => (fixture ? etTodayIso() : readReminderCache()?.today || etTodayIso()))
+  const [remindersLoading, setRemindersLoading] = useState(false)
+  const [reminderError, setReminderError] = useState('')
+  const [reminderBusy, setReminderBusy] = useState('')
   const listScroll = useRef(0)
   const pushedCard = useRef(false)
+  const pushedReminders = useRef(false)
   const openTokenRef = useRef(openToken)
   openTokenRef.current = openToken
+  const remindersOpenRef = useRef(remindersOpen)
+  remindersOpenRef.current = remindersOpen
+  const reminderLoadAt = useRef(0)
+  const reminderInFlight = useRef(false)
 
   const visible = useMemo(
     () => sortCouples(couples, activeStage === 'Completed' ? 'desc' : 'asc').filter((couple) => matchesStages(couple, activeStage)),
@@ -439,6 +465,7 @@ export default function PipelineApp() {
       prefetchBookedPlanners(nextKey, result.couples)
       void fillPhotos(nextKey, epoch)
       void revalidateListFromScript(nextKey, epoch)
+      void loadRemindersRef.current(nextKey)
     } catch (reason) {
       if (epoch !== loadEpoch.current) return
       if (authFailure(reason)) {
@@ -446,6 +473,8 @@ export default function PipelineApp() {
         setKey('')
         setCouples([])
         clearPipelineCache()
+        clearReminderCache()
+        setReminders([])
         setCopy('live')
         setStatus('gate')
         setError(messageFor(reason))
@@ -544,6 +573,7 @@ export default function PipelineApp() {
     const saved = storedAdminKey()
     if (!saved) return
     void loadRef.current(saved)
+    void loadRemindersRef.current(saved)
     return () => {
       loadEpoch.current += 1
       loadInFlight.current = false
@@ -617,6 +647,62 @@ export default function PipelineApp() {
     finishClose()
   }
   closeCardRef.current = closeCard
+  const closingReminders = useRef(false)
+  function finishCloseReminders() {
+    setRemindersOpen(false)
+    pushedReminders.current = false
+    restoreListScroll()
+  }
+  function openReminders() {
+    if (remindersOpenRef.current) return
+    if (!confirmLeave()) return
+    setReminderMenu(false)
+    listScroll.current = window.scrollY
+    const next = urlWithRemindersView(urlWithCard(window.location.href, ''), true)
+    window.history.pushState({ pipelineReminders: true }, '', next)
+    pushedReminders.current = true
+    setRemindersOpen(true)
+    window.scrollTo(0, 0)
+  }
+  function closeReminders(fromHistory = false) {
+    if (!remindersOpenRef.current) return
+    if (!fromHistory) {
+      if (!confirmLeave()) return
+      closingReminders.current = true
+      if (pushedReminders.current) {
+        window.history.back()
+        return
+      }
+      window.history.replaceState({}, '', urlWithList(window.location.href))
+      closingReminders.current = false
+      finishCloseReminders()
+      return
+    }
+    if (closingReminders.current) {
+      closingReminders.current = false
+      finishCloseReminders()
+      return
+    }
+    finishCloseReminders()
+  }
+  async function markReminderDone(reminder: PipelineReminder) {
+    const keyName = occurrenceKey(reminder)
+    if (reminderBusy === keyName) return
+    setReminderBusy(keyName)
+    setReminderError('')
+    const previous = reminders
+    setReminders((current) => markReminderDoneLocal(current, reminder.id, reminder.date))
+    try {
+      if (key !== 'fixture') await adminReminderDone(key, reminder.id, reminder.date)
+      const next = markReminderDoneLocal(previous, reminder.id, reminder.date)
+      writeReminderCache(reminderToday, next)
+    } catch (reason) {
+      setReminders(previous)
+      setReminderError(messageFor(reason))
+    } finally {
+      setReminderBusy('')
+    }
+  }
   function registerGuard(token: string, guard: { dirty: boolean; saving: boolean; revert: () => void } | null) {
     if (!guard) cardGuards.current.delete(token)
     else cardGuards.current.set(token, guard)
@@ -626,6 +712,42 @@ export default function PipelineApp() {
     }
     if (refreshQueued.current) refreshFromForeground()
   }
+  async function loadReminders(nextKey: string, force = false) {
+    if (!nextKey) return
+    if (nextKey === 'fixture') {
+      setReminders(fixtureReminders())
+      setReminderToday(etTodayIso())
+      setReminderError('')
+      return
+    }
+    const cached = readReminderCache()
+    if (!force && reminderCacheFresh(cached) && cached) {
+      setReminders(cached.reminders)
+      setReminderToday(cached.today)
+      reminderLoadAt.current = cached.at
+      return
+    }
+    if (reminderInFlight.current) return
+    reminderInFlight.current = true
+    setRemindersLoading(true)
+    try {
+      const result = await adminReminders(nextKey)
+      setReminders(result.reminders)
+      setReminderToday(result.today || etTodayIso())
+      writeReminderCache(result.today || etTodayIso(), result.reminders)
+      reminderLoadAt.current = Date.now()
+      setReminderError('')
+    } catch (reason) {
+      if (authFailure(reason)) throw reason
+      setReminderError(messageFor(reason))
+    } finally {
+      reminderInFlight.current = false
+      setRemindersLoading(false)
+    }
+  }
+  const loadRemindersRef = useRef(loadReminders)
+  loadRemindersRef.current = loadReminders
+
   function refreshNow(confirmed = false) {
     const adminKey = keyRef.current
     if (!adminKey) return
@@ -633,10 +755,13 @@ export default function PipelineApp() {
       setCopy('updating')
       window.setTimeout(() => {
         setCouples(FIXTURE_COUPLES)
+        setReminders(fixtureReminders())
+        setReminderToday(etTodayIso())
         setCopy('live')
       }, 250)
       return
     }
+    void loadRemindersRef.current(adminKey, true).catch(() => undefined)
     if (!listReady.current || loadInFlight.current) {
       refreshNowQueued.current = true
       if (hasSavedCopy()) setCopy('updating')
@@ -669,6 +794,7 @@ export default function PipelineApp() {
     }
     refreshQueued.current = false
     void loadRef.current(adminKey)
+    void loadRemindersRef.current(adminKey, true).catch(() => undefined)
   }
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -709,6 +835,15 @@ export default function PipelineApp() {
       if (document.visibilityState !== 'visible') return
       refreshRef.current()
     }, 120_000)
+    return () => window.clearInterval(timer)
+  }, [key])
+
+  useEffect(() => {
+    if (!key) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      void loadRemindersRef.current(key, true).catch(() => undefined)
+    }, 180_000)
     return () => window.clearInterval(timer)
   }, [key])
 
@@ -759,23 +894,38 @@ export default function PipelineApp() {
 
   useEffect(() => {
     const token = readCardToken(window.location.search)
-    if (!token) return
-    const cardHref = urlWithCard(window.location.href, token)
-    const listHref = urlWithCard(window.location.href, '')
+    const remindersView = readRemindersView(window.location.search)
+    if (!token && !remindersView) return
+    const listHref = urlWithList(window.location.href)
     window.history.replaceState({ pipelineList: true }, '', listHref)
-    window.history.pushState({ pipelineCard: token }, '', cardHref)
-    pushedCard.current = true
+    if (remindersView) {
+      const remindersHref = urlWithRemindersView(listHref, true)
+      window.history.pushState({ pipelineReminders: true }, '', remindersHref)
+      pushedReminders.current = true
+    }
+    if (token) {
+      const cardHref = urlWithCard(remindersView ? urlWithRemindersView(listHref, true) : listHref, token)
+      window.history.pushState({ pipelineCard: token }, '', cardHref)
+      pushedCard.current = true
+    }
   }, [])
 
   useEffect(() => {
     const onPop = () => {
       const token = readCardToken(window.location.search)
+      const remindersView = readRemindersView(window.location.search)
+      setRemindersOpen(remindersView)
+      setReminderMenu(false)
       if (token) {
         setOpenToken(token)
         window.scrollTo(0, 0)
         return
       }
-      closeCardRef.current(true)
+      if (openTokenRef.current) {
+        closeCardRef.current(true)
+        return
+      }
+      setOpenToken('')
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
@@ -801,7 +951,7 @@ export default function PipelineApp() {
   }
 
   return (
-    <div className={`pipeline${openToken ? ' is-card-open' : ''}`}>
+    <div className={`pipeline${openToken ? ' is-card-open' : ''}${remindersOpen && !openToken ? ' is-reminders-open' : ''}`}>
       {createToast && (
         <div className={`pipeline-toast is-${createToast.kind}`} role={createToast.kind === 'error' ? 'alert' : 'status'}>
           <p>
@@ -825,7 +975,7 @@ export default function PipelineApp() {
           )}
         </div>
       )}
-      {!openToken && (
+      {!openToken && !remindersOpen && (
       <div className="pipeline-pin">
       <header className="pipeline-top">
         <div className="pipeline-brand">
@@ -880,6 +1030,39 @@ export default function PipelineApp() {
             </div>
           )}
           {status === 'ready' && (
+            <div className="pipeline-reminders">
+              <RemindersButton
+                count={dueReminderCount(reminders, reminderToday)}
+                open={reminderMenu}
+                onClick={() => {
+                  setStageMenu(false)
+                  setReminderMenu((current) => !current)
+                  if (!reminderMenu) void loadRemindersRef.current(key).catch(() => undefined)
+                }}
+              />
+              {reminderMenu && (
+                <RemindersDropdown
+                  reminders={reminders}
+                  today={reminderToday}
+                  namesByToken={Object.fromEntries(couples.map((couple) => [couple.token, couple.names]))}
+                  loading={remindersLoading}
+                  error={reminderError}
+                  busyKey={reminderBusy}
+                  onOpenCouple={(token) => {
+                    setReminderMenu(false)
+                    openCard(token)
+                  }}
+                  onDone={(reminder) => void markReminderDone(reminder)}
+                  onSeeAll={() => {
+                    setReminderMenu(false)
+                    openReminders()
+                  }}
+                  onClose={() => setReminderMenu(false)}
+                />
+              )}
+            </div>
+          )}
+          {status === 'ready' && (
             <button type="button" onClick={() => refreshNow()} disabled={copy === 'updating'}>
               Refresh
             </button>
@@ -892,6 +1075,9 @@ export default function PipelineApp() {
                 clearAdminKey()
                 setKey('')
                 setCouples([])
+                clearReminderCache()
+                setReminders([])
+                setReminderMenu(false)
                 setStatus('gate')
               }}
             >
@@ -1216,6 +1402,21 @@ export default function PipelineApp() {
                       onBack={() => closeCard()}
                     />
                   </div>
+                )
+              }
+              if (remindersOpen) {
+                return (
+                  <RemindersPage
+                    reminders={reminders}
+                    today={reminderToday}
+                    namesByToken={Object.fromEntries(couples.map((couple) => [couple.token, couple.names]))}
+                    loading={remindersLoading}
+                    error={reminderError}
+                    busyKey={reminderBusy}
+                    onBack={() => closeReminders()}
+                    onOpenCouple={(token) => openCard(token)}
+                    onDone={(reminder) => void markReminderDone(reminder)}
+                  />
                 )
               }
               return (

@@ -7,6 +7,7 @@ import { thumbnailDataUrl } from './thumbs'
 import { ensureCouple, normalizeBookingTasks } from './gig'
 import { canonicalPayMap } from './payKey'
 import { EMPTY_ATTENDANT, stageOf, type BookingStage, type BoothAttendant, type PerformerPay, type PipelineCouple, type PipelineDetail } from './types'
+import { remindersFromPayload, type PipelineReminder } from './reminders'
 
 export { plannerLink }
 
@@ -465,4 +466,13 @@ export function sortCouples(couples: PipelineCouple[], order: 'asc' | 'desc' = '
 
 export function matchesStages(couple: PipelineCouple, stage: BookingStage): boolean {
   return stageOf(couple.bookingStatus) === stage
+}
+
+export async function adminReminders(key: string): Promise<{ today: string; reminders: PipelineReminder[] }> {
+  const data = await postAdmin({ action: 'adminReminders', key }, false, LIST_TIMEOUT_MS, true)
+  return remindersFromPayload(data)
+}
+
+export async function adminReminderDone(key: string, id: string, date: string): Promise<void> {
+  await postAdmin({ action: 'adminReminderDone', key, id, date }, false, LIST_TIMEOUT_MS, true)
 }
