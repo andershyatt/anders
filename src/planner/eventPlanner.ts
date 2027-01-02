@@ -18,6 +18,7 @@ export function eventPlannerSections(photobooth: boolean): PlannerSection[] {
   const sections: PlannerSection[] = [
     // TODO: Stripe pay button for the balance. Not built.
     { id: 'basics', title: 'Basics', blurb: '', fields: [] },
+    { id: 'details', title: 'Details', blurb: '', fields: [] },
     {
       id: 'timeline',
       title: 'Timeline',
