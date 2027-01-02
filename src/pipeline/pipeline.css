@@ -682,6 +682,42 @@ body {
   align-items: stretch;
 }
 
+.pipeline-card.is-collapsed .pipeline-card__summary.has-photo {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 0.35rem 0.75rem;
+  align-items: start;
+}
+
+.pipeline-card.is-collapsed .pipeline-list-photo {
+  grid-row: 1 / span 3;
+  width: 72px;
+  height: 72px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #e8e2d4;
+}
+
+.pipeline-note-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+}
+
+.pipeline-note-link {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #948c84;
+  border-radius: 999px;
+  padding: 0.2rem 0.7rem;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  background: #fffdf8;
+  color: #4e5d2a;
+}
+
 .pipeline-card__actions {
   display: flex;
   flex-flow: row nowrap;
@@ -2115,4 +2151,10 @@ html[data-theme='dark'] .pipeline-card-page__who p {
 
 html[data-theme='dark'] .pipeline-readout a {
   color: #c5d4a0;
+}
+
+html[data-theme='dark'] .pipeline-note-link {
+  background: #2a2521;
+  color: #c5d4a0;
+  border-color: #6f675e;
 }

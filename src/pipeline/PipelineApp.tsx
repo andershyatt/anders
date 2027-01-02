@@ -18,6 +18,7 @@ import {
   adminList,
   adminListFromScript,
   adminPhotos,
+  loadCouplePhoto,
   adminSetStatus,
   makeClientDoc,
   clearAdminKey,
@@ -31,6 +32,7 @@ import {
 import { completionTone, coupleProgress } from './progress'
 import { clearPipelineCache, coupleLocallyEdited, mergeFreshCouples, readPipelineCache, writePipelineCache } from './listCache'
 import { applyHydratedPhotos, keepCachedPhoto, mergeCouplePhotos } from './photoMerge'
+import { cardPhotoForDisplay, cardPhotoSrcSet, listPhotoForDisplay, listPhotoSrcSet } from './photoDisplay'
 import {
   couplePhotoKey,
   hydrateCouplePhoto,
@@ -516,7 +518,9 @@ export default function PipelineApp() {
         const cached = byToken.get(couple.token)
         if (!cached || couple.photo.startsWith('data:image')) return couple
         if (couple.photoKey && cached.photoKey && couple.photoKey !== cached.photoKey) return couple
-        return { ...couple, photo: cached.photo, photoKey: couple.photoKey || cached.photoKey }
+        const photo = cardPhotoForDisplay(cached.photo) || listPhotoForDisplay(cached.photo)
+        if (!photo) return couple
+        return { ...couple, photo, photoKey: couple.photoKey || cached.photoKey }
       }
       setCouples((current) => current.map(apply))
       serverList.current = serverList.current.map(apply)
@@ -1426,10 +1430,32 @@ function CoupleCard({
   revertRef.current = revert
   const onGuardRef = useRef(onGuard)
   onGuardRef.current = onGuard
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
   useEffect(() => {
     onGuardRef.current(couple.token, { dirty: cardWarnsOnLeave(unsaved), saving: saveState === 'saving' || persistCount.current > 0, revert: () => revertRef.current() })
     return () => onGuardRef.current(couple.token, null)
   }, [unsaved, couple.token, saveState])
+
+  useEffect(() => {
+    if (!page || adminKey === 'fixture' || !couple.token) return
+    let cancelled = false
+    void loadCouplePhoto(couple.token).then(async (full) => {
+      if (cancelled || !full.photo) return
+      const photoKey = (full.photoKey || couplePhotoKey(coupleRef.current)).trim()
+      const stored = photoKey ? await writeCachedPhoto(couple.token, photoKey, full.photo) : null
+      if (cancelled) return
+      const photo = stored?.dataUrl || full.photo
+      const current = coupleRef.current
+      if (current.photo === photo && (!photoKey || current.photoKey === photoKey)) return
+      const next = { ...current, photo, photoKey: photoKey || current.photoKey }
+      coupleRef.current = next
+      onChangeRef.current(next)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [page, adminKey, couple.token])
 
   async function persistPatch(patch: NotebookPatch, keepalive = false) {
     const send = (body: NotebookPatch) => adminSetStatus(adminKey, couple.token, body, keepalive)
@@ -1912,7 +1938,13 @@ function CoupleCard({
           )}
         </>
       ) : collapsed ? (
-        <div className="pipeline-card__summary">
+        <div className={`pipeline-card__summary${listPhotoForDisplay(couple.photo) ? ' has-photo' : ''}`}>
+          {(() => {
+            const listPhoto = listPhotoForDisplay(couple.photo)
+            return listPhoto ? (
+              <img className="pipeline-list-photo" src={listPhoto} alt="" {...listPhotoSrcSet(listPhoto)} />
+            ) : null
+          })()}
           <p className="pipeline-card__line">
             <span className="pipeline-card__names">{cardHeading(couple, formatCardDate(couple.date), true)}</span>
           </p>
@@ -1934,9 +1966,12 @@ function CoupleCard({
             <span className="pipeline-card__services">{bookedCollapsed.join(' + ') || 'None'}</span>
           </div>
         </div>
-      ) : couple.photo ? (
+      ) : cardPhotoForDisplay(couple.photo) ? (
         <div className="pipeline-hero">
-          <img src={couple.photo} alt="" />
+          {(() => {
+            const heroPhoto = cardPhotoForDisplay(couple.photo)
+            return <img src={heroPhoto} alt="" {...cardPhotoSrcSet(heroPhoto)} />
+          })()}
           <div className="pipeline-hero__shade">
             <h2>{cardHeading(couple, formatCardDate(couple.date))}</h2>
             {cardChips}

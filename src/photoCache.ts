@@ -1,8 +1,13 @@
 /** Shared on-device couple photo cache for Pipeline and Planner. IndexedDB avoids localStorage's ~5 MB cap. */
 
 export const PHOTO_CACHE_VERSION = 2
-/** Pipeline heroes are ~948 CSS px (~1,900 device px on retina). Drive's ~160px fallback is unusable there. */
-export const MIN_SHARP_PHOTO_EDGE = 600
+/**
+ * Drive's default thumbnail is about 160px. Anything under this edge is treated as that fallback.
+ * A 501px original (Alana & Aidan) is a real photo and must be kept.
+ */
+export const TINY_DRIVE_FALLBACK_EDGE = 320
+/** @deprecated Use TINY_DRIVE_FALLBACK_EDGE. Kept so older tests and comments still resolve. */
+export const MIN_SHARP_PHOTO_EDGE = TINY_DRIVE_FALLBACK_EDGE
 
 export interface CachedCouplePhoto {
   token: string
@@ -46,14 +51,24 @@ export function photoLongEdge(size: PhotoSize | null | undefined): number {
   return Math.max(size.width || 0, size.height || 0)
 }
 
-export function isSharpPhotoSize(size: PhotoSize | null | undefined): boolean {
-  return photoLongEdge(size) >= MIN_SHARP_PHOTO_EDGE
+export function isTinyDriveFallbackSize(size: PhotoSize | null | undefined): boolean {
+  const edge = photoLongEdge(size)
+  return edge > 0 && edge < TINY_DRIVE_FALLBACK_EDGE
 }
 
-/** True when a data-URL photo is large enough for a Pipeline hero. Unknown sizes are not treated as sharp. */
+export function isSharpPhotoSize(size: PhotoSize | null | undefined): boolean {
+  return photoLongEdge(size) >= TINY_DRIVE_FALLBACK_EDGE
+}
+
+/** True when a data-URL photo is a real couple photo, not Drive's tiny fallback. Unknown sizes are not treated as sharp. */
 export function inlinePhotoIsSharp(photo: string | undefined): boolean {
   if (!photo || !photo.startsWith('data:image')) return false
   return isSharpPhotoSize(photoSizeFromDataUrl(photo))
+}
+
+export function inlinePhotoIsTinyFallback(photo: string | undefined): boolean {
+  if (!photo || !photo.startsWith('data:image')) return false
+  return isTinyDriveFallbackSize(photoSizeFromDataUrl(photo))
 }
 
 export function inlinePhotoLongEdge(photo: string | undefined): number {
@@ -107,22 +122,23 @@ export function tokensNeedingPhotoFetch(
 /**
  * Apply an IndexedDB hit to a pipeline card.
  * A blank photoKey is not treated as "no photo": that used to wipe the shared Planner cache.
- * Stale or tiny cached photos still show as placeholders until a sharp copy arrives.
+ * Tiny Drive fallbacks stay hidden so a card hero never stretches a ~160px thumb.
  */
 export function hydrateCouplePhoto<T extends { token: string; photo?: string; photoKey?: string; fields?: Record<string, string> }>(
   couple: T,
   cached: CachedCouplePhoto | undefined,
 ): T {
   const photoKey = couplePhotoKey(couple)
+  const cachedPhoto = cached?.dataUrl && !inlinePhotoIsTinyFallback(cached.dataUrl) ? cached.dataUrl : ''
   if (!photoKey) {
     if (couplePhotoKeyKnown(couple) && couple.photoKey === '') {
       return { ...couple, photoKey: '', photo: '' }
     }
-    if (cached?.dataUrl) return { ...couple, photo: cached.dataUrl, photoKey: couple.photoKey || cached.photoKey }
+    if (cachedPhoto) return { ...couple, photo: cachedPhoto, photoKey: couple.photoKey || cached?.photoKey }
     return couple
   }
-  if (cached?.dataUrl && (!cached.photoKey || cached.photoKey === photoKey)) {
-    return { ...couple, photoKey, photo: cached.dataUrl }
+  if (cachedPhoto && (!cached?.photoKey || cached.photoKey === photoKey)) {
+    return { ...couple, photoKey, photo: cachedPhoto }
   }
   if (cached?.photoKey && cached.photoKey !== photoKey) return { ...couple, photoKey, photo: '' }
   return { ...couple, photoKey }

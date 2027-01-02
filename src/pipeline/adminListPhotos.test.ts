@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CACHE_API_URL, SCRIPT_URL } from '../planner/config.ts'
-import { adminList, adminListFromScript, adminPhotos } from './api.ts'
+import { adminCouple, adminList, adminListFromScript, adminPhotos } from './api.ts'
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
@@ -100,6 +100,47 @@ test('adminPhotos replaces a tiny Drive fallback with the full couple photo', as
     assert.equal(result.photos['alana-aidan-0313'], SHARP)
     assert.equal(result.photoKeys['alana-aidan-0313'], 'file-a')
     assert.deepEqual(actions, ['adminPhotos', 'loadPhoto'])
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('adminPhotos keeps a 501px original and does not treat it as a tiny fallback', async () => {
+  const originalPhoto = jpegDataUrl(501, 501)
+  const original = globalThis.fetch
+  const actions: string[] = []
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    actions.push(actionOf(init))
+    return jsonResponse({
+      ok: true,
+      photos: { 'alana-aidan-0313': originalPhoto },
+      photoKeys: { 'alana-aidan-0313': 'file-a' },
+    })
+  }) as typeof fetch
+
+  try {
+    const result = await adminPhotos('secret', ['alana-aidan-0313'])
+    assert.equal(result.photos['alana-aidan-0313'], originalPhoto)
+    assert.deepEqual(actions, ['adminPhotos'])
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('cache adminCouple can recover photoKey from the planner Couple photo field', async () => {
+  const original = globalThis.fetch
+  globalThis.fetch = (async () => {
+    return jsonResponse({
+      ok: true,
+      couple: { token: 'alana-aidan-0313', names: 'Alana & Aidan', photo: TINY },
+      fields: { 'Couple photo': 'https://drive.google.com/file/d/abc123DEF_-/view' },
+    })
+  }) as typeof fetch
+
+  try {
+    const detail = await adminCouple('secret', 'alana-aidan-0313')
+    assert.equal(detail.photo, '')
+    assert.equal(detail.photoKey, 'abc123DEF_-')
   } finally {
     globalThis.fetch = original
   }

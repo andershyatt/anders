@@ -72,6 +72,12 @@ test('list refresh does not replace a sharp card photo with a tiny cache thumbna
   assert.equal(merged[0]?.photo, SHARP)
 })
 
+test('a 501px original wins over a tiny Drive fallback', () => {
+  const original = jpegDataUrl(501, 501)
+  assert.equal(keepCachedPhoto(TINY, original), original)
+  assert.equal(keepCachedPhoto(original, TINY), original)
+})
+
 test('list refresh drops a cached thumbnail when the photo key changed', () => {
   const cached = { ...couple('a', 'data:image/jpeg;base64,abc'), photoKey: 'old-file' }
   const fresh = { ...couple('a', ''), photoKey: 'new-file' }
