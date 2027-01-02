@@ -14,7 +14,7 @@ export const CACHE_API_URL = 'https://pipeline-cache.apps.grok.bot/api/script'
 /** Apex site. Planner links always use this, not whatever host opened the pipeline. */
 export const SITE_ORIGIN = 'https://andershyattmusic.com'
 
-/** Short planner path: 060127MikeSarahPlanner. Matching ignores case. */
+/** Short planner path: 060127MikeSarahPlanner. Matching ignores case. Kept so existing short links still resolve. */
 export const SHORT_PLANNER_LINK = /^\d{6}[A-Za-z]+Planner\d*$/i
 
 export function shortPlannerUrl(slug: string): string {

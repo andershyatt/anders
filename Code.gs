@@ -1227,20 +1227,16 @@ function coupleDigestMeta_() {
   var tokenCol = headers.indexOf('Token');
   var nameCol = headers.indexOf('Couple Names');
   var dateCol = headers.indexOf('Event Date');
-  var slugCol = headers.indexOf(SHORT_LINK_HEADER);
   if (tokenCol < 0 || sh.getLastRow() < 2) return map;
   var values = sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getValues();
   var display = sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getDisplayValues();
   for (var i = 0; i < values.length; i++) {
     var token = String(values[i][tokenCol] || '').trim();
     if (!token) continue;
-    var slug = slugCol >= 0 ? String(values[i][slugCol] || '').trim() : '';
     map[token.toLowerCase()] = {
       name: nameCol >= 0 ? String(values[i][nameCol] || '').trim() : '',
       date: dateCol >= 0 ? digestDate_(dayOf_(values[i][dateCol], display[i][dateCol])) : '',
-      planner: slug
-        ? 'https://andershyattmusic.com/' + slug
-        : 'https://andershyattmusic.com/planner/?c=' + encodeURIComponent(token)
+      planner: couplePlannerLink_(token)
     };
   }
   return map;
@@ -1302,7 +1298,7 @@ function sendDailyDigest_(force) {
       var info = meta[token.toLowerCase()] || {};
       var name = info.name || groups[token].name || token;
       var date = info.date || '';
-      var planner = info.planner || ('https://andershyattmusic.com/planner/?c=' + encodeURIComponent(token));
+      var planner = info.planner || couplePlannerLink_(token);
       var changes = groups[token].changes.slice().sort(function (a, b) {
         var section = a.section.localeCompare(b.section);
         if (section) return section;
@@ -1543,7 +1539,7 @@ function addCoupleSubmit(obj) {
     ensureHeaders_(sh, [SHORT_LINK_HEADER]);
     var token = uniqueToken_(sh, baseToken_(names, m[2] + m[3]));
     var slug = uniqueShortLink_(sh, names, dateStr, 0);
-    var link = PAGE_URL + '?c=' + token;
+    var link = couplePlannerLink_(token);
     var vals = {
       'Token': token, 'Couple Names': names, 'Event Date': dateStr, 'Venue': clean(obj.venue, 300), 'Planner Link': link,
       'Created': coupleCreatedStamp_(), 'Last Updated': '', 'Status': 'active',
@@ -1977,22 +1973,18 @@ function mmddyy_(value) {
   return match[2] + match[3] + match[1].slice(2);
 }
 
-/** Public planner URL: the short link when the couple has one, otherwise the token link. */
+/** Public planner URL: always the direct token link. Short links still resolve as a fallback. */
 function plannerUrlsByToken_() {
   var map = {};
   var sh = couplesSheet_();
   var headers = headerRow_(sh);
   var tokenCol = headers.indexOf('Token');
-  var slugCol = headers.indexOf(SHORT_LINK_HEADER);
   if (tokenCol < 0 || sh.getLastRow() < 2) return map;
   var values = sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getValues();
   for (var i = 0; i < values.length; i++) {
     var token = String(values[i][tokenCol] || '').trim();
     if (!token) continue;
-    var slug = slugCol >= 0 ? String(values[i][slugCol] || '').trim() : '';
-    map[token.toLowerCase()] = slug
-      ? 'https://andershyattmusic.com/' + slug
-      : 'https://andershyattmusic.com/planner/?c=' + encodeURIComponent(token);
+    map[token.toLowerCase()] = couplePlannerLink_(token);
   }
   return map;
 }
@@ -2775,7 +2767,7 @@ function adminAddCouple_(obj) {
     ensureHeaders_(sh, ['Team', SHORT_LINK_HEADER, 'Client full name', 'Partner full name', 'Venue Address', 'Referred by']);
     var token = uniqueToken_(sh, baseToken_(names, m[2] + m[3]));
     var slug = uniqueShortLink_(sh, names, dateStr, 0);
-    var link = PAGE_URL + '?c=' + token;
+    var link = couplePlannerLink_(token);
     var team = clean(obj.team, 5000);
     var vals = {
       'Token': token, 'Couple Names': names, 'Event Date': dateStr, 'Venue': clean(obj.venue, 300), 'Planner Link': link,
@@ -9588,8 +9580,6 @@ var POST_BOOKING_LEADS_CAL_ID = 'c_f7d901f40c8213cc28198d18084193a8ea23d804813e0
 var POST_BOOKING_BEN_CAL_ID = 'c_a7a4f768ed00fae03559167a1027006b5f5e597b3dd5c50ef38e435f7bae9c59@group.calendar.google.com';
 var POST_BOOKING_REMINDERS_CAL_ID = 'c_d37a6c84710d394ca54e8378c42e0f6b2e4fa4463e14e6e6cc225a442862015a@group.calendar.google.com';
 var POST_BOOKING_ADMIN_DONE_HEADER = 'Admin done';
-var POST_BOOKING_PLANNER_ORIGIN = 'https://andershyattmusic.com/';
-
 function postBookingAdminMode_(override) {
   var raw = override != null && String(override).trim() !== ''
     ? String(override).trim()
@@ -9845,8 +9835,6 @@ function postBookingClient1FullName_(fields) {
 }
 
 function postBookingPlannerUrl_(fields, token) {
-  var slug = String(fields.txt(SHORT_LINK_HEADER) || fields.get(SHORT_LINK_HEADER) || '').trim();
-  if (slug) return POST_BOOKING_PLANNER_ORIGIN + slug;
   return couplePlannerLink_(token);
 }
 
@@ -10024,7 +10012,7 @@ function postBookingGigFromFields_(couple, fields, method) {
     retainer: paymentAmountDollars_(fields.txt('Retainer') || fields.get('Retainer')),
     leadSource: String(fields.txt('Lead source') || '').trim(),
     slug: slug,
-    plannerUrl: slug ? POST_BOOKING_PLANNER_ORIGIN + slug : couplePlannerLink_(couple.token),
+    plannerUrl: couplePlannerLink_(couple.token),
     paidVia: stripePaidViaLabel_(method),
     boothPrice: postBookingPhotoBoothPrice_(fields, {
       photobooth: photobooth,
@@ -10685,10 +10673,8 @@ function runPostBookingAdmin_(token, modeOverride, methodHint) {
   var slug = postBookingEnsureShortLink_(couple, fields, live);
   fields = coupleRowFields_(couple.sheet, couple.row);
   var gig = postBookingGigFromFields_(couple, fields, method);
-  if (slug) {
-    gig.slug = slug;
-    gig.plannerUrl = POST_BOOKING_PLANNER_ORIGIN + slug;
-  }
+  if (slug) gig.slug = slug;
+  gig.plannerUrl = couplePlannerLink_(couple.token);
   var report = { lines: [], skipped: [], failed: [], flags: [] };
   try { applyPostBookingDefaultPay_(couple, gig, live, report); }
   catch (defaultPayErr) { postBookingFail_(report, 'default pay', defaultPayErr); }
