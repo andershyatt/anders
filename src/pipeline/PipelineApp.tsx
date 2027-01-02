@@ -17,7 +17,6 @@ import {
   adminDeleteCouple,
   adminList,
   adminListFromScript,
-  adminPhotos,
   loadCouplePhoto,
   adminSetStatus,
   makeClientDoc,
@@ -31,13 +30,11 @@ import {
 } from './api'
 import { completionTone, coupleProgress } from './progress'
 import { clearPipelineCache, coupleLocallyEdited, mergeFreshCouples, readPipelineCache, writePipelineCache } from './listCache'
-import { applyHydratedPhotos, keepCachedPhoto, mergeCouplePhotos } from './photoMerge'
-import { cardPhotoForDisplay, cardPhotoSrcSet, listPhotoForDisplay, listPhotoSrcSet } from './photoDisplay'
+import { keepCachedPhoto, mergeCouplePhotos } from './photoMerge'
+import { cardPhotoForDisplay, cardPhotoSrcSet } from './photoDisplay'
 import {
   couplePhotoKey,
-  hydrateCouplePhoto,
-  readCachedPhotos,
-  tokensNeedingPhotoFetch,
+  readCachedPhoto,
   writeCachedPhoto,
 } from '../photoCache'
 import { isScriptTimeout } from '../planner/scriptFetch'
@@ -317,59 +314,6 @@ export default function PipelineApp() {
     writePipelineCache(withPhotos)
   }
 
-  async function hydrateCachedPhotos(list: PipelineCouple[]) {
-    const cached = await readCachedPhotos(list.map((couple) => couple.token).filter(Boolean))
-    return list.map((couple) => {
-      const next = hydrateCouplePhoto(couple, cached[couple.token])
-      const photoKey = couplePhotoKey(next)
-      if (photoKey && next.photo.startsWith('data:image') && !cached[couple.token]?.dataUrl) {
-        void writeCachedPhoto(couple.token, photoKey, next.photo)
-      }
-      return next
-    })
-  }
-
-  async function applyPhotoBatch(batch: { photos: Record<string, string>; photoKeys: Record<string, string> }) {
-    const kept = new Map<string, { photo: string; photoKey: string }>()
-    await Promise.all(
-      Object.keys(batch.photos).map(async (token) => {
-        const photo = batch.photos[token]
-        if (!photo) return
-        const couple = serverList.current.find((item) => item.token === token)
-        const photoKey = (batch.photoKeys[token] || (couple ? couplePhotoKey(couple) : '')).trim()
-        const stored = await writeCachedPhoto(token, photoKey, photo)
-        kept.set(token, { photo: stored?.dataUrl || photo, photoKey: photoKey || couple?.photoKey || '' })
-      }),
-    )
-    const apply = (couple: PipelineCouple) => {
-      const next = kept.get(couple.token)
-      if (!next) return couple
-      return { ...couple, photo: next.photo, photoKey: next.photoKey || couple.photoKey }
-    }
-    setCouples((current) => current.map(apply))
-    serverList.current = serverList.current.map(apply)
-    writePipelineCache(serverList.current)
-  }
-
-  async function fillPhotos(nextKey: string, epoch: number) {
-    if (nextKey === 'fixture') return
-    const hydrated = await hydrateCachedPhotos(serverList.current)
-    if (epoch !== loadEpoch.current) return
-    setCouples((current) => applyHydratedPhotos(current, hydrated))
-    serverList.current = applyHydratedPhotos(serverList.current, hydrated)
-    const cached = await readCachedPhotos(serverList.current.map((couple) => couple.token))
-    const tokens = tokensNeedingPhotoFetch(serverList.current, cached)
-    if (!tokens.length) return
-    try {
-      await adminPhotos(nextKey, tokens, (batch) => {
-        if (epoch !== loadEpoch.current) return
-        return applyPhotoBatch(batch)
-      })
-    } catch {
-      /* Cached thumbnails stay on the cards if the photo request fails. */
-    }
-  }
-
   function cardsBusy() {
     return [...cardGuards.current.values()].some((guard) => guard.dirty || guard.saving)
   }
@@ -413,7 +357,6 @@ export default function PipelineApp() {
       applyFresh(fresh.couples)
       setLeadSources(fresh.leadSources)
       prefetchBookedPlanners(nextKey, fresh.couples)
-      void fillPhotos(nextKey, epoch)
     } catch {
       /* The cache copy stays on screen if Sheets is slow or unreachable. */
     }
@@ -439,7 +382,6 @@ export default function PipelineApp() {
       listReady.current = true
       refreshQueued.current = false
       prefetchBookedPlanners(nextKey, result.couples)
-      void fillPhotos(nextKey, epoch)
       void revalidateListFromScript(nextKey, epoch)
     } catch (reason) {
       if (epoch !== loadEpoch.current) return
@@ -509,18 +451,19 @@ export default function PipelineApp() {
   }, [])
 
   useEffect(() => {
-    if (fixture || !cachedCouples?.length) return
+    if (fixture || !openToken) return
     let cancelled = false
-    void hydrateCachedPhotos(cachedCouples).then((hydrated) => {
-      if (cancelled) return
-      const byToken = new Map(hydrated.map((couple) => [couple.token, couple]))
-      const apply = (couple: PipelineCouple) => {
-        const cached = byToken.get(couple.token)
-        if (!cached || couple.photo.startsWith('data:image')) return couple
-        if (couple.photoKey && cached.photoKey && couple.photoKey !== cached.photoKey) return couple
-        const photo = cardPhotoForDisplay(cached.photo) || listPhotoForDisplay(cached.photo)
-        if (!photo) return couple
-        return { ...couple, photo, photoKey: couple.photoKey || cached.photoKey }
+    const couple = serverList.current.find((item) => item.token === openToken)
+    if (!couple) return
+    void readCachedPhoto(openToken, couplePhotoKey(couple) || undefined).then((cached) => {
+      if (cancelled || !cached?.dataUrl) return
+      const photo = cardPhotoForDisplay(cached.dataUrl)
+      if (!photo) return
+      const apply = (item: PipelineCouple) => {
+        if (item.token !== openToken) return item
+        if (item.photoKey && cached.photoKey && item.photoKey !== cached.photoKey) return item
+        if (cardPhotoForDisplay(item.photo) === photo) return item
+        return { ...item, photo, photoKey: item.photoKey || cached.photoKey }
       }
       setCouples((current) => current.map(apply))
       serverList.current = serverList.current.map(apply)
@@ -528,7 +471,7 @@ export default function PipelineApp() {
     return () => {
       cancelled = true
     }
-  }, [cachedCouples, fixture])
+  }, [cachedCouples, fixture, openToken])
 
   useEffect(() => {
     if (!adding) return
@@ -1938,13 +1881,7 @@ function CoupleCard({
           )}
         </>
       ) : collapsed ? (
-        <div className={`pipeline-card__summary${listPhotoForDisplay(couple.photo) ? ' has-photo' : ''}`}>
-          {(() => {
-            const listPhoto = listPhotoForDisplay(couple.photo)
-            return listPhoto ? (
-              <img className="pipeline-list-photo" src={listPhoto} alt="" {...listPhotoSrcSet(listPhoto)} />
-            ) : null
-          })()}
+        <div className="pipeline-card__summary">
           <p className="pipeline-card__line">
             <span className="pipeline-card__names">{cardHeading(couple, formatCardDate(couple.date), true)}</span>
           </p>

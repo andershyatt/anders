@@ -682,22 +682,6 @@ body {
   align-items: stretch;
 }
 
-.pipeline-card.is-collapsed .pipeline-card__summary.has-photo {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  gap: 0.35rem 0.75rem;
-  align-items: start;
-}
-
-.pipeline-card.is-collapsed .pipeline-list-photo {
-  grid-row: 1 / span 3;
-  width: 72px;
-  height: 72px;
-  border-radius: 8px;
-  object-fit: cover;
-  background: #e8e2d4;
-}
-
 .pipeline-note-links {
   display: flex;
   flex-wrap: wrap;
