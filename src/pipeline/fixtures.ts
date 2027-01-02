@@ -101,7 +101,7 @@ export const FIXTURE_COUPLES: PipelineCouple[] = [
       'Retainer received': true,
       'Date added to the calendar': true,
     },
-    privateNotes: 'Parents are hosting the rehearsal.',
+    privateNotes: 'Parents are hosting the rehearsal.\nAsk about the sparkler exit timing.\nAunt is bringing a surprise slideshow.',
     slug: '051527JordanSamPlanner',
     fields: {
       Notes: 'Please keep the cocktail hour acoustic.',

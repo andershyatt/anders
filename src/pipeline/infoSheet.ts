@@ -191,7 +191,6 @@ const GROUPS: Array<{ title: string; keys: string[] }> = [
       'Last song of the night with guests',
       'Last song of the night notes',
       'Private last dance',
-      'Private last dance format',
       'Private last dance notes',
       'Having parent dances',
       'Parent dances notes',
@@ -256,7 +255,10 @@ const PRIVATE_LAST_DANCE_FOLLOW_UPS = new Set([
   'Private last dance notes',
 ])
 
+const HIDDEN_SONG_LENGTH_KEYS = new Set(['Last song format', 'Private last dance format'])
+
 function hiddenOnSheet(detail: PipelineDetail, key: string): boolean {
+  if (HIDDEN_SONG_LENGTH_KEYS.has(key)) return true
   if (PRIVATE_LAST_DANCE_FOLLOW_UPS.has(key) && !privateLastDanceWanted(detail.fields)) return true
   return hiddenOnDjOnlySheet(detail, key) || hiddenOnLiveOnlySheet(detail, key)
 }
