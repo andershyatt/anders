@@ -614,6 +614,14 @@ const PRIVATE_LAST_DANCE_FOLLOW_UPS = new Set([
   'Private last dance notes',
 ])
 
+/** Last-song length is stored, but couples are no longer asked Full or Shortened. */
+export const LAST_SONG_FORMAT_KEYS = new Set(['Last song format', 'Private last dance format'])
+
+export function hidesLastSongLength(key: string, services: BookedServices): boolean {
+  if (!LAST_SONG_FORMAT_KEYS.has(key)) return false
+  return usesDjOnlyTemplate(services) || usesLiveOnlyTemplate(services)
+}
+
 function answerIsNo(fields: Record<string, string>, key: string): boolean {
   return (fields[key] ?? '').trim().toLowerCase() === 'no'
 }
@@ -980,6 +988,7 @@ export function fieldAnswerVisible(
       ? { ...services, dj: true }
       : services
   if (!fieldVisible(key, asked)) return false
+  if (hidesLastSongLength(key, services)) return false
   if (key === WIFI_DETAILS_FIELD) return wifiDetailsVisible(fields)
   if (key === WEDDING_WEBSITE_FIELD || key === WEBSITE_PASSWORD_PROTECTED) return weddingWebsiteVisible(fields)
   if (key === WEBSITE_PASSWORD_FIELD) return websitePasswordVisible(fields)

@@ -95,7 +95,9 @@ export function specialDanceRows(
   if (privateLastDanceWanted(fields)) {
     push('Private last dance', 'Private last dance', 'Private last dance format')
   }
-  return rows
+  return rows.map((row) =>
+    row.moment === 'Last song of the night' || row.moment === 'Private last dance' ? { ...row, length: '' } : row,
+  )
 }
 
 /** Songs to show when a reception subsection is collapsed. */

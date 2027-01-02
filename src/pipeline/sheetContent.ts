@@ -392,7 +392,6 @@ export function infoSheetNodes(detail: PipelineDetail): SheetNode[] {
     addSection(nodes, 'Last song of the night', last)
     if (field(detail, 'Private last dance wanted').toLowerCase() === 'yes') {
       const privateDance = [
-        field(detail, 'Private last dance format'),
         ...songLines(field(detail, 'Private last dance')),
         field(detail, 'Private last dance notes'),
       ]

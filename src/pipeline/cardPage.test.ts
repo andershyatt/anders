@@ -7,7 +7,7 @@ import vm from 'node:vm'
 import { CACHE_API_URL } from '../planner/config.ts'
 import { adminCouple, adminList } from './api.ts'
 import { cardSavePatch } from './cardEdits.ts'
-import { cardTokenFromParam, readCardToken, urlWithCard } from './cardRoute.ts'
+import { cardTokenFromParam, readCardToken, readRemindersView, urlWithCard, urlWithRemindersView } from './cardRoute.ts'
 import { mailtoHref, phoneDigits, smsHref, telHref } from './contactLinks.ts'
 import { LEAD_STAGES, stageTone } from './leadStage.ts'
 import { formatTip, tipAmount } from './tip.ts'
@@ -110,6 +110,8 @@ test('card URLs keep fixture params and reopen the same token', () => {
     '/pipeline/?fixture=1&stage=Inquiry&card=wedding-preview',
   )
   assert.equal(urlWithCard('https://example.com/pipeline/?card=wedding-preview&fixture=1', ''), '/pipeline/?fixture=1')
+  assert.equal(readRemindersView('?view=reminders'), true)
+  assert.equal(urlWithRemindersView('https://example.com/pipeline/?fixture=1&card=wedding-preview', true), '/pipeline/?fixture=1&card=wedding-preview&view=reminders')
 })
 
 test('card saves never include Tip', () => {
@@ -158,6 +160,11 @@ test('couple cards open as a page with contact actions, website links, and tip',
   const notebook = readFileSync(join(root, 'src/pipeline/GigNotebook.tsx'), 'utf8')
   assert.match(app, /pipeline-card-page__pin/)
   assert.match(app, /Open planner/)
+  const css = readFileSync(join(root, 'src/pipeline/pipeline.css'), 'utf8')
+  assert.match(css, /pipeline-card-page__pin \{[\s\S]*calc\(14px \+ env\(safe-area-inset-left\)\)/)
+  assert.match(css, /pipeline-card-page__pin \{[\s\S]*calc\(14px \+ env\(safe-area-inset-right\)\)/)
+  assert.match(notebook, /pipeline-notes-grow/)
+  assert.match(notebook, /fitNotesTextarea/)
   assert.match(app, /readCardToken/)
   assert.match(app, /popstate/)
   assert.match(app, /loadCouplePhoto/)
@@ -166,6 +173,12 @@ test('couple cards open as a page with contact actions, website links, and tip',
   assert.equal(app.includes('listPhotoForDisplay'), false)
   assert.equal(app.includes('pipeline-list-photo'), false)
   assert.equal(app.includes('adminPhotos'), false)
+  assert.match(app, /RemindersButton/)
+  assert.match(app, /openReminders/)
+  assert.match(app, /readRemindersView/)
+  const remindersUi = readFileSync(join(root, 'src/pipeline/RemindersPanel.tsx'), 'utf8')
+  assert.match(remindersUi, /See all reminders/)
+  assert.match(remindersUi, /Done/)
   assert.equal(app.includes('expandedCards'), false)
   assert.match(notebook, /Call/)
   assert.match(notebook, /Text/)

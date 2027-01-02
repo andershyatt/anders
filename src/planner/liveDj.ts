@@ -554,9 +554,9 @@ const DANCE_LENGTH_KEYS = new Set([
   'First dance format (live/DJ, full/shortened)',
   'Father/daughter format',
   'Mother/son format',
-  'Last song format',
-  'Private last dance format',
 ])
+
+const LAST_SONG_FORMAT_KEYS = new Set(['Last song format', 'Private last dance format'])
 
 function asLengthQuestion(field: PlannerField): PlannerField {
   if (!DANCE_LENGTH_KEYS.has(field.key)) return field
@@ -568,7 +568,7 @@ function djOnlyFields(fields: PlannerField[]): PlannerField[] {
   const next: PlannerField[] = []
   let carry: { heading?: string; note?: string } | null = null
   for (const field of fields) {
-    if (DJ_ONLY_SKIP.has(field.key)) {
+    if (DJ_ONLY_SKIP.has(field.key) || LAST_SONG_FORMAT_KEYS.has(field.key)) {
       if (field.heading || field.note) carry = { heading: field.heading, note: field.note }
       continue
     }
@@ -642,7 +642,7 @@ function liveOnlyFields(fields: PlannerField[]): PlannerField[] {
     ) {
       skipping = false
     }
-    if (skipping || LIVE_ONLY_SKIP_KEYS.has(field.key)) {
+    if (skipping || LIVE_ONLY_SKIP_KEYS.has(field.key) || LAST_SONG_FORMAT_KEYS.has(field.key)) {
       if (!skipping && (field.heading || field.note)) carry = { heading: field.heading, note: field.note }
       continue
     }

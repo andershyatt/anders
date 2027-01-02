@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { cheatSheetNodes, infoSheetNodes } from './sheetContent.ts'
 import { privateLastDanceCheatLines } from './songs.ts'
 import type { PipelineDetail } from './types.ts'
@@ -46,7 +49,7 @@ function detail(fields: Record<string, string>, services = { live: true, dj: tru
   }
 }
 
-test('private last dance lines include the song, format, and notes', () => {
+test('private last dance lines include the song and notes, without song length', () => {
   const lines = privateLastDanceCheatLines(
     detail({
       'Private last dance wanted': 'Yes',
@@ -55,7 +58,7 @@ test('private last dance lines include the song, format, and notes', () => {
       'Private last dance notes': 'Photographer stays.',
     }),
   )
-  assert.deepEqual(lines, ['God Only Knows - The Beach Boys [DJ, Full]', 'Photographer stays.'])
+  assert.deepEqual(lines, ['God Only Knows - The Beach Boys', 'Photographer stays.'])
 })
 
 test('private last dance lines stay blank when declined, unanswered, or empty', () => {
@@ -85,7 +88,7 @@ test('cheat sheet builders include a filled private last dance after the last gu
   assert.match(nodes, /LAST SONG OF THE NIGHT[\s\S]*PRIVATE LAST DANCE[\s\S]*God Only Knows[\s\S]*DO NOT PLAY/)
 })
 
-test('info sheets omit last dance length unless the couple said Yes', () => {
+test('info sheets omit last dance length even when the couple said Yes', () => {
   const declined = infoSheetNodes(
     detail({
       'Private last dance wanted': 'No',
@@ -103,11 +106,24 @@ test('info sheets omit last dance length unless the couple said Yes', () => {
       'Private last dance wanted': 'Yes',
       'Private last dance': 'God Only Knows – The Beach Boys',
       'Private last dance format': 'Full',
+      'Last song format': 'Shortened',
     }),
   )
     .map((node) => ('text' in node ? node.text : ''))
     .join('\n')
-  assert.match(accepted, /Private last dance[\s\S]*Full[\s\S]*God Only Knows/)
+  assert.match(accepted, /Private last dance[\s\S]*God Only Knows/)
+  assert.equal(/\bFull\b/.test(accepted), false)
+  assert.equal(/\bShortened\b/.test(accepted), false)
+})
+
+test('exported sheets leave stored last-dance length off the page', () => {
+  const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../Code.gs'), 'utf8')
+  const info = source.slice(source.indexOf('function infoNodes_'), source.indexOf('function ceremonyNodes_'))
+  const cheat = source.slice(source.indexOf('function cheatNodes_'), source.indexOf('function writeSheet_'))
+  assert.equal(info.includes("Private last dance format"), false)
+  assert.equal(cheat.includes("Private last dance format"), false)
+  assert.match(source, /'Last song format'/)
+  assert.match(source, /'Private last dance format'/)
 })
 
 test('live-only cheat sheets omit the private last dance', () => {

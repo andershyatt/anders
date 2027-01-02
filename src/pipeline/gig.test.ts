@@ -193,7 +193,11 @@ test('pipeline special dances hide last dance length unless the couple said Yes'
     'Private last dance format': 'Full',
   })
   assert.equal(danceRows(accepted)[0]?.moment, 'Private last dance')
-  assert.equal(danceRows(accepted)[0]?.length, 'full')
+  assert.equal(danceRows(accepted)[0]?.length, '')
+  assert.equal(
+    otherDetailRows(accepted.fields ?? {}, 'Wedding').some((row) => row.label === 'Private last dance format'),
+    false,
+  )
 })
 
 test('other details keep leftover planner answers and count additional notes', () => {
