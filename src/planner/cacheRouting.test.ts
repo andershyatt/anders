@@ -377,6 +377,8 @@ test('direct Apps Script actions skip the cache', async () => {
     'uploadTimeline',
     'loadPhoto',
     'adminPhotos',
+    'adminReminders',
+    'adminReminderDone',
     'searchVenues',
     'searchSongs',
     'importPlaylist',

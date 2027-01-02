@@ -792,7 +792,7 @@ function doPost(e) {
     if (body.action === 'loadPhoto') return loadPhoto_(body.c);
     if (body.action === 'importPlaylist') return importPlaylist_(body);
     if (body.action === 'searchSongs') return searchSongs_(body);
-    if (body.action === 'adminList' || body.action === 'adminCouple' || body.action === 'adminAddCouple' || body.action === 'adminSetStatus' || body.action === 'adminDeleteCouple' || body.action === 'makeClientDoc' || body.action === 'plannersBatch' || body.action === 'adminPhotos' || body.action === 'postBookingAdmin') {
+    if (body.action === 'adminList' || body.action === 'adminCouple' || body.action === 'adminAddCouple' || body.action === 'adminSetStatus' || body.action === 'adminDeleteCouple' || body.action === 'makeClientDoc' || body.action === 'plannersBatch' || body.action === 'adminPhotos' || body.action === 'postBookingAdmin' || body.action === 'adminReminders' || body.action === 'adminReminderDone') {
       return adminDispatch_(body);
     }
 
@@ -2439,6 +2439,8 @@ function adminDispatch_(body) {
   if (body.action === 'plannersBatch') return plannersBatch_(body);
   if (body.action === 'adminPhotos') return adminPhotos_(body);
   if (body.action === 'postBookingAdmin') return postBookingAdminAction_(body);
+  if (body.action === 'adminReminders') return adminReminders_();
+  if (body.action === 'adminReminderDone') return adminReminderDone_(body);
   return json_({ ok: false, error: 'unknown_action' });
 }
 
@@ -10738,6 +10740,235 @@ function postBookingAdminAction_(body) {
   var mode = body && body.mode != null ? body.mode : 'dryrun';
   if (!token) return json_({ ok: false, error: 'invalid_token' });
   return json_(runPostBookingAdmin_(token, mode));
+}
+
+/* ---------- Pipeline reminders (AHM Reminders calendar) ---------- */
+
+var PIPELINE_REMINDER_DONE_TAG = 'ahmPipelineDone';
+var PIPELINE_REMINDER_DONE_VALUE = '1';
+var PIPELINE_REMINDER_DONE_PREFIX = '✓ ';
+var PIPELINE_REMINDER_PAST_DAYS = 60;
+var PIPELINE_REMINDER_FUTURE_DAYS = 120;
+
+function reminderTitlePlain_(title) {
+  return String(title || '').replace(/^✓\s*/, '').trim();
+}
+
+function reminderTitleDone_(title) {
+  return /^✓(\s|$)/.test(String(title || '').trim());
+}
+
+function reminderTagDone_(event) {
+  try {
+    var tag = String(event.getTag(PIPELINE_REMINDER_DONE_TAG) || '').trim().toLowerCase();
+    return tag === PIPELINE_REMINDER_DONE_VALUE || tag === 'done' || tag === 'true' || tag === 'yes';
+  } catch (err) {
+    return false;
+  }
+}
+
+function reminderEventDone_(event) {
+  if (reminderTagDone_(event)) return true;
+  try { return reminderTitleDone_(event.getTitle()); }
+  catch (err) { return false; }
+}
+
+function reminderDateIso_(event) {
+  try {
+    if (event.isAllDayEvent()) {
+      return Utilities.formatDate(event.getAllDayStartDate(), 'America/New_York', 'yyyy-MM-dd');
+    }
+  } catch (allDayErr) {}
+  try {
+    return Utilities.formatDate(event.getStartTime(), 'America/New_York', 'yyyy-MM-dd');
+  } catch (startErr) {
+    return '';
+  }
+}
+
+function reminderTimeLabel_(event) {
+  try {
+    if (event.isAllDayEvent()) return '';
+    return Utilities.formatDate(event.getStartTime(), 'America/New_York', 'h:mm a');
+  } catch (err) {
+    return '';
+  }
+}
+
+function reminderTokenFromPlannerUrl_(text) {
+  var raw = String(text || '');
+  var match = /(?:andershyattmusic\.com\/planner\/?\?|[?&])c=([^&\s#]+)/i.exec(raw);
+  if (!match) match = /[?&]c=([^&\s#]+)/i.exec(raw);
+  if (!match) return '';
+  try { return decodeURIComponent(match[1]).trim(); }
+  catch (err) { return String(match[1] || '').trim(); }
+}
+
+function reminderSlugFromText_(text) {
+  var match = /https?:\/\/(?:www\.)?andershyattmusic\.com\/(\d{6}[A-Za-z]+Planner\d*)\b/i.exec(String(text || ''));
+  return match ? match[1] : '';
+}
+
+function reminderTokenFromSlug_(slug) {
+  var needle = String(slug || '').trim().toLowerCase();
+  if (!needle) return '';
+  try {
+    var sh = couplesSheet_();
+    var headers = headerRow_(sh);
+    var col = headers.indexOf(SHORT_LINK_HEADER);
+    var tokenCol = headers.indexOf('Token');
+    var last = sh.getLastRow();
+    if (col < 0 || tokenCol < 0 || last < 2) return '';
+    var slugs = sh.getRange(2, col + 1, last - 1, 1).getValues();
+    var tokens = sh.getRange(2, tokenCol + 1, last - 1, 1).getValues();
+    for (var i = 0; i < slugs.length; i++) {
+      if (String(slugs[i][0] || '').trim().toLowerCase() === needle) return String(tokens[i][0] || '').trim();
+    }
+  } catch (err) {}
+  return '';
+}
+
+function reminderTokenFromEvent_(title, description) {
+  var blob = String(description || '') + '\n' + String(title || '');
+  var token = reminderTokenFromPlannerUrl_(blob);
+  if (token) return token;
+  var slug = reminderSlugFromText_(blob);
+  return slug ? reminderTokenFromSlug_(slug) : '';
+}
+
+function reminderNameFromTitle_(title) {
+  var text = reminderTitlePlain_(title);
+  var checkin = /^Check in with (.+):\s*planner$/i.exec(text);
+  if (checkin) return String(checkin[1] || '').trim();
+  var attendant = /^Find photo booth attendant:\s*(.+?)(?:\s+\d{1,2}\/\d{1,2})?$/i.exec(text);
+  if (attendant) return String(attendant[1] || '').trim();
+  return '';
+}
+
+function reminderCoupleNamesByToken_() {
+  var map = {};
+  try {
+    var sh = couplesSheet_();
+    var headers = headerRow_(sh);
+    var tokenCol = headers.indexOf('Token');
+    var nameCol = headers.indexOf('Couple Names');
+    var last = sh.getLastRow();
+    if (tokenCol < 0 || nameCol < 0 || last < 2) return map;
+    var values = sh.getRange(2, 1, last - 1, headers.length).getValues();
+    for (var i = 0; i < values.length; i++) {
+      var token = String(values[i][tokenCol] || '').trim();
+      if (!token) continue;
+      map[token.toLowerCase()] = String(values[i][nameCol] || '').trim();
+    }
+  } catch (err) {}
+  return map;
+}
+
+function reminderPayload_(event, namesByToken, todayIso) {
+  var rawTitle = '';
+  var description = '';
+  var id = '';
+  try { rawTitle = String(event.getTitle() || ''); } catch (titleErr) {}
+  try { description = String(event.getDescription() || ''); } catch (descErr) {}
+  try { id = String(event.getId() || ''); } catch (idErr) {}
+  var title = reminderTitlePlain_(rawTitle);
+  var date = reminderDateIso_(event);
+  var token = reminderTokenFromEvent_(rawTitle, description);
+  var allDay = false;
+  var recurring = false;
+  try { allDay = event.isAllDayEvent() === true; } catch (allDayErr) {}
+  try { recurring = event.isRecurringEvent() === true; } catch (recurringErr) {}
+  var coupleName = '';
+  if (token && namesByToken && namesByToken[token.toLowerCase()]) coupleName = namesByToken[token.toLowerCase()];
+  if (!coupleName) coupleName = reminderNameFromTitle_(title);
+  return {
+    id: id,
+    title: title,
+    date: date,
+    allDay: allDay,
+    time: reminderTimeLabel_(event),
+    description: description,
+    token: token,
+    plannerUrl: token ? couplePlannerLink_(token) : '',
+    coupleName: coupleName,
+    done: reminderEventDone_(event),
+    pastDue: Boolean(date && todayIso && date < todayIso),
+    recurring: recurring
+  };
+}
+
+function reminderWindow_(todayIso) {
+  var startIso = isoAddDays_(todayIso, -PIPELINE_REMINDER_PAST_DAYS);
+  var endIso = isoAddDays_(todayIso, PIPELINE_REMINDER_FUTURE_DAYS + 1);
+  var startParts = isoParts_(startIso);
+  var endParts = isoParts_(endIso);
+  if (!startParts || !endParts) return null;
+  return {
+    start: new Date(startParts.y, startParts.m - 1, startParts.d, 0, 0, 0),
+    end: new Date(endParts.y, endParts.m - 1, endParts.d, 0, 0, 0)
+  };
+}
+
+/** Expand recurring occurrences in the window. CalendarApp getEvents does this. */
+function adminReminders_() {
+  var cal = CalendarApp.getCalendarById(POST_BOOKING_REMINDERS_CAL_ID);
+  if (!cal) return json_({ ok: false, error: 'missing_calendar', message: 'AHM Reminders calendar is missing' });
+  var today = todayIso_();
+  var window = reminderWindow_(today);
+  if (!window) return json_({ ok: false, error: 'bad_date' });
+  var events = [];
+  try { events = cal.getEvents(window.start, window.end) || []; }
+  catch (err) {
+    return json_({ ok: false, error: 'calendar_read_failed', message: String(err && err.message ? err.message : err) });
+  }
+  var namesByToken = reminderCoupleNamesByToken_();
+  var reminders = [];
+  for (var i = 0; i < events.length; i++) {
+    var item = reminderPayload_(events[i], namesByToken, today);
+    if (!item.id || !item.date) continue;
+    reminders.push(item);
+  }
+  reminders.sort(function (left, right) {
+    return String(left.date).localeCompare(String(right.date)) || String(left.title).localeCompare(String(right.title));
+  });
+  return json_({ ok: true, today: today, reminders: reminders });
+}
+
+/**
+ * Mark one occurrence done without deleting it.
+ * Prefer a CalendarApp tag on this occurrence so titles stay intact for the office assistant.
+ * Fall back to a '✓ ' title prefix when setTag is not allowed (for example, another writer created the event).
+ */
+function markReminderDone_(event) {
+  try {
+    event.setTag(PIPELINE_REMINDER_DONE_TAG, PIPELINE_REMINDER_DONE_VALUE);
+    if (reminderTagDone_(event)) return 'tag';
+  } catch (tagErr) {}
+  var title = '';
+  try { title = String(event.getTitle() || ''); } catch (titleErr) {}
+  if (!reminderTitleDone_(title)) event.setTitle(PIPELINE_REMINDER_DONE_PREFIX + reminderTitlePlain_(title));
+  return 'title';
+}
+
+function findReminderOccurrence_(cal, id, dateIso) {
+  var events = calendarEventsOnDate_(cal, dateIso);
+  var want = String(id || '').trim();
+  for (var i = 0; i < events.length; i++) {
+    if (String(events[i].getId() || '') === want && reminderDateIso_(events[i]) === dateIso) return events[i];
+  }
+  return null;
+}
+
+function adminReminderDone_(body) {
+  var id = String((body && body.id) || '').trim();
+  var date = String((body && body.date) || '').trim();
+  if (!id || !isoParts_(date)) return json_({ ok: false, error: 'invalid_reminder' });
+  var cal = CalendarApp.getCalendarById(POST_BOOKING_REMINDERS_CAL_ID);
+  if (!cal) return json_({ ok: false, error: 'missing_calendar', message: 'AHM Reminders calendar is missing' });
+  var hit = findReminderOccurrence_(cal, id, date);
+  if (!hit) return json_({ ok: false, error: 'not_found' });
+  var markedBy = markReminderDone_(hit);
+  return json_({ ok: true, id: id, date: date, done: true, markedBy: markedBy });
 }
 
 /* ---------- Final balance reminder drafts (never sent to clients) ---------- */

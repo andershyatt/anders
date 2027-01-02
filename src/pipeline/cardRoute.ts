@@ -1,4 +1,6 @@
 export const CARD_PARAM = 'card'
+export const VIEW_PARAM = 'view'
+export const REMINDERS_VIEW = 'reminders'
 
 const FIXTURE_CARD_TOKENS: Record<string, string> = {
   wedding: 'wedding-preview',
@@ -22,6 +24,21 @@ export function urlWithCard(href: string, token: string): string {
   if (token) url.searchParams.set(CARD_PARAM, token)
   else url.searchParams.delete(CARD_PARAM)
   return `${url.pathname}${url.search}${url.hash}`
+}
+
+export function readRemindersView(search: string): boolean {
+  return new URLSearchParams(search).get(VIEW_PARAM) === REMINDERS_VIEW
+}
+
+export function urlWithRemindersView(href: string, open: boolean): string {
+  const url = new URL(href, 'https://pipeline.local')
+  if (open) url.searchParams.set(VIEW_PARAM, REMINDERS_VIEW)
+  else url.searchParams.delete(VIEW_PARAM)
+  return `${url.pathname}${url.search}${url.hash}`
+}
+
+export function urlWithList(href: string): string {
+  return urlWithRemindersView(urlWithCard(href, ''), false)
 }
 
 export function fixtureNotebookOpen(cardParam: string): boolean {
